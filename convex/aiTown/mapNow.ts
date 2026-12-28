@@ -7,8 +7,9 @@
 // saved map's own, column by column, and what does is new: nothing is ever written into an array that was given.
 
 import type { Cells } from './cells';
-import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
-import { FITTINGS } from './fittings';
+import { BUILDING_SITE, BUILDS, closedBy, footprint, spotsOf } from './builds';
+import { FITTINGS, Faces } from './fittings';
+import { FURNITURE, TABLE } from './furniture';
 import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
@@ -42,10 +43,11 @@ export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: Rea
   const rooms: Room[] = [];
   const closed: Array<Cells[number]> = [];
   const places = placesOf(placed);
+  const seatsOf = seatsIn(placed);
   for (const thing of placed.values()) {
     if (!isKnown(placed, thing) || isUnderRoof(thing)) continue;
     const inRoom = thing.area !== undefined && placed.get(thing.area)?.room !== undefined;
-    things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(inRoom ? { area: thing.area } : thing.area === undefined ? {} : { near: thing.area }) });
+    things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(inRoom ? { area: thing.area } : thing.area === undefined ? {} : { near: thing.area }), ...(inRoom && !thing.site && thing.kind === TABLE ? { seats: seatsOf(thing) } : {}) });
     if (thing.site) continue;
     closed.push(...closedBy(thing));
     const layout = BUILDS[thing.kind]?.room;
@@ -72,6 +74,22 @@ const tall = (classId: string) => {
   return { height, blocksSight };
 };
 const cellsOf = (cells: Cells) => cells.map(([x, y]) => [x, y]);
+
+const FACING: Record<Faces, { dx: number; dy: number }> = { up: { dx: 0, dy: -1 }, down: { dx: 0, dy: 1 }, left: { dx: -1, dy: 0 }, right: { dx: 1, dy: 0 } };
+/** The places for chairs that are right beside a table, in the order of its room, and null for one where no chair stands. */
+function seatsIn(placed: ReadonlyMap<string, Placed>) {
+  const chairs = new Set([...placed.values()].filter((p) => !p.site && FURNITURE[p.kind]?.goes === 'chair').map(({ x, y }) => `${x},${y}`));
+  return (table: Placed): NonNullable<ThingDef['seats']> => {
+    const { kind, room } = placed.get(table.area!)!;
+    const corner = slotCorner(room!);
+    const cells = footprint(table);
+    return spotsOf(kind).flatMap(({ kind: goes, at, faces = 'down' }) => {
+      const [x, y] = [corner.x + at[0], corner.y + at[1]];
+      if (goes !== 'chair' || !cells.some(([cx, cy]) => Math.abs(cx - x) + Math.abs(cy - y) === 1)) return [];
+      return [chairs.has(`${x},${y}`) ? { x, y, ...FACING[faces] } : null];
+    });
+  };
+}
 
 /** The way in, on its doorstep, and the way out, to the cell in front. */
 function doorsOf({ id, kind, x, y }: Placed, { slot, layout: { entry, exit } }: Room): ThingDef[] {

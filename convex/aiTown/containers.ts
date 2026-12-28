@@ -2,7 +2,7 @@
 // something is made of there (town-eno.9; recipeTable.ts), and a fire the wood it burns (town-8lk.3; fires.ts). `put` moves what a player carries into one within reach; `grab` fills their buckets from
 // open water (water.ts) or from a barrel. Both take no time. What is in a thing is for whoever may use it to make something of,
 // and food among it ages as it does on the ground there; but whoever put it there can take it out again with `grab`, whatever they may use
-// by now, and whose the thing is can take out all of it (`mayEmpty`, homes.ts); nobody else can. How much there is is told in words, never in numbers: it is judged by eye.
+// by now, and whose the thing is can take out all of it (`mayEmpty`, homes.ts); nobody else can. How much there is is told in words, never in numbers: it is judged by eye. Only the food on a table is counted.
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
 // answers before the engine has applied the command) decide in the same way.
@@ -14,6 +14,8 @@ import { bring, wantsOf } from './building';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { ANVIL, FURNACE } from './fittings';
 import { FIREPLACE, FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, hasFire, isLit, logsIn } from './fires';
+import { FOODS } from './foods';
+import { TABLE } from './furniture';
 import { Recipe, madeIn } from './recipeTable';
 import { Carrying, Stack, WATER, WOOD, aged, knowsStack, stackLimit, stacksInReach, together } from './stacks';
 import type { ThingDef, ThingState } from './things';
@@ -28,6 +30,7 @@ export { OVEN };
 
 // How many of each kind a thing holds.
 const HOLDS = 25;
+const TABLE_HOLDS = 10;
 /** Of each kind of goods that something is made of there (recipeTable.ts). */
 const goodsFor = (container: string) => Object.fromEntries(madeIn(container).flatMap(([, recipe]) => goodsOf(recipe).map((kind) => [kind, HOLDS])));
 /** All that one recipe can be made of: what it takes, and what does as well. */
@@ -44,7 +47,11 @@ export const CONTAINERS: Record<string, Record<string, number>> = {
   [ANVIL]: goodsFor(ANVIL),
   // What furniture is made of. Tools of wood are made out of the arms.
   [WORKBENCH]: goodsFor(WORKBENCH),
+  // Food set out to be eaten (town-eno.23): so many pieces in all, of whatever kinds, in plain view and for anyone.
+  [TABLE]: Object.fromEntries(Object.keys(FOODS).map((kind) => [kind, TABLE_HOLDS])),
 };
+/** How many pieces of all kinds together a kind of thing holds, where that is what counts. */
+export const HOLDS_IN_ALL: Record<string, number> = { [TABLE]: TABLE_HOLDS };
 /** How many of a kind of stack a kind of thing holds; 0: it doesn't take it. */
 export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind] ?? 0;
 /** Whether a CLI is told that a kind of thing takes a kind of goods: it knows something that is made of them there, or they are for the fire. */
@@ -100,6 +107,13 @@ export const goodsIn = (states: States, { id, kind: container }: Pick<ThingDef, 
 
 /** The goods that lie in a thing: not the water, nor the logs of its fire, which burn down. */
 export const goodsHeld = (states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>) => allIn(states, { id, kind }).filter((g) => g.kind !== WATER && !isLogs(kind, g.kind));
+/** How many more of a kind there is room for in a thing. */
+function roomIn(states: States, thing: ThingDef, kind: string): number {
+  if (isLogs(thing.kind, kind)) return capacityOf(thing.kind, kind) - logsIn(states, thing);
+  const inAll = HOLDS_IN_ALL[thing.kind];
+  if (inAll !== undefined) return inAll - allIn(states, thing).reduce((sum, { count }) => sum + count, 0);
+  return capacityOf(thing.kind, kind) - heldIn(states, thing.id, kind);
+}
 /** All that lies in a thing, and the logs of its fire that do not burn yet. */
 export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Carrying[] {
   const { flour = 0, water = 0, holds = [], burnsFor = 0 } = states.get(id) ?? {};
@@ -198,7 +212,7 @@ export function planPut(
   }
   const takes = all.filter((t) => !feeDue(t)?.owner);
   if (!takes.length) return feeDue(all[0])!;
-  const room = (t: ThingDef) => wanted(t) ?? capacityOf(t.kind, holding.kind) - (isLogs(t.kind, holding.kind) ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
+  const room = (t: ThingDef) => wanted(t) ?? roomIn(states, t, holding.kind);
   const open = takes.filter((t) => room(t) > 0);
   if (!open.length) return { ok: false, reason: 'full', holding, into: takes[0].kind };
   const kinds = [...new Set(open.map((t) => t.kind))];

@@ -3,6 +3,9 @@
 //
 // This is data alone, and imports nothing, so that anything can read it.
 
+/** Sat at once there are chairs at it, and food is set out on it (seating.ts, containers.ts). */
+export const TABLE = 'table';
+
 /** What a place in a room is for. A better piece goes to the same kind of place as a plain one. */
 export type PlaceFor = 'bed' | 'chest' | 'table' | 'chair' | 'light' | 'decoration';
 
@@ -18,7 +21,7 @@ export type Piece = {
 export const FURNITURE: Record<string, Piece> = {
   bed: { names: ['bed', 'beds'], size: [1, 2], goes: 'bed' },
   chest: { names: ['chest', 'chests'], size: [1, 1], goes: 'chest' },
-  table: { names: ['table', 'tables'], size: [2, 1], goes: 'table' },
+  [TABLE]: { names: [TABLE, 'tables'], size: [2, 1], goes: 'table' },
   chair: { names: ['chair', 'chairs'], size: [1, 1], goes: 'chair' },
   candlestick: { names: ['candlestick', 'candlesticks', 'candle', 'candles'], size: [1, 1], goes: 'light' },
   'potted plant': { names: ['potted plant', 'potted plants', 'plant', 'plants'], size: [1, 1], goes: 'decoration' },

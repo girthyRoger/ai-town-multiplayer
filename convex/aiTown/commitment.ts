@@ -141,6 +141,8 @@ export function activityOf(opts: {
   canReplyTo?: string;
   // Accepted, walking over to meet: who with.
   meeting?: string[];
+  /** They keep their seat at a table for it (seating.ts): the other comes. */
+  keepsSeat?: boolean;
   invited?: string;
   // On the way into a group (town-a4x.8): whose, and whether waiting there to be welcomed.
   joining?: { names: string[]; waiting: boolean; invited: boolean };
@@ -186,10 +188,11 @@ export function activityOf(opts: {
     };
   }
   if (opts.meeting?.length) {
+    const stays = at ?? (opts.keepsSeat ? opts.sitting : undefined);
     return {
       kind: 'talking',
-      // Who is at work or eats stays there, and the other comes to them.
-      text: at ? `${at}, and ${listOf(opts.meeting)} is walking over to talk with ${told === 'you' ? 'you' : 'them'}` : `walking over to talk with ${listOf(opts.meeting)}`,
+      // Who is at work, eats or sits at a table stays there, and the other comes to them.
+      text: stays ? `${stays}, and ${listOf(opts.meeting)} is walking over to talk with ${told === 'you' ? 'you' : 'them'}` : `walking over to talk with ${listOf(opts.meeting)}`,
       ...whyTalk,
     };
   }
@@ -268,7 +271,7 @@ export function activityIn(
     id: string;
     hunger?: { faintedFor?: number };
     sleep?: { on: string };
-    seat?: { kind: string };
+    seat?: { kind: string; table?: number[][] };
     pathfinding?: { meeting?: unknown; atWork?: unknown };
     eating?: unknown;
     tilling?: unknown;
@@ -313,7 +316,7 @@ export function activityIn(
     ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
     ...(joining ? { joining } : {}),
     eating,
-    ...(me.seat ? { sitting: SEATING_KINDS[me.seat.kind]?.activity } : {}),
+    ...(me.seat ? { sitting: SEATING_KINDS[me.seat.kind]?.activity, keepsSeat: !!me.seat.table } : {}),
     ...(playing ? { playing: nameOf(playing.other) } : {}),
     working,
     walking,

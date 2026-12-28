@@ -3,7 +3,7 @@ import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import type { Faces } from '../convex/aiTown/fittings';
 import { CropStage } from '../convex/aiTown/soil';
-import { WATER } from '../convex/aiTown/stacks';
+import { Carrying, WATER } from '../convex/aiTown/stacks';
 import { CHEST } from '../convex/aiTown/stores';
 import { BED, ThingDef, ThingState } from '../convex/aiTown/things';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE } from '../convex/aiTown/toldKinds';
@@ -70,6 +70,19 @@ export const CHAIRS: Record<Faces, Drawn> = {
 /** How one is drawn now: a rock that was mined is rubble until its ore is back (town-beo.6), and a chair is turned to its table. */
 export const thingPicture = ({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: ReadonlyMap<string, ThingState>, faces?: Faces): Drawn | undefined =>
   kind === 'chair' && faces ? CHAIRS[faces] : THING_PICTURES[states.get(id)?.minedFor === undefined ? kind : RUBBLE];
+
+// The food on a table: each piece is drawn, in one row, or, of more than five, in two, the nearer over the further. Px from the top
+// left of its first cell to the bottom middle of a piece.
+const ROW = 5;
+const PIECES_APART = 6;
+const [ONE_ROW, TWO_ROWS] = [[6], [3, 8]];
+/** Where each piece of the food on a table lies. */
+export function onTable(food: Carrying[]): Array<{ item: Pick<Carrying, 'kind' | 'age'>; x: number; y: number }> {
+  const pieces = food.flatMap(({ count, ...item }) => Array.from({ length: count }, () => item));
+  const rows = pieces.length > ROW ? [pieces.slice(0, Math.floor(pieces.length / 2)), pieces.slice(Math.floor(pieces.length / 2))] : [pieces];
+  const { x, w } = THING_PICTURES.table;
+  return rows.flatMap((row, r) => row.map((item, i) => ({ item, x: x + w / 2 + (i - (row.length - 1) / 2) * PIECES_APART, y: (rows.length > 1 ? TWO_ROWS : ONE_ROW)[r] })));
+}
 
 /** What gives light where it is placed, and is always lit there: a picture whose `frames` are side by side, each `w` wide. */
 export const LIGHTS: Record<string, Drawn & { frames: number }> = { candlestick: { name: 'candlestick-lit', frames: 4, x: 1, y: -17, w: 16, h: 32 } };

@@ -64,6 +64,7 @@ function putOut(town: Town, id: string, front: { x: number; y: number }): PutOut
     const eating = putDownFood(who);
     const was = { ...(eating ? { eating } : {}), ...putDownWork(who, { stacks: town.world.stacks, canLie: town.canLie }) };
     delete who.sleep;
+    delete who.seat;
     delete who.commitment;
     const others = [...town.players()].filter((p) => p !== who).map((p) => p.position);
     const spot = town.map && nearestWalkable(town.map, front, others);

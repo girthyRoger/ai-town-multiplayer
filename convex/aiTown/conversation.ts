@@ -34,7 +34,7 @@ import { DAY_MS } from './clock';
 import { creditMessage } from './social';
 import { GoesOn, meetingPlan, meetingTime, shortestWalk, walkBeside } from './meeting';
 import { goesOnWith, workThroughTalk } from './crafting';
-import { tablemates } from './seating';
+import { besideTable, keepsSeat, tablemates } from './seating';
 import { mustStaySeated } from './draughts';
 import {
   Arrival,
@@ -70,8 +70,8 @@ export const QUIET_NUDGE_TEXT =
 export const SHARED_MEAL_WITHIN = DAY_MS / 4;
 export const QUIET_END_TEXT = 'Nobody spoke for two minutes, so the conversation has ended.';
 
-/** Near enough to talk without walking: next to each other, or at the same table (town-7lw.1). */
-export const closeEnough = (a: Pick<Player, 'position' | 'seat'>, b: Pick<Player, 'position' | 'seat'>) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b);
+/** Near enough to talk without walking: next to each other, or at the same table (town-7lw.1), one of them on a chair and the other perhaps beside it (town-eno.23). */
+export const closeEnough = (a: Pick<Player, 'position' | 'seat'>, b: Pick<Player, 'position' | 'seat'>) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b) || besideTable(a, b);
 
 /** Whether someone is not to be moved for a talk: they are on a chair (town-7lw.1), or at work or a meal that goes on through it. */
 const staysPut = (p: Player) => !!p.seat || !!goesOnWith(p);
@@ -82,10 +82,10 @@ type Stands = { id: string; position: Point };
 type Meets = Stands & Pick<Player, 'seat' | 'tilling' | 'farming' | 'crafting' | 'eating'>;
 /**
  * How two come together once an invite is accepted. `here`: they are near enough already. `steps`: the longer walk; both walk, but for
- * who goes on with their work or meal (`goesOn`): the other comes to them.
+ * who goes on with their work or meal (`goesOn`), or keeps a seat at a table (`keepsSeat`): the other comes to them.
  */
 export type Meeting =
-  | { ok: true; here?: true; steps: number; goesOn: GoesOn }
+  | { ok: true; here?: true; steps: number; goesOn: GoesOn; keepsSeat?: string }
   // Why not: both are at work, or at a meal, that keeps them where they are; there is no free place beside the one who is; or no way between them.
   | { ok: false; reason: 'bothStay' | 'noRoom' | 'noWay' };
 
@@ -98,6 +98,10 @@ export function planMeeting(map: Parameters<typeof meetingPlan>[0], inviter: Mee
   if (closeEnough(inviter, invitee)) return { ok: true, here: true, steps: 0, goesOn };
   if (goesOn.length > 1) return { ok: false, reason: shortestWalk(map, inviter.position, invitee.position) ? 'bothStay' : 'noWay' };
   if (!goesOn.length) {
+    // From a seat at a table nobody gets up while the other can come to them.
+    const seated = [inviter, invitee].filter(keepsSeat);
+    const comes = seated.length === 1 ? walkBeside(map, (seated[0] === inviter ? invitee : inviter).position, seated[0].position, positionsBut(everyone, (seated[0] === inviter ? invitee : inviter).id)) : null;
+    if (comes) return { ok: true, steps: comes.steps, goesOn, keepsSeat: seated[0].id };
     const plan = meetingPlan(map, inviter.position, invitee.position);
     return plan ? { ok: true, steps: plan.steps, goesOn } : { ok: false, reason: 'noWay' };
   }
@@ -392,12 +396,12 @@ export class Conversation {
     if (closeEnough(player, otherPlayer)) {
       return;
     }
-    // Someone on a chair waits for the answer there; an accept gets them up (town-7lw.1).
+    // Someone on a chair waits for the answer there; an accept gets them up (town-7lw.1), unless the other comes to their table.
     if (player.seat && this.state()?.state !== 'accepted') {
       return;
     }
-    // Someone at work or at a meal waits for it there, and then for the other to come.
-    if (goesOnWith(player)) return;
+    // Someone at work, at a meal or at a table waits for it there, and then for the other to come.
+    if (goesOnWith(player) || keepsSeat(player)) return;
 
     // Keep moving towards the other player: a walk of the player's own goes on (an inviter's
     // while the invite waits; an accept cancels both players' walks).
@@ -417,7 +421,7 @@ export class Conversation {
   // Null when there is no way.
   walkOverTo(game: Game, player: Player, other: Player): Point | null {
     if (this.state()?.state === 'accepted') {
-      if (goesOnWith(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
+      if (goesOnWith(other) || keepsSeat(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
       const inviter = this.creator === player.id ? player : other;
       const invitee = inviter === player ? other : player;
       const plan = meetingPlan(game.worldMap, inviter.position, invitee.position);
@@ -551,8 +555,7 @@ export class Conversation {
       const playing = mustStaySeated(game.world.draughts.values(), inviter.id, player.id);
       if (playing) throw new Error(`${playing} is playing draughts and can't walk over`);
       if (!plan.ok) throw new Error(`${player.id} can't meet ${inviter.id}: ${plan.reason}`);
-      inviter.standUp(game);
-      player.standUp(game);
+      for (const p of [inviter, player]) if (p.id !== plan.keepsSeat) p.standUp(game);
     }
     this.meetBy = now + meetingTime(plan?.steps ?? 0);
     member.status = { kind: 'walkingOver' };
@@ -566,7 +569,7 @@ export class Conversation {
       }
     }
     game.recordEvent(
-      { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id, ...(plan?.here ? { here: true } : {}), ...(plan?.goesOn.length ? { goesOn: plan.goesOn } : {}) },
+      { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id, ...(plan?.here ? { here: true } : {}), ...(plan?.goesOn.length ? { goesOn: plan.goesOn } : {}), ...(plan?.keepsSeat ? { keepsSeat: plan.keepsSeat } : {}) },
       [this.creator],
     );
     // An invite into a group waiting for their answer closes too (town-a4x.8).

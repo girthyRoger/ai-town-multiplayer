@@ -27,8 +27,8 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   how it is worn, its fire, what is in it, its fee, what is stored in it. So there is one for the stand, what the town buys today and
   what was sold; the notice board as it is written up; the bookshelf, its books and their price; the public house's chest, what each
   character has put away; a building site, its owner, how far it is and what was brought; every building, its owner and its wear, or that it
-  is abandoned; the campfire, the stove and the workbench; the straw bed and the lean-to, their owner, who sleeps there and how much of the straw is left; and what stands in a building: the furnace, the anvil, the saw bench, the millstone, the oven, the fireplace, the counter, a bed
-  and a chest. A mined rock has one while it is rubble, and tilled soil shows the whole field it is in. The draughts table opens its board close up, over the middle of the page
+  is abandoned; the campfire, the stove and the workbench; the straw bed and the lean-to, their owner, who sleeps there and how much of the straw is left; and what stands in a building: the furnace, the anvil, the saw bench, the millstone, the oven, the fireplace, the counter, a bed,
+  a chest, and a table with the food on it. A mined rock has one while it is rubble, and tilled soil shows the whole field it is in. The draughts table opens its board close up, over the middle of the page
   (see The draughts table). They are for watching only, and one panel is open at a time. On
   desktop it is at the top right, where all of a character's sheet under the name scrolls as one and the tabs stop at the top, so that a conversation can have
   nearly the whole panel (town-vub); on a phone (767 px wide or less) a sheet from the bottom, which for a character
@@ -81,13 +81,13 @@ This is the part to reimplement on another stack.
 | `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
 | `eat <food>` | `eat berries`: eat at the berry bush within reach until full (see Berry bushes); `eat bread`: eat a bread, carried or within reach (see Oven and bread); `eat cooked fish`, or any other food: the same (contract 0.4.14; see Cooking and Foods); `eat berries` with picked ones at hand: some of those. Before contract 0.4.5, `eat` alone: berries |
-| `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying), or fill my buckets with `water` (see Water and barrels). A tool goes onto my belt (see Tools and the belt). Contract 0.4.18: with none of the kind on the ground in reach, take back what I put into an oven, a fire, a furnace or an anvil (see Foods). Contract 0.4.23: take up a piece of furniture of mine that is placed (see Furniture) |
+| `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying), or fill my buckets with `water` (see Water and barrels). A tool goes onto my belt (see Tools and the belt). Contract 0.4.18: with none of the kind on the ground in reach, take back what I put into an oven, a fire, a furnace or an anvil (see Foods). Contract 0.4.23: take up a piece of furniture of mine that is placed (see Furniture), or food off a table (see The table in a house) |
 | `drop [<count>]`, `drop <tool>` | Contract 0.4.5: put what I carry on the ground where I stand (see Carrying); contract 0.4.18: a tool off my belt |
 | `till [<count>]`, `till <direction>`, `till <x range> <y range>` | Contract 0.4.5: turn grass into soil of mine: `count` cells, one after another (0.4.17), the one next to me that way, or the cells of a box, `38-42 20-22` (0.4.18; see Fields) |
 | `plant [<crop>]` | Contract 0.4.5: sow every bare cell of my field within reach (see Crops) |
 | `water` | Contract 0.4.17: water the field within reach, anybody's, with the water I carry (see Crops) |
 | `harvest` | Contract 0.4.5: reap what is ripe in my field within reach into my arms (see Crops) |
-| `put [<kind>] [<count>]` | Contract 0.4.5: put what I carry into the thing within reach that takes it: water into a barrel, what is made of it into an oven, a stove, a fire, a furnace or an anvil (see Foods, and Mining and smithing), wood into a fire (0.4.14; see Fires), and what a building site wants (0.4.18; see Building) |
+| `put [<kind>] [<count>]` | Contract 0.4.5: put what I carry into the thing within reach that takes it: water into a barrel, what is made of it into an oven, a stove, a fire, a furnace or an anvil (see Foods, and Mining and smithing), wood into a fire (0.4.14; see Fires), what a building site wants (0.4.18; see Building), and food on a table (0.4.23; see The table in a house) |
 | `store` | Contract 0.4.10: list what is in my own store within reach, and how much it holds (see The store) |
 | `deposit [<count>]` | Contract 0.4.10: put what I carry into my own store within reach (see The store) |
 | `withdraw <kind> [<count>]` | Contract 0.4.10: take from my own store within reach into my arms (see The store) |
@@ -122,7 +122,7 @@ This is the part to reimplement on another stack.
 | `job`, `job <number>`, `job take\|decline [<name>]`, `job started\|done\|accept\|keep [<number>]`, `job call off [<number>]` | Contract 0.4.21: my jobs, or one of them; answer an offer of one; say how it stands (see Jobs) |
 | `collect [<kind>] [<count>]` | Contract 0.4.11: take what the town keeps for me into my arms, next to the board (see Debts); contract 0.4.18: what waits for me at a counter (see Counters) |
 | `sleep` | Contract 0.4.4: go to sleep where I stand, in the bed next to me if it is free; `stop` gets me up (see Day, night and rest) |
-| `sit` | Contract 0.4.8: sit on the free chair nearest me, at the table within reach; `stop` gets me up (see The draughts table) |
+| `sit` | Contract 0.4.8: sit on the free chair nearest me, at the table within reach: the draughts table (see The draughts table), or one in a house, from 0.4.23 (see The table in a house); `stop` gets me up |
 | `draughts [<name>]`, `draughts <move>`, `draughts pause\|draw\|resign` | Contract 0.4.8: ask someone to play draughts, or agree; play a move; pause, offer a draw, or give up (see The draughts table) |
 | `door` | Contract 0.4.4: go through the door next to me, into a building's room or back out (see Rooms inside the buildings) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
@@ -697,7 +697,7 @@ from one chair to the other, all blocked. The rules are in `convex/aiTown/seatin
 What one can sit at is a table of kinds, `SEATING_KINDS` in that file, as `STACK_KINDS` is for stacks: a
 row gives its chairs and which way they face, what sitting there is called, what is told of it, the
 contract that knows it, and what giving up the seat does (here: a game is lost, or saved when the map
-took the table). `sit` works on any thing whose kind has a row.
+took the table). `sit` works on any thing whose kind has a row. The other row is the table in a house (see The table in a house).
 
 - `sit` takes the free chair nearest a player within reach. It is refused with both taken, while
   asleep or fainted, and while walking over to talk. A talk goes on; a walk and work end.
@@ -1331,10 +1331,10 @@ A house is its owner's (town-mzt; `convex/aiTown/homes.ts`). Anyone may walk in,
 - **A bed** is a thing of the kind `bed`, a piece of furniture whose cells are blocked. Next to one that is free and theirs to use, `sleep` is in it, at twice the ground's rate; beside another's it is on the floor. The reply says which, by where the player is on their walk as the command
   comes (`positionAt`), as the engine does, not by where its last step saved them; `look` tells the same until the engine has run the command. The sleeper lies on the bed's own cells, so the floor beside it stays free; on waking they stand on the cell they got in from, or the free cell nearest it. A map refresh leaves a sleeper
   in their bed, and moves anyone else in a room whose cell it blocks to the nearest free floor of that room. In `look` a bed is `free` or `taken`, with the sleeper's name.
-- **A night to let** (`guests.ts`): with `price` an owner says what a night costs; `rent` next to the bed pays it, and the coins are the owner's. The bed is then the guest's, one guest a night, and not even the owner's, until they have slept it out or the next morning is over. A bed that someone is asleep in is not to let, whoever they are: `rent` is refused, and neither the board nor the house tells of it.
+- **A night to let** (`guests.ts`): with `price` an owner says what a night costs; `rent` next to the bed pays it, and the coins are the owner's. The bed is then the guest's, one guest a night, and not even the owner's, until they have slept it out or the next morning is over. A bed that someone is asleep in is not to let, whoever they are: `rent` is refused, and the board and the house count it as not free.
 - **A chest** is a store of its own (see The store): for its owner alone, and without limit. Each chest holds its own; a trade reaches what is in them from anywhere, as it reaches the town's.
 - **The fireplace** is a campfire with a roof: it takes and burns the same, and what is made at the one is made at the other (`as` in `FIRES`). It is free for anyone in the house, and stays when it goes out. A night by it lifts the mood by its own feeling, besides that of the bed.
-- **Told**: a bed to let is on the board, with its price and the way to its door, and in `look` on the house.
+- **Told**: beds with a price are on the board, a line for each house, with how many there are, how many are free now, what the cheapest free one costs and the way to the door; and in the same words in `look` on the house (`toLetText`). With none free that is said too.
 - **An older CLI** (0.4.17) pays for a bed and sleeps in it as it would have in the old town's, and can't build one or set a price. A bed that it can neither sleep in nor pay for is `taken` to it.
 
 ### Rough shelter
@@ -1377,11 +1377,23 @@ A piece of furniture is goods, made and sold as other goods are, and a thing tha
 - **Making** is `make`, with a hammer or a mallet on the belt. A workbench holds what is put into it, as an anvil does, and a piece is made of that (the kind of work `woodworking`, input `woodwork`), one at a time; the wooden tools are still made out of the arms. What each takes is in the building book, but for the candlestick, which is in the one on smithing.
 - **Carried**, it is a stack of one that fills the arms, and is otherwise as any other: its carrier walks as fast, talks and eats. It lies on the ground for anyone when it is dropped, also as its carrier faints, falls asleep, dies or leaves. It is sold by a trade or at a counter; the stand buys none.
 - **`place`** (`town:place`) sets the piece that is carried in the next free place for one, in the order of the room's layout, in a house of one's own (`did: 'placed'`). No cell is named. It is refused elsewhere, in another's or nobody's house, and with no place left. A piece does nothing until then: nobody sleeps in a bed that lies on the ground. Smithies, sawmills, mills and bakeries have no places.
-- **`grab <piece>`** next to one that is placed, with none on the ground in reach, takes it up into empty arms (`from: 'its place'`; input `takeUp`). It has to be one's own, or in an abandoned building. A bed that someone sleeps in, or has paid for, stays, and so does a chest with anything in it.
+- **`grab <piece>`** next to one that is placed, with none on the ground in reach, takes it up into empty arms (`from: 'its place'`; input `takeUp`). It has to be one's own, or in an abandoned building. A bed that someone sleeps in, or has paid for, stays, a chest with anything in it, a table that is sat at or has food on it, and a chair that is sat on.
 - **Where** the places are is in the house's layout in `data/map/interiors.json`, by what `goes` there, and `faces` says how the chair of each is turned. A test places all of it and walks to each piece, also past someone who stands in the way.
 - **On the page** each is drawn where it stands, a chair turned as its place says (`facingOf` in `src/buildings.ts`) and a candle always lit (`LIGHTS` in `src/pictures.ts`). Carried, it shows above the head: a candlestick, a chest and a plant as they are, and a bed, a table and a chair as small pictures
   of our own (`data/art/own/`). A tap on a placed one shows whose it is. A counter, in every building, is drawn with slats.
 - **Older CLIs** are told nothing of tables, chairs, candlesticks and potted plants, and of beds and chests what they were told before. They sleep in, rent and use those that are placed, and can't place or make any.
+
+### The table in a house
+
+A table that is placed in a house is for company (town-eno.23): people sit at it, eat what is set out on it, and talk across it. It is a row of `SEATING_KINDS` (`seating.ts`) and one of `CONTAINERS` (`containers.ts`); the food on it is in `tableFood.ts`, and a meal shared there in `tableMeals.ts`.
+
+- **Chairs.** Its seats are the chairs that stand in their places at it, four at most (`seats` on the thing, put together by `mapNow.ts`). They are numbered by the places of the room, so one that comes or goes changes nothing for who sits on the others. Without a chair nobody sits there. A chair that a map refresh or its building takes away gets its sitter up.
+- **`sit`** takes the nearest free chair, from beside the table or any of its chairs. Anyone in the house may sit, whoever's it is. With all taken it is refused, and the refusal says that one can stand beside the table and join in.
+- **Talking.** All at one table are near enough to talk, and so is whoever stands beside it (`besideTable`): nobody gets up to invite, accept, join or welcome. Someone from further off walks over, and who sits keeps their seat (`keepsSeat`). The draughts table is as it was: accepting an invite from further off gets one up from it.
+- **Food.** `put table` sets out food, ten pieces in all (`HOLDS_IN_ALL`), and nothing else. Anyone in reach can eat it, from a chair or standing, or take it with `grab`: what they carry comes first, then what lies on the ground, then the table. It goes stale and is gone as on the floor of a room.
+- **A meal there** is shared with all who sit at the table or stand beside it and have finished a meal there within a quarter of a town day (`mealAt` of a player), whether or not they talk. It is the feeling of a shared meal, at twice its strength for one who sits, and as it is for one who stands. There is one such lift at a time, and the lesser doesn't replace the greater.
+- **On the page** whoever sits there is drawn on their chair, the table over their knees, and each piece of food on it (`Tables.tsx`). A tap on the table shows whose it is and what is on it.
+- **Older CLIs** (before contract 0.4.23) are told nothing of it, and are not seated there.
 
 ### Fires
 

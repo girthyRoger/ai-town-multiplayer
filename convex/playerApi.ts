@@ -16,7 +16,7 @@ import { positionAt } from './aiTown/movement';
 import { goesOnWith, workOf, workerAt } from './aiTown/crafting';
 import { closeEnough } from './aiTown/conversation';
 import { deriveConversationState } from './aiTown/conversationState';
-import { joinsFromWork } from './aiTown/group';
+import { joinsFromHere } from './aiTown/group';
 import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
 import { lettingTo } from './aiTown/rents';
@@ -225,7 +225,7 @@ const ENDS_WORK = new Set<string>(['moveTo', 'wait', 'sleep', 'useDoor', 'startC
 function talksAtWork(world: WorldDoc, who: WorldPlayer, name: string, conversationId: string | undefined): boolean {
   if (name === 'startConversation' || name === 'acceptInvite') return !!goesOnWith(who);
   const members = name === 'joinIn' && world.conversations.find((c) => c.id === conversationId)?.participants.map((m) => m.playerId);
-  return !!members && joinsFromWork(who, world.players.filter((p) => members.includes(p.id)).map((p) => p.position));
+  return !!members && joinsFromHere(who, world.players.filter((p) => members.includes(p.id)));
 }
 
 export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc, atThings = false): Promise<CarryState> {

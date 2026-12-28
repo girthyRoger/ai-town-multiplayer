@@ -12,6 +12,7 @@ import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
 import { boardJobText } from '../../convex/aiTown/jobWords.ts';
 import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
 import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
+import { tableFood } from '../../convex/aiTown/tableFood.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS, isByNight } from '../../convex/aiTown/rents.ts';
@@ -46,6 +47,7 @@ const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   wear: Wear,
   fire: Fire,
   holds: Holds,
+  food: FoodSetOut,
   fee: Fee,
   sleeper: Sleeper,
   stored: Storage,
@@ -94,6 +96,15 @@ function Holds({ game, thing }: Props) {
   return (
     <Inset label="Ingredients">
       <GoodsRow goods={goods} none="Nothing in it." />
+    </Inset>
+  );
+}
+
+/** What is set out on a table, for anyone. */
+function FoodSetOut({ game, thing }: Props) {
+  return (
+    <Inset label="On the table">
+      <GoodsRow goods={tableFood(game.world.things, thing).map((f) => ({ ...f, stale: freshness(f) === 'stale' }))} none="No food." />
     </Inset>
   );
 }

@@ -8,7 +8,7 @@ import { TOOLS } from '../convex/aiTown/tools';
 import manifest from '../data/art/manifest.json';
 import { PUBLIC_HOUSE } from './buildings';
 import { FURNITURE } from '../convex/aiTown/furniture';
-import { BuildingStage, CHAIRS, CROP_PICTURES, FIRE_PICTURES, LIGHTS, THING_PICTURES, buildingPicture, goodsPicture, goodsSize, thingPicture } from './pictures';
+import { BuildingStage, CHAIRS, CROP_PICTURES, FIRE_PICTURES, LIGHTS, THING_PICTURES, buildingPicture, goodsPicture, goodsSize, onTable, thingPicture } from './pictures';
 
 // A picture that is missing shows as a plain marker, or as nothing: easy to overlook on a running page.
 const images: Record<string, { w: number; h: number }> = manifest.ui.images;
@@ -81,5 +81,15 @@ test('all buildings have a picture of each stage, as big as their cells', () => 
       const name = buildingPicture(kind, stage);
       expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w: w * 16, h: h * 16 });
     }
+  }
+});
+
+test('each piece of food on a table is drawn on its top, in a row or two, the nearer over the further', () => {
+  const { x, y, w } = THING_PICTURES.table;
+  for (const count of [1, 5, 6, 10]) {
+    const pieces = onTable([{ kind: 'bread', count: count - 1 }, { kind: 'pumpkin pie', count: 1, age: 5 }]);
+    expect([pieces.length, pieces[count - 1].item]).toEqual([count, { kind: 'pumpkin pie', age: 5 }]);
+    expect(new Set(pieces.map((p) => p.y)).size).toBe(count > 5 ? 2 : 1);
+    for (const p of pieces) expect(p.x > x && p.x < x + w && p.y > y).toBe(true);
   }
 });

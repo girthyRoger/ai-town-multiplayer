@@ -177,9 +177,9 @@ const BOARD = { id: 'board:1', kind: 'board', cells: [[9, 12]] };
 test('a newcomer finds it from look and from the board, with the way to its door', async () => {
   const t = await town({ rosa: { outside: true, at: { x: 8, y: 12 }, coins: 20 }, things: [BOARD] });
   const onBoard = async (contract?: string) => (await t.as('Rosa', read, {}, contract)).sections.find((s: any) => s.kind === 'beds');
-  expect(await t.thing('Rosa', HOUSE)).toMatchObject({ text: "Bram's house: a bed to let, 5 coins a night. Its door is at (7, 10)." });
+  expect(await t.thing('Rosa', HOUSE)).toMatchObject({ text: "Bram's house: a bed to let, free now, 5 coins a night. Its door is at (7, 10)." });
   expect(await onBoard()).toEqual({
-    kind: 'beds', text: 'Beds to let, paid with town rent next to the bed:', lines: ["Bram's house, its door at (7, 10): 5 coins a night"], beds: [{ owner: 'Bram', price: 5, x: 7, y: 10 }],
+    kind: 'beds', text: 'Beds to let, paid with town rent next to the bed:', lines: ["Bram's house, its door at (7, 10): a bed to let, free now, 5 coins a night"], beds: [{ owner: 'Bram', price: 5, beds: 1, free: 1, x: 7, y: 10 }],
   });
   expect(await onBoard(RELEASED_CONTRACT)).toBeUndefined();
   // Two of them, and none.
@@ -187,20 +187,20 @@ test('a newcomer finds it from look and from the board, with the way to its door
   const { _id, _creationTime, ...row } = bed;
   const [x, y] = OTHER.split(':')[1].split(',').map(Number);
   await t.db.insert('placed', { ...row, id: OTHER, x, y, price: 3 });
-  expect((await t.thing('Rosa', HOUSE)).text).toMatch(/^Bram's house: 2 beds to let, from 3 coins a night\./);
-  expect((await onBoard()).lines).toHaveLength(2);
+  expect((await t.thing('Rosa', HOUSE)).text).toMatch(/^Bram's house: 2 beds to let, all free now, from 3 coins a night\./);
+  expect((await onBoard()).lines).toEqual(["Bram's house, its door at (7, 10): 2 beds to let, all free now, from 3 coins a night"]);
   for (const r of t.rows('placed').filter((p) => p.kind === 'bed')) await t.db.patch(r._id, { price: undefined });
   expect((await t.thing('Rosa', HOUSE)).text).toMatch(/^Bram's house\. /);
   expect(await onBoard()).toBeUndefined();
 });
 
-test('a bed that its owner is asleep in is not to let while they are, on the board or in what the house is told as', async () => {
+test('the board and the house itself tell how many of the beds to let are free (town-eno.23)', async () => {
   const outside = { outside: true, at: { x: 8, y: 12 }, coins: 20 };
   const t = await town({ bram: { at: BY.beds[0], sleep: { on: 'bed', thingId: BED, since: DUSK } }, rosa: outside, things: [BOARD], fitted: [{ id: BED, price: 5 }, { id: OTHER, price: 7 }] });
   const onBoard = async () => (await t.as('Rosa', read)).sections.find((s: any) => s.kind === 'beds')?.lines;
-  expect([await onBoard(), (await t.thing('Rosa', HOUSE)).text]).toEqual([["Bram's house, its door at (7, 10): 7 coins a night"], "Bram's house: a bed to let, 7 coins a night. Its door is at (7, 10)."]);
-  await t.change('Bram', { sleep: undefined });
-  expect([(await onBoard()).length, (await t.thing('Rosa', HOUSE)).text]).toEqual([2, "Bram's house: 2 beds to let, from 5 coins a night. Its door is at (7, 10)."]);
+  expect([await onBoard(), (await t.thing('Rosa', HOUSE)).text]).toEqual([["Bram's house, its door at (7, 10): 2 beds to let, 1 free now, 7 coins a night"], "Bram's house: 2 beds to let, 1 free now, 7 coins a night. Its door is at (7, 10)."]);
+  await t.db.patch(t.rows('placed').find((r) => r.id === OTHER)._id, { guest: { character: 'someone', until: 2 * DAY_MS } });
+  expect(await onBoard()).toEqual(["Bram's house, its door at (7, 10): 2 beds to let, none free now, from 5 coins a night"]);
 });
 
 test("a CLI from before houses is told that another's bed is taken where it can neither pay for it nor sleep in it", async () => {
