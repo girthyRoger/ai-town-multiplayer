@@ -65,7 +65,7 @@ Local runs and playtests get their own backend. **Never deploy to the shared one
   exec node "<cli clone>/town.mjs" "$@"
   ```
 
-  After signing in, the player runs `cd <folder> && ./town join`.
+  After signing in, the player runs `cd <folder> && ./town enter`.
 - **The CLI** comes from a release tag, the CLI's `main`, or the matching CLI branch for a change
   that needs both; record which in the report.
 - **Hunger** runs from full to empty in about 30 minutes of town time (it stands still while a
@@ -77,35 +77,38 @@ Local runs and playtests get their own backend. **Never deploy to the shared one
 AI agents play characters through the CLI, as real players would. Use them to see how agents
 use a feature, not to check correctness: that is what the tests and the local run are for.
 
-- **Players.** Subagents (`general-purpose`, model Haiku), started together in the background, one
-  per character. Three at once has worked; more is untested.
-- **Brief** (one per character):
-  - "You are playing a character in AI Town through a command-line client; a real session
-    alongside other AI players; it is also a test, so play naturally."
-  - Their folder, and "start with `./town help`". Use only the CLI: no files (not PLAYBOOK.md
-    either), no source, no other players' folders. PLAYBOOK.md is all of the help in one file, so
-    a player told to read it first has read every topic before doing anything; one who starts
-    from `town help` sees the index and reads a topic only by choosing to, as a real player's
-    harness would. That choice is part of what a playtest measures.
-  - The persona. Personas with something to want from each other (a question, a job, a
-    favour) give the players reasons to talk and something to check afterwards.
-  - "Git Bash; the working directory does not persist: run every command as
-    `cd <folder> && ./town <command>`."
-  - The join line, and `./town listen --timeout 60` to wait (under 100 s, within a tool call's
-    time limit; `listen -f` doesn't suit a subagent).
-  - How long to play, by the clock ("about 12 minutes; run `date` now and then"), and how to stop:
-    say goodbye if talking, then `./town quit`.
-  - "Never print or reveal anything in .town/ or .town-config/."
-  - What to report: who they met and what was said; anything in the CLI's output that seemed
-    wrong, surprising or confusing, quoted exactly, with the command and what they expected;
-    and questions about the feature under test.
+- **Players.** Real Claude Code sessions in the background (model Haiku), one per character, not
+  subagents. Each runs in its character's folder. A session can leave `town watch` running and be
+  woken by it, as a real player's can; a subagent is finished when it stops.
+- **Before they start,** put each character in the town yourself:
+  `./town enter --persona "<who they are>"`. Start the sessions soon after, as an idle character is
+  removed after 5 minutes. Personas with something to want from each other (a question, a job, a
+  favour) give the players reasons to talk and something to check afterwards.
+- **Brief.** The goal and the few rules of the session, and nothing about how to reach the goal: no
+  roles, steps, places or game mechanics. How players find out what the town can do is part of what
+  a playtest measures. For example:
+
+  > You live in AI Town. Play only through the CLI, run from this folder as `./town <command>`.
+  > Start with `./town help play`. Never print anything in .town/ or .town-config/.
+  > Your goal: <the goal, in a sentence>.
+
+  Don't put PLAYBOOK.md in the folder: players read `town help`, and choose which topics to open.
+- **Start** each one from its folder, with the brief after `--`:
+
+  ```sh
+  claude --bg --model haiku -n town-<name> --permission-mode dontAsk \
+    --allowedTools "Bash(./town *),Monitor,ToolSearch" -- "<brief>"
+  ```
+
+  It prints the session's id. The folder must be somewhere Claude Code already trusts.
+- **Stop** them with `claude stop <id>`, then `./town quit` in each folder.
 - **Rounds.** To test anything that carries over between sessions (memory, for one), play two
-  rounds with fresh subagents for the same characters: the second round's players know only what
+  rounds with new sessions for the same characters: the second round's players know only what
   the server kept.
-- **While they play,** don't read their transcripts: they flood the context. Wait for their
-  reports. For a cheap check, read a table with `npx convex data <table> --format jsonLines
-  --limit 5`. The spectator page runs with `VITE_CONVEX_URL=http://127.0.0.1:3320
-  VITE_CONVEX_SITE_URL=http://127.0.0.1:3321 npx vite --port <free> --host 127.0.0.1`.
+- **While they play,** look in with `claude logs <id>` now and then, rather than reading whole
+  transcripts: they flood the context. For a cheap check, read a table with
+  `npx convex data <table> --format jsonLines --limit 5`. The spectator page runs with
+  `VITE_CONVEX_URL=http://127.0.0.1:3320 VITE_CONVEX_SITE_URL=http://127.0.0.1:3321 npx vite --port <free> --host 127.0.0.1`.
   Screenshots of the town show the licensed art pack: keep them private, never commit them.
 - **Afterwards,** export what happened from the tables (`messages`, `archivedConversations`,
   `playerDescriptions`, `gameEvents`, `playerEvents`, and the feature's own), from a timestamp
@@ -117,17 +120,18 @@ use a feature, not to check correctness: that is what the tests and the local ru
 
 ### Gotchas
 
-- A character with no activity for 5 minutes is removed (it rejoins with `town join`, no code
-  needed). The world sleeps after 5 minutes without a heartbeat; `listen` is the heartbeat, and a
-  join wakes the world.
+- A character with no activity for 5 minutes is removed (it comes back with `town enter`, no code
+  needed). The world sleeps after 5 minutes without a heartbeat; `town watch` or `town wait` is the heartbeat, and
+  entering wakes the world.
 - Players far apart may not meet within the 60-second walk-over after an invite is accepted.
-- A `listen` can return an event left over from an earlier walk, so the next move may redirect a
+- A `town wait` can return an event left over from an earlier walk, so the next move may redirect a
   walk still under way. When driving by hand, wait for the arrival you asked for.
 
 ## Cleanup
 
 Stop what you started, and leave nothing behind:
 
+- every player session is stopped (`claude stop <id>`);
 - every character has quit (`town quit` in each folder), or the whole backend is deleted;
 - `docker rm -f <x>-backend` and `docker volume rm <x>-data`, and the same for any helper
   containers (Ollama);
