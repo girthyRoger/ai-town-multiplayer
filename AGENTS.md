@@ -28,8 +28,9 @@ is not synced through this GitHub repository, which is public.
 a file in `~/.dolt/creds`, named in `~/.dolt/config_global.json`. Each place has a key of its own.
 
 - **A cloud session** is set up as it starts, by `tools/cloud-beads.sh` (a hook in `.claude/settings.json`): it installs
-  `bd` and fetches the beads. It needs `DOLTHUB_KEY` in the cloud environment, and `*.dolthub.com` among its allowed
-  domains. Hooks don't run in a session with several repositories: there, run
+  `bd` and fetches the beads. It needs `DOLTHUB_KEY` in the cloud environment, and `*.dolthub.com` and
+  `d264tdk9acngkv.cloudfront.net` among its allowed domains. DoltHub serves the data from the second one and may change it:
+  the script's failure message names the host. Hooks don't run in a session with several repositories: there, run
   `bash tools/cloud-beads.sh && export PATH="$HOME/.local/bin:$PATH"` yourself.
 - **On a computer**, the owner makes a key with `dolt creds new` and adds it to DoltHub.
 - Don't set `DOLT_REMOTE_USER` or `DOLT_REMOTE_PASSWORD`, nor put them in `.beads/.env`: `bd` then leaves the key unused
