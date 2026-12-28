@@ -54,6 +54,8 @@ export default defineSchema({
     books: v.optional(v.array(v.string())),
     // And the tools on their belt (town-p59); absent: none.
     belt: v.optional(v.array(carryingValidator)),
+    // The game time in good spirits they had in that chapter (town-3fb.17); absent: good days did not count in it.
+    goodTime: v.optional(v.number()),
     // The chapter they last left the town in (town-3fb.1): the one those coins are of, and what they
     // have been told of it. Absent: there was none.
     chapter: v.optional(chapterMarkValidator),

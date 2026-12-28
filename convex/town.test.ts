@@ -2299,7 +2299,7 @@ describe('the chapter (town-3fb.1)', () => {
     await t.news('Tess');
     await t.news('Theo');
     await t.patchPlayer('Theo', { sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } });
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     for (const name of ['Tess', 'Theo']) {
       const r = await t.now(name, listen, { listener: name, follow: false, observe: true });
       expect(r.wake.reasons).toEqual(['breakThrough']);
@@ -2311,7 +2311,7 @@ describe('the chapter (town-3fb.1)', () => {
     const t = await chapters();
     await t.host(setCoins, { name: 'Tess', coins: 9 });
     await t.leave('Tess');
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.host(setChapterDay, { day: 12 });
     // What she left with is of before the chapter.
     expect(await t.now('Tess', character)).toMatchObject({ inWorld: false, coins: 0 });
@@ -2330,27 +2330,53 @@ describe('the chapter (town-3fb.1)', () => {
     expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You held 4 coins.']);
     await t.leave('Tess');
     // A whole one missed, then the next: only that it began.
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.host(endChapter);
     await t.enter('Tess');
     expect(await t.news('Tess')).toEqual(['A chapter began and ended while you were away. You held 0 coins at its end.']);
   });
 
-  test('one who left during a chapter and comes back in the next is told of both (criteria 6, 8)', async () => {
+  test('in a chapter won by good days each is told their own wherever coins are, there or away, and the page and the board have everyone\u2019s (town-3fb.17 criteria 7, 8, 12)', async () => {
     const t = await chapters();
     await t.host(startChapter);
+    expect((await t.news('Tess'))[0]).toContain('What counts is the good days you have by its end: a day content is one, a day happy is two.');
+    await t.patchPlayer('Tess', { goodTime: 34.5 * DAY_MS, coins: 12 });
+    await t.host(setChapterDay, { day: 40 });
+    const { standing } = (await t.now('Tess', look)).me;
+    expect(standing).toEqual({ coins: 12, goodDays: 34, chapter: { day: 40, days: 168 }, text: 'Good days: 34. Day 40 of 168. Coins: 12.' });
+    expect(await t.now('Tess', character)).toMatchObject({ coins: 12, goodDays: 34 });
+    const page = async () => (await (worldState as any)._handler({ db: t.db }, { worldId: t.worldId })).standings;
+    const all = [{ place: 1, name: 'Tess', goodDays: 34 }, { place: 2, name: 'Theo', goodDays: 0 }];
+    expect(await page()).toEqual(all);
+    await t.leave('Tess');
+    expect(await t.now('Tess', character)).toMatchObject({ inWorld: false, coins: 12, goodDays: 34 });
+    expect(await page()).toEqual(all);
+    await t.host(writeBoard);
+    expect((await t.db.query('boards').collect())[0].standings).toEqual(all);
+    await t.enter('Tess');
+    expect((await t.news('Tess'))[0]).toBe('A chapter is running: day 40 of 168. What counts is the good days you have by its end: a day content is one, a day happy is two.');
+    expect((await t.now('Tess', look)).me.standing.goodDays).toBe(34);
+    await t.leave('Tess');
+    await t.host(endChapter);
+    await t.enter('Tess');
+    expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You had 34 good days.']);
+  });
+
+  test('one who left during a chapter and comes back in the next is told of both (criteria 6, 8)', async () => {
+    const t = await chapters();
+    await t.host(startChapter, { score: 'coins' });
     await t.host(setCoins, { name: 'Tess', coins: 1 });
     await t.news('Tess');
     await t.leave('Tess');
     await t.host(endChapter);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.enter('Tess');
     expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You held 1 coin.', away(1)]);
   });
 
   test('a new character is told the rule and the day during a chapter, and nothing after one (criteria 3, 7, 11)', async () => {
     const t = await chapters(['Tess']);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.host(setChapterDay, { day: 100 });
     // Signed in, with a look picked, but never in the town.
     await t.joinAs('Nell', { contract: COINS_CONTRACT } as object, { lastPlayed: 5, character: 'f2' });
@@ -2367,7 +2393,7 @@ describe('the chapter (town-3fb.1)', () => {
     const t = await chapters();
     await t.leave('Tess');
     await t.enter('Tess', t.older);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     expect(await t.news('Tess', t.older)).toEqual([]);
     // Without the times, in milliseconds, which may have 168 in them by chance.
     const TIMES = ['serverTime', 'startedAt', 'timeInTown', 'at'];
@@ -2391,7 +2417,7 @@ describe('the chapter (town-3fb.1)', () => {
     await t.leave('Theo');
     await t.enter('Theo');
     expect(await t.news('Theo')).toEqual([]);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     expect(await t.news('Tess')).toEqual([BEGAN]);
     await t.leave('Tess');
     await t.host(setChapterDay, { day: 12 });
@@ -2413,7 +2439,7 @@ describe('the chapter (town-3fb.1)', () => {
   test('the first time in after a chapter began while they were away, they are told so in place of the usual line; later times, the usual one (town-3fb.7 criterion 3a)', async () => {
     const t = await chapters(['Tess', 'Theo', 'Ursa']);
     for (const name of ['Tess', 'Theo']) await t.leave(name);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     expect(await t.news('Ursa')).toEqual([BEGAN]);
     await t.host(setChapterDay, { day: 12 });
     await t.enter('Tess');
@@ -2446,7 +2472,7 @@ describe('the chapter (town-3fb.1)', () => {
     // Away again as the next one begins: told so again.
     await t.leave('Tess');
     await t.host(endChapter);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.enter('Tess');
     expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You held 0 coins.', away(1)]);
   });
@@ -2456,7 +2482,7 @@ describe('the chapter (town-3fb.1)', () => {
     await t.leave('Tess');
     await t.leave('Theo');
     await t.enter('Theo', t.older);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     // Joining and starting in one millisecond can't be told apart; in the town they never are.
     await t.db.patch(t.worldId, { chapter: { ...(await t.db.get(t.worldId)).chapter, id: Date.now() - 1 } });
     await t.enter('Tess', t.older);
@@ -2471,7 +2497,7 @@ describe('the chapter (town-3fb.1)', () => {
 
   test('one who comes in with an older CLI and then uses a newer one is told once (town-3fb.7 criteria 3, 12)', async () => {
     const t = await chapters(['Tess']);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.news('Tess');
     await t.leave('Tess');
     await t.enter('Tess', t.older);
@@ -2495,7 +2521,7 @@ describe('the chapter (town-3fb.1)', () => {
     const alone = { coins: 14, chapter: null, text: 'Coins: 14.' };
     expect([(await wake()).standing, await mine()]).toEqual([alone, alone]);
 
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await wake();
     // Neither coins nor the day changing is an event or a wake.
     await t.host(setCoins, { name: 'Tess', coins: 14 });
@@ -2544,7 +2570,7 @@ describe('the chapter (town-3fb.1)', () => {
   test('coins sold for right after a chapter is started count, before the engine has caught up too (criterion 5)', async () => {
     const t = await chapters(['Tess']);
     await t.host(setCoins, { name: 'Tess', coins: 9 });
-    await (startChapter as any)._handler({ db: t.db }, {});
+    await (startChapter as any)._handler({ db: t.db }, { score: 'coins' });
     expect((await t.now('Tess', look)).me.coins).toBe(0);
   });
 
@@ -2553,9 +2579,9 @@ describe('the chapter (town-3fb.1)', () => {
     expect(await t.page()).toBeNull();
     await expect(t.host(endChapter)).rejects.toThrow('No chapter is running');
     await expect(t.host(setChapterDay, { day: 3 })).rejects.toThrow('No chapter is running');
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     expect(await t.page()).toEqual({ day: 1, days: 168 });
-    await expect(t.host(startChapter)).rejects.toThrow('A chapter is running: day 1 of 168. testing:endChapter ends it');
+    await expect(t.host(startChapter, { score: 'coins' })).rejects.toThrow('A chapter is running: day 1 of 168. testing:endChapter ends it');
     for (const day of [0, 169, 1.5]) await expect(t.host(setChapterDay, { day })).rejects.toThrow('A day of the chapter is 1 to 168');
     await t.host(setChapterDay, { day: 168 });
     expect(await t.page()).toEqual({ day: 168, days: 168 });
@@ -2865,7 +2891,7 @@ describe('the board (town-3fb.6)', () => {
   test('during a chapter: the day, and whoever has been in the town in it; equal coins share a place; its end stays up until another starts (criteria 3, 5, 6)', async () => {
     const t = await board();
     await t.leave('Theo');
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     expect(await t.brief()).toEqual(['Day 1 of 168. Coins as of the start of the chapter:', '1. Tess: 0 coins']);
     await t.joinAs('Nell', { contract: COINS_CONTRACT } as object);
     await t.joinAs('Bo', { contract: COINS_CONTRACT } as object);
@@ -2884,7 +2910,7 @@ describe('the board (town-3fb.6)', () => {
     await t.morning();
     expect(await t.brief()).toEqual(final);
     await expect(t.host(writeBoard)).rejects.toThrow('stay up until another starts');
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     expect(await t.brief()).toEqual(['Day 1 of 168. Coins as of the start of the chapter:', '1. Bo: 0 coins', '1. Tess: 0 coins']);
   });
 
@@ -2944,7 +2970,7 @@ describe('the board (town-3fb.6)', () => {
     await t.engineRun();
     expect(await page()).toHaveLength(2);
     // During a chapter only those who have been in it; after it, everyone again.
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     expect(await page()).toEqual([{ place: 1, name: 'Tess', coins: 0 }]);
     await t.host(endChapter);
     expect((await page()).map((r: any) => r.name)).toEqual(['Tess', 'Theo']);
@@ -3265,7 +3291,7 @@ describe('deals (town-g8u)', () => {
   // Rosa at (5, 5), Bo next to them, Cy far off, and a board, on day 13 of a chapter.
   const lenders = async (day = 13, board: [number, number] = [20, 20]) => {
     const t = await meadow({ board }, { Rosa: { x: 5, y: 5 }, Bo: { x: 6, y: 5 }, Cy: { x: 30, y: 30 } }, DEALS_CONTRACT);
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.host(setChapterDay, { day });
     await t.carrying('wheat', 12, {}, 'Rosa');
     for (const name of ['Rosa', 'Bo', 'Cy']) await t.heard(name);
@@ -3722,7 +3748,7 @@ describe('deals (town-g8u)', () => {
       await t.pays({ debt: 2 });
       await t.host(endChapter);
       expect((await t.now('Bo', read)).sections[0].lines[0]).toBe('1. Rosa: 22 coins');
-      await t.host(startChapter);
+      await t.host(startChapter, { score: 'coins' });
       expect((await t.now('Rosa', character)).coins).toBe(0);
       await t.comeIn('Rosa');
       expect((await t.me('Rosa')).coins).toBe(0);
@@ -3887,7 +3913,7 @@ describe('deals (town-g8u)', () => {
       expect(await t.debts('Bo')).toEqual([`2. ${mine[1]}`, `1. ${mine[0]}`]);
       for (const args of [{ debt: 2 }, { name: 'Rosa' }]) expect(await t.refused(pay, args, 'Bo')).toBe("Debt 2 is unpaid at the chapter's end. Nothing can be paid on it.");
       expect((await t.now('Bo', look)).me.coins).toBe(0);
-      await t.host(startChapter);
+      await t.host(startChapter, { score: 'coins' });
       expect([await t.debts('Bo'), (await t.db.get(t.worldId)).debts]).toEqual([[], undefined]);
       await t.comeIn('Rosa');
       const back = await t.told('Rosa');
@@ -4066,7 +4092,7 @@ describe('deals (town-g8u)', () => {
       await t.mornings(3);
       expect(await section(t)).toMatchObject({ ...ended, lines });
       expect((await t.on(COINS_CONTRACT)('Rosa', read)).sections.map((s: any) => s.kind)).toEqual(['standings']);
-      await t.host(startChapter);
+      await t.host(startChapter, { score: 'coins' });
       expect((await section(t)).lines).toEqual(['No debts this chapter.']);
     });
 
@@ -4929,7 +4955,7 @@ describe('fishing (town-8lk.1)', () => {
 
   test('raw fish can be owed: it is brought to the board, kept there for the other and collected, with nothing special for it (criterion 7)', async () => {
     const t = await pond(FISHING_CONTRACT, { Tess: { x: 20, y: 21 }, Theo: { x: 21, y: 20 } });
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.host(setChapterDay, { day: 13 });
     await t.carrying('wheat', 2, {}, 'Theo');
     await t.now('Theo', trade, { what: 'offer', name: 'Tess', give: [{ what: 'wheat', count: 2 }], want: [{ what: RAW, count: 3, by: 20 }] });
@@ -5321,7 +5347,7 @@ describe('cutting trees, and wood (town-8lk.2)', () => {
     await t.engineRun();
     await t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'logs', count: 5 }], want: [] });
     expect((await t.now('Theo', trade, { what: 'accept' })).text).toBe('You gave Tess nothing and got 5 wood. You hold 0 coins.');
-    await t.host(startChapter);
+    await t.host(startChapter, { score: 'coins' });
     await t.host(setChapterDay, { day: 13 });
     await t.at('Tess', { x: 20, y: 21 });
     await t.at('Theo', { x: 21, y: 20 });

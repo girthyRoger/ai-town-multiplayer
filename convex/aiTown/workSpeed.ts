@@ -15,6 +15,7 @@
 // To add timed work: give its state `spirits`, begin it with `timed(MS, args)`, and give each piece
 // after the first `workTime(MS, job)`. A new recipe is a row in RECIPES (recipes.ts) and needs neither.
 import { Infer, v } from 'convex/values';
+import type { Chapter } from './chapter';
 import { MoodWord, SavedMood, moodWord } from './mood';
 
 /** Each mood but neutral: how much of the usual time work takes, and what the player is told of it: of work, and, once awake, of how fast a sleep rested them, never of how good it was. */
@@ -32,9 +33,12 @@ export type Spirits = Infer<typeof spiritsValidator>;
 export const inSpirits = { spirits: v.optional(spiritsValidator) };
 export type InSpirits = { spirits?: Spirits };
 
-/** The mood a job begun now is begun in. */
-export function spiritsOf({ mood }: { mood?: SavedMood }): InSpirits {
-  const word = mood ? moodWord(mood) : 'neutral';
+/** Whether mood changes how fast work goes: not from the start of a chapter that is won by good days, until another starts (town-eno.15). */
+export const moodSpeedsWork = (chapter: Chapter) => chapter.state === 'none' || chapter.score !== 'goodDays';
+
+/** The mood a job begun now is begun in, if that changes how fast it goes. */
+export function spiritsOf({ mood }: { mood?: SavedMood }, chapter: Chapter): InSpirits {
+  const word = mood && moodSpeedsWork(chapter) ? moodWord(mood) : 'neutral';
   return word === 'neutral' ? {} : { spirits: word };
 }
 

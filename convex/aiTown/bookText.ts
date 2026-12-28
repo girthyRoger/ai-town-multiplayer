@@ -48,8 +48,8 @@ import type { SerializedWorldMap } from './worldMap';
 
 /** One part of a book, as `read` tells it. */
 export type BookSection = { kind: 'book'; text: string; lines: string[] };
-/** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. */
-export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null };
+/** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. `evenPaced`: mood changes nothing in how fast work goes (`moodSpeedsWork`). */
+export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null; evenPaced?: boolean };
 
 /** Of the tools for each job: the book of the trade, which tells of them too, beside the one that tells of all; and what they are used on. */
 export const JOBS: Record<Job, { book: BookId; work: string; uses: string; byHand: boolean }> = {
@@ -76,7 +76,7 @@ export function timeText(ms: number): string {
   const [minutes, rest] = [Math.floor(seconds / 60), seconds % 60];
   return [...(minutes ? [some(minutes, 'minute')] : []), ...(rest || !minutes ? [some(rest, 'second')] : [])].join(' ');
 }
-const usually = () => `The times here are the usual ones: high spirits make you quicker, and low ones slower. A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
+const usually = ({ evenPaced }: Reading) => `The times here are the usual ones${evenPaced ? '' : ': high spirits make you quicker, and low ones slower'}. A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const goodsText = (takes: Record<string, number>) => listNames(Object.entries(takes).map(([kind, count]) => told({ kind, count })));
 /** "a, b or c" */
@@ -186,7 +186,7 @@ function fishing(on: Reading): BookSection[] {
     ...section('Rod and knife', [toolLine('fishing'), 'A cast is a fish caught, or a try that ends with none.', toolLine('gutting')]),
     ...section('Gutting', recipesOf('fishing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms, wherever you stand, ${timeText(recipe.ms)}. It is done for the keeping; no fish has to be gutted.`)),
     ...section('How long a fish keeps', [RAW_FISH, GUTTED_FISH, COOKED_FISH].map((kind) => `${capital(kind)}: ${keepsText(kind)}.`)),
-    ...section('Last of all', [`Cooked, a fish is a meal: "${TITLES.cooking}" tells how, at ${readyPlace(on, RECIPES[COOKED_FISH].at!)}.`, usually()]),
+    ...section('Last of all', [`Cooked, a fish is a meal: "${TITLES.cooking}" tells how, at ${readyPlace(on, RECIPES[COOKED_FISH].at!)}.`, usually(on)]),
   ];
 }
 
@@ -216,7 +216,7 @@ const farming = (on: Reading): BookSection[] => [
     `Buckets are filled at open water. One waters ${some(BUCKET_WATERS, 'cell')} by hand, and ${toolsFor('watering').map(([kind, { holds }]) => `${holds} with ${aThing(kind)}`).join(', ')}.`,
   ]),
   ...section('Milling', [`Flour is ground from wheat, one for one, out of your arms at ${placeText(on, MILLSTONE)}: ${timeText(MILL_MS)} each. Whoever has no mill pays the miller for the use of it, or sells them the wheat.`]),
-  ...section('Carrying and selling', [armsLine('farming'), ...buyerLines('farming'), usually()]),
+  ...section('Carrying and selling', [armsLine('farming'), ...buyerLines('farming'), usually(on)]),
 ];
 
 /** What eating one does, and how long it keeps. */
@@ -256,7 +256,7 @@ function cooking(on: Reading): BookSection[] {
       `The feelings of different foods add up. Used to little, you are content once all you feel together has lifted you to ${FIRST_AT}, and happy at ${SECOND_AT}; used to better, it takes more. Your mood follows what you feel slowly, over a day or two.`,
       `The same food again lifts you less: the first gives all it can, and the next ones ${listNames(LADDER.slice(1).map((share) => (share ? percent(share) : 'nothing')))}. Eaten while its feeling lasts it adds nothing, and counts all the same. Each town day without it takes it one step back.`,
     ]),
-    ...section('Carrying and selling', [armsLine('cooking'), ...buyerLines('cooking'), usually()]),
+    ...section('Carrying and selling', [armsLine('cooking'), ...buyerLines('cooking'), usually(on)]),
   ];
 }
 
@@ -276,7 +276,7 @@ const tools = (on: Reading): BookSection[] => [
   ...section('The belt', [
     `Your belt holds ${BELT} tools, and a tool does its job only there: in your arms it does nothing. Of two for one job the faster is used.`,
     'A tool wears with each use, and works as well as new until it breaks. You are told when it is nearly worn out. It cannot be repaired, so have the next one ready.',
-    usually(),
+    usually(on),
   ]),
 ];
 
@@ -322,16 +322,16 @@ function building(on: Reading): BookSection[] {
       'Anyone may walk in: the fire and what is on the floor are for all. The rest is for the owner, or whoever pays what they ask: a bed by the night, what one works at by the town day. With none asked, only the owner may. What was paid for the day is given back if the thing is taken down, and else not.',
     ]),
     ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once it is empty, its furniture too, with no coins set aside there and no bed paid for tonight. ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`,
-      'What is in an abandoned one is anyone\'s, and lost as it is taken down.', usually()]),
+      'What is in an abandoned one is anyone\'s, and lost as it is taken down.', usually(on)]),
   ];
 }
 
-const mining = ({ map }: Reading): BookSection[] => [
+const mining = (on: Reading): BookSection[] => [
   ...section('Where to look', [
     'Copper ore comes out of a copper rock, and iron ore out of an iron rock. Other rocks have none.',
     ...[COPPER_ROCK, IRON_ROCK].flatMap((kind) => {
-      const there = (map?.things ?? []).filter((t) => t.kind === kind);
-      const by = there.length ? placeBy(there[0], map?.places ?? []) : null;
+      const there = (on.map?.things ?? []).filter((t) => t.kind === kind);
+      const by = there.length ? placeBy(there[0], on.map?.places ?? []) : null;
       return there.length ? [`There ${there.length === 1 ? 'is' : 'are'} ${some(there.length, kind)}${by ? `, by ${by.name}` : ''}. Row by row, y before x: ${whereText(there.flatMap((t) => t.cells))}.`] : [];
     }),
   ]),
@@ -342,7 +342,7 @@ const mining = ({ map }: Reading): BookSection[] => [
     ),
     'One works at a rock at a time, and the ore lies at your feet, for anyone. A rock that is mined out is rubble until it is back, and still bars the way.',
   ]),
-  ...section('Bringing it home', [armsLine('mining'), ...buyerLines('mining'), `Ore is smelted in a smithy: build one, or trade with a smith. "${TITLES.smithing}" tells the rest.`, usually()]),
+  ...section('Bringing it home', [armsLine('mining'), ...buyerLines('mining'), `Ore is smelted in a smithy: build one, or trade with a smith. "${TITLES.smithing}" tells the rest.`, usually(on)]),
 ];
 const toolOf = (job: Job, tier: Tier) => toolsFor(job).find(([, tool]) => tool.tier === tier)![0];
 
@@ -369,7 +369,7 @@ function smithing(on: Reading): BookSection[] {
       'Builders want nails, and a copper blade for a sawmill.',
     ]),
     ...section('Scrap', [`Of a tool that breaks there is left, at the feet of whoever used it, ${metals.map(({ tier, scrap }) => `${told(scrap)} if it was of ${tier}`).join(', and ')}. Scrap goes into the furnace in place of ore, one for one.`]),
-    ...section('Carrying it', [armsLine('smithing'), usually()]),
+    ...section('Carrying it', [armsLine('smithing'), usually(on)]),
   ];
 }
 
