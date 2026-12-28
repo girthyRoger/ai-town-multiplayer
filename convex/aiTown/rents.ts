@@ -22,6 +22,7 @@ import { guestOf } from './guests';
 import { ANVIL, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import { LEAN_TO, STRAW_BED } from './builds';
 import { capital } from './names';
+import { Allowing, isBrought, isBroughtByLeave } from './permissions';
 import type { Placed } from './placed';
 import { canBeSleptIn } from './shelter';
 import type { Owner } from './soil';
@@ -56,18 +57,19 @@ type WornOut = NonNullable<ReturnType<typeof wornOutAt>>;
 /**
  * How a thing stands to one character. `owner`: absent, the town's. `mine`: they are its owner. `price`: what others pay for a day;
  * absent: they are not let in. `paid`: they have, for today; `what`: what that is noted for (`feePaidFor`).
+ * `noLeave`: it is their own, in another's building whose owner lets them have it there no longer.
  * `taken`: of a bed, somebody else has paid for this night. `noStraw`: of a lean-to, there is nothing in it to sleep on, so nobody pays for it now. `wornOut`: of what one works at, nothing can be made there now, so nobody pays for it.
  */
-export type Letting = { owner?: Owner; price?: number; taken?: true; noStraw?: true; wornOut?: WornOut } & ({ mine: true } | { mine?: undefined; paid?: true; what: string });
+export type Letting = { owner?: Owner; price?: number; taken?: true; noStraw?: true; wornOut?: WornOut } & ({ mine: true; noLeave?: true } | { mine?: undefined; paid?: true; what: string });
 /** undefined: it is for anyone, and costs nothing. */
 export type LettingOf = (thing: Thing) => Letting | undefined;
 /** What it goes by. `placed`: what players put up; absent: nothing. */
-type Lets = { rents?: Rents; clock?: Clock; placed?: ReadonlyMap<string, Placed>; things?: ReadonlyMap<string, ThingState> };
+type Lets = { rents?: Rents; clock?: Clock; placed?: ReadonlyMap<string, Placed>; things?: ReadonlyMap<string, ThingState> } & Partial<Allowing>;
 
 /** What a day is paid for: something that was put up by itself, and all of a kind of the town's. */
 export const feePaidFor = ({ id, kind }: Thing, placed: ReadonlyMap<string, Placed> | undefined) => (placed?.has(id) ? id : kind);
 
-export function lettingTo({ rents, clock, placed, things }: Lets, character: string | undefined): LettingOf {
+export function lettingTo({ rents, clock, placed, things, allowed, jobs }: Lets, character: string | undefined): LettingOf {
   const paid = paidToday(rents, clock);
   return (thing) => {
     if (!isRented(thing.kind)) return undefined;
@@ -79,7 +81,7 @@ export function lettingTo({ rents, clock, placed, things }: Lets, character: str
     const asks = { ...(owner ? { owner } : {}), ...(price === undefined ? {} : { price }), ...noStraw };
     const guest = put && isByNight(thing.kind) ? guestOf(put, clock) : undefined;
     const taken = guest !== undefined && guest !== character ? { taken: true as const } : {};
-    if (owner && owner.character === character) return { ...asks, ...taken, mine: true };
+    if (owner && owner.character === character) return { ...asks, ...taken, mine: true, ...(allowed && jobs && isBrought(put!) && !isBroughtByLeave({ placed: placed!, allowed, jobs }, put!) ? { noLeave: true } : {}) };
     const what = feePaidFor(thing, placed);
     if (isByNight(thing.kind)) return { ...asks, ...taken, what, ...(guest !== undefined && guest === character ? { paid: true } : {}) };
     const wornOut = put && things && wornOutAt(things, thing);
@@ -175,6 +177,8 @@ export type PricePlan =
   | { ok: true; id: string; kind: string; price?: number }
   // Why not: nothing in reach is let; it is nobody's, or another's; it is no price.
   | { ok: false; reason: 'none' | 'nobodys' | 'badPrice' }
+  // It stands in another's building, whose owner lets them have it there no longer.
+  | { ok: false; reason: 'noLeave'; kind: string }
   | { ok: false; reason: 'notYours'; kind: string; owner: Owner };
 
 /** Whether something can be asked for: whole coins, and one at least. An owner sets any price (town-mzt.4). */
@@ -189,6 +193,8 @@ export function planPrice(things: ThingDef[], lettingOf: LettingOf, who: Actor, 
     const other = reach.find((t) => lettingOf(t)?.owner);
     return other ? { ok: false, reason: 'notYours', kind: other.kind, owner: lettingOf(other)!.owner! } : { ok: false, reason: 'nobodys' };
   }
+  const letting = lettingOf(mine);
+  if (letting?.mine && letting.noLeave) return { ok: false, reason: 'noLeave', kind: mine.kind };
   if (price !== undefined && !isPrice(price)) return { ok: false, reason: 'badPrice' };
   return { ok: true, id: mine.id, kind: mine.kind, ...(price === undefined ? {} : { price }) };
 }
@@ -257,6 +263,8 @@ export function priceRefusal(plan: PricePlan & { ok: false }): string {
       return 'What is within reach is not yours to let.';
     case 'notYours':
       return `That is ${theirs(plan.kind, plan.owner)}. Only ${plan.owner.name} sets a price for it.`;
+    case 'noLeave':
+      return `Your ${plan.kind} stands in another's building, and you can let it only while its owner lets you place furniture there.`;
     case 'badPrice':
       return 'A price is a whole number of coins, 1 or more. town price none lets nobody else use it.';
   }

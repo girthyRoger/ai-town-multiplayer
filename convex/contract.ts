@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.30.0';
+export const SERVER_VERSION = '0.35.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -158,6 +158,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
+// Letting others place furniture in one's buildings (town-eno.31) has no addition of its own: `allow` and `disallow` take `furniture`, which any CLI may ask
+// for; `keptFor`, a name, on a piece that is taken out for whose it is and in the reply to `grab`; and the event kind `putAway`, with `text`, is told from 0.4.18 on.
 export const SERVED_CONTRACTS = ['0.4.26', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

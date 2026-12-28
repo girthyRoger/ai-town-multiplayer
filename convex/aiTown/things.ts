@@ -28,10 +28,10 @@ import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
-import { mayTakeUp, whoseText } from './furnishing';
+import { mayTakeOutText, takesUp, whoseText } from './furnishing';
 import { TABLE, isFurniture } from './furniture';
 import { foodText, tableFood } from './tableFood';
-import { mayEmpty, mayUse, ownedText } from './homes';
+import { mayEmpty, mayUse, ownedText, ownerOf } from './homes';
 import { LEAN_TO, STRAW_BED } from './builds';
 import { canBeSleptIn } from './shelter';
 import type { Placed } from './placed';
@@ -53,7 +53,7 @@ import { askedAs, foodsMade, planMake } from './recipes';
 import { LettingOf, RentView, dueOf, isByNight, lettingTo, lettingView, maySleepBy, maySleepIn, planPrice, planRent } from './rents';
 import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
-import type { MayWork } from './permissions';
+import type { Allowing, MayWork } from './permissions';
 import { MAY_WORK, Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, chairAt, chairsAt, freeChairs, isSeating } from './seating';
@@ -403,6 +403,8 @@ export function thingsInView(opts: {
   water?: { inView?: Point; inReach?: Point };
   // Who is making something of what is in an oven or a fire pit (town-ryd.6, town-eno.9).
   makerOf?: (thingId: string) => string | undefined;
+  // Who lets whom do what with what is theirs (permissions.ts); absent: no furniture is taken up.
+  allowing?: Allowing;
   // Who is fishing at a spot (town-8lk.1).
   fisherOf?: (thingId: string) => string | undefined;
   // Who is cutting a tree down (town-8lk.2).
@@ -585,9 +587,11 @@ export function thingsInView(opts: {
       const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind, undefined, (t) => mayEmpty(placed, t, viewer)).ok);
       own = { ...own, actions: [...own.actions, ...back.map((kind) => `grab ${kind}`)] };
     }
-    // A chest and a table are taken up empty, and what is in it is not told here.
-    if (!stack && hands && knows(opts.contract, FURNITURE_CONTRACT) && !isStore(thing.kind) && mayTakeUp(placed, thing, viewer) && withinReach(opts.from, thing) && !viewer.carrying && !opts.sleeperOf?.(thing.id) && !lettingOf(thing)?.taken && !isSatOn(thing) && !tableFood(opts.states, thing).length) {
-      own = { ...own, actions: [...own.actions, `grab ${thing.kind}`] };
+    // A chest and a table are taken up empty, and what is in it is not told here. What another brought is taken out as it is.
+    const takes = opts.allowing && takesUp({ ...opts.allowing, placed }, thing, viewer);
+    if (!stack && hands && knows(opts.contract, FURNITURE_CONTRACT) && takes && (takes === 'board' || (!isStore(thing.kind) && !viewer.carrying)) && withinReach(opts.from, thing) && !opts.sleeperOf?.(thing.id) && !lettingOf(thing)?.taken && !isSatOn(thing) && !tableFood(opts.states, thing).length) {
+      const keptFor = takes === 'board' ? ownerOf(placed, thing)!.name : undefined;
+      own = { ...own, ...(keptFor === undefined ? {} : { keptFor, text: [own.text, mayTakeOutText(thing.kind, keptFor)].filter(Boolean).join(' ') }), actions: [...own.actions, `grab ${thing.kind}`] };
     }
     const letting = lettingOf(thing);
     if (letting) {

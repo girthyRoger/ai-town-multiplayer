@@ -247,6 +247,7 @@ const OWN = new Set([
   'tradeOver',
   'debt',
   'allowed',
+  'putAway',
   'job',
   'keptSpoiled',
   'notDone',

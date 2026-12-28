@@ -10,10 +10,10 @@ import type { BuildingStage } from './pictures';
 
 // What the page shows of what players put up (epic town-beo): how far it is built, whose it is, and whether anyone looks after it.
 
-/** Whose a thing is; what is fitted into a building is its owner's. Undefined: nobody's, or one of the map's own. */
+/** Whose a thing is; what is fitted into a building is its owner's, but for the furniture that another brought. Undefined: nobody's, or one of the map's own. */
 export function ownerOf(placed: ReadonlyMap<string, Placed>, id: string) {
   const thing = placed.get(id);
-  return thing?.area === undefined ? thing?.owner : placed.get(thing.area)?.owner;
+  return thing?.owner ?? (thing?.area === undefined ? undefined : placed.get(thing.area)?.owner);
 }
 
 /** Whether it is a building, or is to be one, and not a campfire or a workbench: those have a class of tile. */

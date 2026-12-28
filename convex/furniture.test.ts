@@ -81,8 +81,8 @@ test('whoever stands where a piece is placed is moved aside, and told', async ()
 
 test('only in a house of one\'s own, and only furniture', async () => {
   const t = await homesTown({ bram: { outside: true, ...carrying('chair') }, rosa: carrying('chair') });
-  expect(await t.refused('Bram', place)).toBe('Furniture is placed in a house of yours: go into it first.');
-  expect(await t.refused('Rosa', place)).toBe("This is Bram's house, and only Bram places furniture in it.");
+  expect(await t.refused('Bram', place)).toBe('Furniture is placed in a house of yours, or of someone who lets you: go into it first.');
+  expect(await t.refused('Rosa', place)).toBe("This is Bram's house, and you may place furniture in it only if Bram lets you.");
   await t.change('Bram', { carrying: { kind: 'plank', count: 2 }, inside: HOUSE, position: BY.middle });
   expect(await t.refused('Bram', place)).toBe("You're carrying 2 planks, and only furniture is placed.");
   await t.change('Bram', { carrying: undefined });

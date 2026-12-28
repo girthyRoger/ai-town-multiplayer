@@ -1403,8 +1403,8 @@ export const grab = mutation({
       }
       if (back.reason !== 'none') throw new ConvexError(takeBackRefusal(back, (k) => kindName(args.contract, k)));
     }
-    // A piece of furniture that is placed (town-eno.24).
-    const lifted = !plan.ok && plan.reason === 'none' && kind && isFurniture(kind) ? await grabPlaced(ctx, args.contract, { worldStatus, carry, mine, things: map?.things ?? [] }, kind) : undefined;
+    // A piece of furniture that is placed (town-eno.24); one that is only taken out for whose it is (town-eno.31), with full arms too.
+    const lifted = !plan.ok && kind && isFurniture(kind) ? await grabPlaced(ctx, args.contract, { worldStatus, carry, mine, things: map?.things ?? [] }, kind, plan.reason !== 'none') : undefined;
     if (lifted) return lifted;
     if (!plan.ok) {
       const why = grabRefusal(plan, kind);
@@ -2938,7 +2938,7 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const canEat = isFood(carrying.kind) && !outCold(me) && !isMeeting(world, me);
   const canHang = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) && planEquip(carry!.carrierOf(me.id)!, carrying.kind).ok;
   const canGut = knows(contract, SMITHY_CONTRACT) && !outCold(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
-  const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world.placed, carry!.carrierOf(me.id)!).ok;
+  const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world, carry!.carrierOf(me.id)!).ok;
   const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : [])];
   return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
 }

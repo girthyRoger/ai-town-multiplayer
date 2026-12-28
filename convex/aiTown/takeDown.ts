@@ -3,7 +3,7 @@
 //
 // Whose it is empties it first (the owner's decision of 2026-12-27): as long as anything is in what is someone's (`insideOf`),
 // nobody takes it down, not a new map either, so nothing has to be moved out or kept. What was abandoned is anyone's with all that
-// is in it, and what is still there as it goes is lost. So are its rows, in batches (Game.takeChangedRows).
+// is in it, and what is still there as it goes is lost, but for the furniture that others brought into it (putAway.ts). So are its rows, in batches (Game.takeChangedRows).
 //
 // It goes in this order, so that at every step whoever was in it is somewhere they can be: whoever is inside stops, wakes and is
 // put out in front of the door, with what they were at; then the thing goes, and what is fitted into it, and with them its room;
@@ -24,6 +24,7 @@ import { guestOf } from './guests';
 import { ownerOf } from './homes';
 import { nearestWalkable, openGround } from './mapRefresh';
 import { Placed, fittingsOf, removePlaced } from './placed';
+import { isPutAway, putAway } from './putAway';
 import { Share, layDown, takeUp } from './putBy';
 import { goodsOn, setAside, shelvesOf } from './shelves';
 import { Carrying, spills } from './stacks';
@@ -132,6 +133,7 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   const onFloor = () => [...world.stacks.values()].filter((stack) => buildingOf(stack.area) === id);
   if (abandoned) for (const stack of onFloor()) world.stacks.delete(stack.id);
   const happened: Happened[] = [...giveBack(town, id), ...putOut(town, id, front)];
+  for (const part of partsOf(world.placed, thing)) if (isPutAway(part)) happened.push(putAway(town, part));
 
   // What a fitting leaves stays in the room that it stood in.
   const inRoom = building?.room === undefined ? undefined : building.id;

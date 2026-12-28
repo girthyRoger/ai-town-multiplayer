@@ -58,7 +58,7 @@ import { debtToldText } from './debtWords';
 import type { JobHow, JobSide, JobTerms, JobTold, JobWork } from './job';
 import { jobToldText } from './jobWords';
 import { AllowedTold, allowedToldText } from './permissions';
-import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
+import { PutAwayTold, TakenDownTold, keptSpoiledText, putAwayText, takenDownText } from './kept';
 import type { Share } from './putBy';
 import { BoardNews, boardNewsText } from './boardNews';
 import { endingText } from './notices';
@@ -151,7 +151,7 @@ export type LogData =
   | { kind: 'givenUp'; character?: string; what: string; thing: string; now: Lapsed }
   | (Doer & { kind: 'pulledDown'; what: string; thing: string; site?: true; owner?: string })
   // Furniture set in its place in a building, and taken up from there (town-eno.24); `thing`: which it was there.
-  | (Doer & { kind: 'furniturePlaced' | 'furnitureTakenUp'; what: string; thing: string })
+  | (Doer & { kind: 'furniturePlaced' | 'furnitureTakenUp'; what: string; thing: string; /** Taken out for whose it is, and not by them (putAway.ts). */ keptFor?: string })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -332,6 +332,8 @@ export type EventData =
   | ({ kind: 'job'; playerId: string } & Omit<JobTold, 'news'>)
   // Someone lets them work what is theirs, or no longer does (town-g8u.20).
   | ({ kind: 'allowed'; playerId: string } & AllowedTold)
+  // A piece of furniture of theirs was taken out of another's building, and is kept for them (putAway.ts).
+  | ({ kind: 'putAway'; playerId: string } & Omit<PutAwayTold, 'news'>)
   // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
   | { kind: 'keptSpoiled'; playerId: string; what: string; count: number }
   // A command of theirs that they were answered is done was refused by the engine (town-gko.5). `character`: theirs.
@@ -698,7 +700,7 @@ const SINCE_USED_TO = ['usedTo'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
 // These came later, with no contract of their own: such a CLI prints their `text`.
-const SINCE_HIRING = ['allowed', 'job'];
+const SINCE_HIRING = ['allowed', 'job', 'putAway'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
@@ -1331,6 +1333,10 @@ export function tellEvent(
     case 'allowed': {
       const { kind: _, playerId: __, with: owner, ...told } = data;
       return { ...base, ...told, with: { name: owner }, text: allowedToldText(data) };
+    }
+    case 'putAway': {
+      const { kind: _, playerId: __, by, ...told } = data;
+      return { ...base, ...told, ...(by === undefined ? {} : { with: { name: by } }), text: putAwayText(data) };
     }
     case 'chapter': {
       const { kind: _, playerId: __, ...told } = data;

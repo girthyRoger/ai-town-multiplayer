@@ -23,6 +23,7 @@ import { TakingsTold, TookIn, withTakings } from './takings';
 import { COINS, OfferHappened, endAsTold, tradesLeft } from './trades';
 import { canSeePlayer, sameArea, seenFrom } from './vision';
 import { WitheredHappened, withWithered, witheredAmong } from './withered';
+import type { PutAway } from './putAway';
 import type { PutDown, WorkHappened } from './work';
 
 /** The engine refused a command that its player was answered is done (command.ts). */
@@ -37,7 +38,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
+export type Happened = JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened | PutAway;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -46,7 +47,7 @@ export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
 }
 
 /** News that came with houses, or later, which a CLI from then on shows in its own words; the rest came with debts. */
-const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings', 'withered', 'allowed', 'disallowed', 'job']);
+const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings', 'withered', 'allowed', 'disallowed', 'job', 'putAway']);
 type Hearer = Pick<Player, 'human' | 'knowsDebts' | 'knowsTakings'>;
 /** Whether the CLI of someone in the town is told such news: what it would not show waits for one that does (town-r1r.4). */
 const hears = (player: Hearer, { news }: Pick<News, 'news'>) => !!(OF_THEIRS.has(news) ? player.knowsTakings : player.knowsDebts);
@@ -99,6 +100,14 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
     game.recordEvent({ kind: news, playerId: player.id, ...what }, [player.id]);
     return;
   }
+  if (told.news === 'putAway') {
+    const { news, ...what } = told;
+    // From now on they are told, away from the board, that something is kept for them; taken by then, it is no news.
+    if (!keptItems(kept, player.human).length) return;
+    changeKept(kept, player.human!, { told: true });
+    game.recordEvent({ kind: news, playerId: player.id, ...what }, [player.id]);
+    return;
+  }
   if (isAllowedNews(told)) {
     game.recordEvent({ kind: 'allowed', playerId: player.id, ...told }, [player.id]);
     return;
@@ -129,6 +138,7 @@ function tellAllowed(game: Game, { what: news, permission: { owner, who, what } 
 
 // The type checker asks for a row here for every kind.
 const FOLLOWS: Follows = {
+  putAway: (game, { what: news, character, ...how }) => tellNews(game, character, { news, ...how }),
   chapterBegan: (game, { day, days, score, held }) => {
     for (const { playerId } of held) tellChapter(game, playerId, { what: 'began', day, days, ...(score ? { score } : {}) });
     // The last one's final standings come down (town-3fb.6).

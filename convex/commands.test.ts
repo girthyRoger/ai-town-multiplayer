@@ -237,11 +237,11 @@ const FLOUR_OF_CY = { things: [{ id: 'oven:1', flour: 9 }], putBy: [{ id: 'oven:
 const withPlanks = (count: number, who: object = {}): Start => ({ placed: [WORKBENCH], players: { 'p:1': { belt: [{ kind: 'mallet', count: 1 }], ...who } }, world: { things: [{ id: WORKBENCH.id, holds: [{ kind: 'plank', count }] }] } });
 const CHAIR = { carrying: { kind: 'chair', count: 1 } };
 /** Rosa and Bo in her house, by the first place for a chair, where one stands or not. */
-function rosasHouse(who: object, chair = false): Start {
+function rosasHouse(who: object, chair: boolean | 'of Bo' = false): Start {
   const placed = standing({ kind: 'house', x: 2, y: 9, owner: { character: 'human p:1', name: 'Rosa' } });
   const [x0, y0] = roomRect(0, LAYOUTS.houseRoom);
   const [dx, dy] = LAYOUTS.houseRoom.spots.find((s) => s.kind === 'chair')!.at;
-  if (chair) addPlaced({ placed }, { kind: 'chair', x: x0 + dx, y: y0 + dy, area: 'house:2,9' });
+  if (chair) addPlaced({ placed }, { kind: 'chair', x: x0 + dx, y: y0 + dy, area: 'house:2,9', ...(chair === 'of Bo' ? { owner: { character: 'human p:2', name: 'Bo' } } : {}) });
   const inIt = { inside: 'house:2,9', position: { x: x0 + dx, y: y0 + dy - 1 } };
   return { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), players: { 'p:1': { ...inIt, ...who }, 'p:2': { ...inIt, position: { x: x0 + dx - 1, y: y0 + dy }, ...CHAIR } } };
 }
@@ -349,6 +349,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   takeUp: [
     ['a chair of theirs', rosasHouse({}, true), ['takeUp', { playerId: 'p:1', piece: 'chair' }], 'done'],
     ['the arms are full', rosasHouse(wood(1), true), ['takeUp', { playerId: 'p:1', piece: 'chair' }], "Can't takeUp: otherKind"],
+    ['a chair of another\'s, let there no longer, with full arms', rosasHouse(wood(1), 'of Bo'), ['takeUp', { playerId: 'p:1', piece: 'chair' }], 'done'],
     ['none there', {}, ['takeUp', { playerId: 'p:1', piece: 'chair' }], "Can't takeUp: none"],
   ],
   mine: [
@@ -827,6 +828,16 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(down(towns.replayed)).toEqual(after);
     expect(after.placed).toHaveLength(1);
     expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
+  });
+
+  test('furniture is brought into another\'s building by leave, and taken out for them after, in one queue (town-eno.31)', async () => {
+    const p = { piece: 'chair' };
+    const bo = { playerId: 'p:1', who: { character: 'human p:2', name: 'Bo' }, permits: 'furniture' };
+    const { answers, engine, replayed, maps } = await both(rosasHouse({}), [['allow', bo], ['place', { playerId: 'p:2', ...p }], ['takeUp', { playerId: 'p:1', ...p }], ['disallow', bo], ['takeUp', { playerId: 'p:1', ...p }]]);
+    expect(answers).toEqual(['done', 'done', "Can't takeUp: notYours", 'done', 'done']);
+    expect(replayed).toEqual(engine);
+    expect(maps.replayed).toEqual(maps.engine);
+    expect(engine.placed.filter((t: { kind: string }) => t.kind === 'chair')).toEqual([]);
   });
 
   test('furniture is placed and taken up in one queue, by its owner alone (town-eno.24)', async () => {

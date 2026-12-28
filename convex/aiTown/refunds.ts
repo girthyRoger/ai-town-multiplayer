@@ -18,7 +18,8 @@ export function refundsFor(town: Paying, id: string): Refunded[] {
   const { placed, rents, clock, kept, chapterNow } = town.world;
   const owner = ownerOf(placed, { id })?.character;
   if (owner === undefined) return [];
-  const all = [placed.get(id)!, ...fittingsOf(placed, id)];
+  // What another brought into it, they let.
+  const all = [placed.get(id)!, ...fittingsOf(placed, id)].filter((p) => ownerOf(placed, p)?.character === owner);
   const waiting = kept.get(owner)?.coins;
   const purse = playerFor(town, owner);
   let left = purse ? purse.coins ?? 0 : waiting?.chapter === chapterId(chapterNow) ? waiting.count : 0;
