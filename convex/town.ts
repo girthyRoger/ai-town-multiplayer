@@ -2247,7 +2247,7 @@ export const rent = mutation({
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.thing, price: plan.price, answered: { character: mine.human! } });
     applyRent(carry.town, mine, plan);
-    return { did: 'rented' as const, kind: kindName(args.contract, plan.kind), paid: plan.price, coins: mine.coins ?? 0, text: rentedText(plan) };
+    return { did: 'rented' as const, kind: kindName(args.contract, plan.kind), paid: plan.price, coins: mine.coins ?? 0, text: inWordsOf(args.contract, rentedText(plan)) };
   },
 });
 
