@@ -6,7 +6,7 @@ import type { MutationCtx } from '../_generated/server';
 import { buildCalled, buildRow, doorstep, isConfirmed, isFitted, wantsOf } from '../aiTown/building';
 import { buildCommands, spotInReach } from '../aiTown/buildCommands';
 import { askedText, begunText, groundRefusal, heldText, noSpotText, takeDownRefusal, takenDownText, workRefusal, workingText } from '../aiTown/buildText';
-import { BUILDING_SITE, BUILDS, footprint } from '../aiTown/builds';
+import { BUILDING_SITE, BUILDS, IN_YOUR_HOME, footprint } from '../aiTown/builds';
 import { isFurniture } from '../aiTown/furniture';
 import { RECIPES } from '../aiTown/recipeTable';
 import { knowsStack, stackKindOf } from '../aiTown/stacks';
@@ -55,7 +55,7 @@ function kindAsked(name: string, contract: string | undefined): string {
 /** That furniture is not built any more, and what to do instead. */
 const madeNow = (kind: string, contract: string | undefined) =>
   knows(contract, FURNITURE_CONTRACT)
-    ? `Furniture is not built into a house any more. Next to ${aThing(RECIPES[kind].at!)}, town make ${kind} makes ${aThing(kind)}, and in a house of yours town place puts it in its place.`
+    ? `Furniture is not built into a house any more. Next to ${aThing(RECIPES[kind].at!)}, town make ${kind} makes ${aThing(kind)}, and ${IN_YOUR_HOME} town place puts it in its place.`
     : `Furniture is not built into a house any more: ${aThing(kind)} is made and placed, which needs a newer town CLI. Update the town CLI.`;
 
 /** The cell that was named, if one was. */

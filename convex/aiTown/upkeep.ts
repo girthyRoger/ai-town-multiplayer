@@ -9,6 +9,7 @@
 // The rules here work on plain data, as in building.ts, so the engine and the player API decide in the same way. The
 // commands are in upkeepCommands.ts, and what the engine does in upkeepWork.ts.
 import type { Actor } from './actor';
+import { buildingOf } from './areas';
 import { toolFor } from './belt';
 
 import { BUILDS, LEAN_TO, Lapsed, STRAW_BED, WORKBENCH } from './builds';
@@ -69,7 +70,7 @@ export function wearByMaking(states: States, thing: Worn) {
 export function wornOutAt(states: ReadonlyMap<string, ThingState>, { id, area, near }: Pick<ThingDef, 'id' | 'area' | 'near'>): 'thing' | 'building' | undefined {
   if (wearOf(states, id) >= WORN_OUT) return 'thing';
   // `near`: what is fitted under a building's roof, and not into a room, is by that building (mapNow.ts).
-  return [area, near].some((building) => building !== undefined && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
+  return [buildingOf(area), near].some((building) => building !== undefined && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
 }
 
 /** Nobody has left a thing now, nor the building it is in. */

@@ -231,7 +231,7 @@ import { Keeping, countHeld } from './aiTown/belongings';
 import { beltTold, planEquip, planUnequip, toolEffect } from './aiTown/belt';
 import type { Taking } from './aiTown/belt';
 import { shelterTold } from './aiTown/bookOf';
-import { LEAN_TO, STRAW_BED, WORKBENCH } from './aiTown/builds';
+import { IN_YOUR_HOME, LEAN_TO, STRAW_BED, WORKBENCH } from './aiTown/builds';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './aiTown/fittings';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
@@ -253,7 +253,7 @@ import { myPosts, postsToTake } from './aiTown/jobPosts';
 import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
 import { moodSpeedsWork, spiritsOf } from './aiTown/workSpeed';
-import { homeWordOf } from './aiTown/comfort';
+import { homeWordIn } from './aiTown/comfort';
 import { bedsOnBoard, mayEmpty, storeCalled } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
@@ -2742,7 +2742,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
     `A full berry bush is half a meal: next to one with berries, town eat berries eats from it${
       knows(contract, FOODS_CONTRACT) ? ', and town pick picks berries into your arms; a bush with none left' : '; a bush eaten bare'
     } has no berries for a while.`,
-  bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s house is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(BED, contract)}`,
+  bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s home is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(BED, contract)}`,
   [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   [STAIRS]: 'Stairs lead to the other floor of a building: next to them, town stairs takes you up or down.',
@@ -2857,7 +2857,7 @@ function campfireEffect(kind: string) {
 }
 /** Of furniture (town-eno.24), for a CLI that can place it. */
 const pieceEffect = (kind: string, contract: string | undefined, when = '') =>
-  knows(contract, FURNITURE_CONTRACT) ? ` Lying on the ground it is anyone's, and does nothing: next to it, town grab ${kind} picks it up, and in a house of yours town place puts what you carry in its place. Next to one of yours that is placed, town grab ${kind} takes it up again${when}.` : '';
+  knows(contract, FURNITURE_CONTRACT) ? ` Lying on the ground it is anyone's, and does nothing: next to it, town grab ${kind} picks it up, and ${IN_YOUR_HOME} town place puts what you carry in its place. Next to one of yours that is placed, town grab ${kind} takes it up again${when}.` : '';
 function stackEffect(kind: string, lie: 'lies' | 'lie' = 'lies') {
   return `${kind} ${lie} in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
 }
@@ -2932,9 +2932,9 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
 }
 
-/** The word for the home I am in (town-eno.27), if it is one: never what it lacks. A CLI may ignore it. */
+/** The word for the home I am in (town-eno.27), if it is one, and not the workshop under it: never what it lacks. A CLI may ignore it. */
 function homeNow(inside: string, carry: CarryState | undefined) {
-  const home = carry && homeWordOf(carry.town.world.placed, carry.states, inside);
+  const home = carry && homeWordIn(carry.town.world.placed, carry.states, inside);
   return home ? { home } : {};
 }
 

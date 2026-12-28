@@ -267,10 +267,11 @@ function Abandoned({ thing: { id }, game }: Props) {
   return put && buildingStage(put) === 'overgrown' ? <Inset>{isShelter(put.kind) ? 'Anyone may sleep here, or take it down' : 'Anyone may take it down'}</Inset> : null;
 }
 
-/** How good a home a building is as it stands now (town-eno.27), in its word; nothing of one that is no home. */
+/** How good a home a building is as it stands now (town-eno.27), in its word; nothing of one that is no home, nor of a workshop with no bed above it (town-1cf.2). */
 function Home({ thing: { id }, game }: Props) {
   const word = homeWordOf(game.world.placed, game.world.things, id);
-  return word ? <Inset label="Home">{capital(word)}</Inset> : null;
+  const isEmptyAbove = word === 'bare' && !!BUILDS[game.world.placed.get(id)!.kind].upper;
+  return word && !isEmptyAbove ? <Inset label="Home">{capital(word)}</Inset> : null;
 }
 
 /** How much is left of what wears: a bar with no number, as of a tool. Nothing shows of what is as new, which has no `wear`. */

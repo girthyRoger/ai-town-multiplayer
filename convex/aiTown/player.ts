@@ -59,7 +59,7 @@ import {
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
-import { HOME_FEELS, homeWordOf } from './comfort';
+import { HOME_FEELS, homeWordIn } from './comfort';
 import { burnsLogs, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
 import { payerGone } from './paidFor';
@@ -621,7 +621,7 @@ export class Player {
       wearStraw(game.world, bed.id);
     }
     if (litFireNear(game.worldMap.things, game.world.things, this)) this.sleep.byFire = true;
-    const home = opts.on === 'bed' ? homeWordOf(game.world.placed, game.world.things, bed?.area) : undefined;
+    const home = opts.on === 'bed' ? homeWordIn(game.world.placed, game.world.things, bed?.area) : undefined;
     if (home) this.sleep.home = home;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };

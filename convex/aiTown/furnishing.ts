@@ -6,7 +6,8 @@
 // are in furnishingCommands.ts, and what the pieces are in furniture.ts.
 import type { Actor } from './actor';
 import { NoRoom, roomFor } from './belt';
-import { BUILDS, spotsOf } from './builds';
+import { buildingOf } from './areas';
+import { BUILDS, IN_YOUR_HOME, floorsOf, homeSpotsOf } from './builds';
 import type { Clock } from './clock';
 import { thingsInReach } from './containers';
 import { FURNITURE, isFurniture } from './furniture';
@@ -27,23 +28,27 @@ type Refused<Why> = { ok: false } & Why;
 // ---------------------------------------------------------------------------
 
 export type NoPlace =
-  // They are in no building that has places for furniture; it is another's, or nobody's; all places for such a piece are taken.
+  // They are in no building that has places for furniture; they are under those it has; it is another's, or nobody's; all places for such a piece are taken.
   | { reason: 'notInHouse' }
+  | { reason: 'homeAbove'; building: string }
   | { reason: 'notYours'; building: string; owner?: string }
   | { reason: 'noPlace'; building: string; piece: string; places: number };
-/** The next free place for a piece in the room someone is in, which has to be theirs. One where a site was begun is taken. */
-export function freePlace(placed: AllPlaced, { inside, human }: Pick<Actor, 'inside' | 'human'>, piece: string): { ok: true; x: number; y: number } | Refused<NoPlace> {
-  const house = inside === undefined ? undefined : placed.get(inside);
-  const spots = house?.room === undefined ? [] : spotsOf(house.kind).filter((s) => s.kind === FURNITURE[piece].goes);
-  if (!house || !spots.length) return { ok: false, reason: 'notInHouse' };
+/** The next free place for a piece on the floor someone is on, whose building has to be theirs. One where a site was begun is taken. */
+export function freePlace(placed: AllPlaced, { inside, human }: Pick<Actor, 'inside' | 'human'>, piece: string): { ok: true; x: number; y: number; area: string } | Refused<NoPlace> {
+  const house = placed.get(buildingOf(inside) ?? '');
+  const floor = house && floorsOf(house).find(({ area }) => area === inside);
+  if (!house || !floor || !homeSpotsOf(house.kind).length) return { ok: false, reason: 'notInHouse' };
   const [building] = BUILDS[house.kind].names;
   if (!human || house.owner?.character !== human) return { ok: false, reason: 'notYours', building, ...(house.owner ? { owner: house.owner.name } : {}) };
-  const corner = slotCorner(house.room!);
-  const taken = new Set([...placed.values()].filter((p) => p.area === inside).map(({ x, y }) => `${x},${y}`));
+  const spots = floor.layout.spots.filter((s) => s.kind === FURNITURE[piece].goes);
+  if (!spots.length) return { ok: false, reason: 'homeAbove', building };
+  const corner = slotCorner(floor.slot);
+  const taken = new Set([...placed.values()].filter((p) => p.area === house.id).map(({ x, y }) => `${x},${y}`));
   const free = spots.map(({ at: [x, y] }) => ({ x: corner.x + x, y: corner.y + y })).find(({ x, y }) => !taken.has(`${x},${y}`));
-  return free ? { ok: true, ...free } : { ok: false, reason: 'noPlace', building, piece, places: spots.length };
+  return free ? { ok: true, ...free, area: house.id } : { ok: false, reason: 'noPlace', building, piece, places: spots.length };
 }
 
+/** `area`: the building it is fitted into, on whichever floor. */
 export type PlacePlan = { ok: true; kind: string; x: number; y: number; area: string } | Refused<{ reason: 'empty' } | { reason: 'notFurniture'; holding: Carrying } | NoPlace>;
 /** What placing the piece that someone carries would do. */
 export function planPlace(placed: AllPlaced, who: Pick<Actor, 'inside' | 'human' | 'carrying'>): PlacePlan {
@@ -51,7 +56,7 @@ export function planPlace(placed: AllPlaced, who: Pick<Actor, 'inside' | 'human'
   if (!carrying) return { ok: false, reason: 'empty' };
   if (!isFurniture(carrying.kind)) return { ok: false, reason: 'notFurniture', holding: carrying };
   const place = freePlace(placed, who, carrying.kind);
-  return place.ok ? { ...place, kind: carrying.kind, area: who.inside! } : place;
+  return place.ok ? { ...place, kind: carrying.kind } : place;
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +113,9 @@ export function placeRefusal(plan: PlacePlan & { ok: false }): string {
     case 'notFurniture':
       return `You're carrying ${told(plan.holding)}, and only furniture is placed.`;
     case 'notInHouse':
-      return 'Furniture is placed in a house of yours: go into it first.';
+      return `Furniture is placed ${IN_YOUR_HOME.slice(0, -1)}: go there first.`;
+    case 'homeAbove':
+      return `Furniture is not placed down here: the home of the ${plan.building} is upstairs. Go up the stairs with it first.`;
     case 'notYours':
       return plan.owner ? `This is ${plan.owner}'s ${plan.building}, and only ${plan.owner} places furniture in it.` : `This ${plan.building} is nobody's now, and nothing can be placed in it.`;
     case 'noPlace':

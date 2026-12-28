@@ -141,7 +141,7 @@ test('a row that is added without a book fails it by its name, and a new one wit
     expect(untold()).toEqual(['goods: "gold ore" is in no book. Say in BOOK_OF (bookOf.ts) which has it.']);
     expect(wholeText('farming')).toMatch(/Leek is ripe after 2 town days .* A cell gives 4, whatever is beside it\./);
     expect(wholeText('cooking')).toMatch(/Leek pie: 2 leeks and 1 flour, 20 seconds\. .* keeps 3 town days in a room/);
-    expect(wholeText('building')).toMatch(/A tower: 70 planks, with a hammer.* It covers 3 by 9 cells/);
+    expect(wholeText('building')).toMatch(/A tower: 70 planks, with a hammer.* On 3 by 9 cells/);
   } finally {
     for (const [table, kind] of added) delete table[kind];
   }

@@ -7,13 +7,12 @@
 // saved map's own, column by column, and what does is new: nothing is ever written into an array that was given.
 
 import type { Cells } from './cells';
-import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
+import { BUILDING_SITE, BUILDS, Floor, closedBy, floorAt, floorsOf, footprint } from './builds';
 import { FITTINGS } from './fittings';
 import { aThing } from './names';
 import type { Placed } from './placed';
-import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
+import { Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
 import { isUnderRoof } from './shelter';
-import { upstairsOf } from './areas';
 import { DOOR, STAIRS, ThingDef, ThingState } from './things';
 import { classProps, isFlowers } from './tileClasses';
 import { isFelled, isTree, openedTiles } from './trees';
@@ -31,7 +30,7 @@ const SITE_HEIGHT = 1;
 const OPEN = -1;
 const CLOSED = 0;
 
-type Room = { slot: number; layout: Layout };
+type Room = Pick<Floor, 'slot' | 'layout'>;
 
 /** The map as it is now; the very same one while there is nothing to join. */
 export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>): Saved {
@@ -45,23 +44,21 @@ export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: Rea
   const places = placesOf(placed);
   for (const thing of placed.values()) {
     if (!isKnown(placed, thing) || isUnderRoof(thing)) continue;
-    const inRoom = thing.area !== undefined && placed.get(thing.area)?.room !== undefined;
-    things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(inRoom ? { area: thing.area } : thing.area === undefined ? {} : { near: thing.area }) });
+    const building = thing.area === undefined ? undefined : placed.get(thing.area);
+    const floor = building && floorAt(building, thing);
+    things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(floor ? { area: floor.area } : thing.area === undefined ? {} : { near: thing.area }) });
     if (thing.site) continue;
     closed.push(...closedBy(thing));
-    const layout = BUILDS[thing.kind]?.room;
-    if (!layout || thing.room === undefined) continue;
-    const room = { slot: thing.room, layout: LAYOUTS[layout] };
+    const [room, upper] = floorsOf(thing);
+    if (!room) continue;
     rooms.push(room);
     things.push(...doorsOf(thing, room));
     const { name } = places.get(thing.id)!;
     areas.push({ id: thing.id, name, rect: roomRect(room.slot, room.layout), void: ROOM_VOID });
-    const above = BUILDS[thing.kind].upper;
-    if (!above || thing.upper === undefined) continue;
-    const upper = { slot: thing.upper, layout: LAYOUTS[above] };
+    if (!upper) continue;
     rooms.push(upper);
     things.push(...stairsOf(thing.id, room, upper));
-    areas.push({ id: upstairsOf(thing.id), name: `the upstairs of ${name}`, rect: roomRect(upper.slot, upper.layout), void: ROOM_VOID });
+    areas.push({ id: upper.area, name: `the upstairs of ${name}`, rect: roomRect(upper.slot, upper.layout), void: ROOM_VOID });
   }
   const width = Math.max(map.width, ...rooms.map(({ slot, layout }) => roomRect(slot, layout)[2] + 1));
   return {
@@ -97,10 +94,10 @@ function doorsOf({ id, kind, x, y }: Placed, room: Room): ThingDef[] {
 }
 
 /** The stairs as each floor has them, which lead to where one comes out of them on the other. */
-function stairsOf(id: string, room: Room, upper: Room): ThingDef[] {
-  const flight = (way: 'up' | 'down', from: Room, to: Room): ThingDef => ({
+function stairsOf(id: string, room: Floor, upper: Floor): ThingDef[] {
+  const flight = (way: 'up' | 'down', from: Floor, to: Floor): ThingDef => ({
     id: `stairs:${id}:${way}`, kind: STAIRS, cells: from.layout.stairs!.cells.map((cell) => inRoom(from, cell)), to: inRoom(to, to.layout.stairs!.end),
-    area: from === room ? id : upstairsOf(id), leads: to === room ? id : upstairsOf(id),
+    area: from.area, leads: to.area,
   });
   return [flight('up', room, upper), flight('down', upper, room)];
 }

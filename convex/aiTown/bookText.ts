@@ -14,7 +14,7 @@ import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
 import { BOOK_OF } from './bookOf';
 import { TITLES } from './books';
-import { BUILDS, LEAN_TO, STRAW_BED, WORKBENCH, spotsOf } from './builds';
+import { BUILDS, LEAN_TO, STRAW_BED, WORKBENCH, homeSpotsOf, spotsOf } from './builds';
 import { BUYERS } from './buyers';
 import { whereText } from './cells';
 import { coinsText } from './chapter';
@@ -137,17 +137,20 @@ function madeLines(recipes: Array<[string, Recipe]>): string[] {
   return [...alike].map(([what, made]) => `${capital(anyOf(made))}: ${what}.`);
 }
 
+/** "2 beds, 1 table and 4 chairs": of these places, those that furniture goes to, and not what comes with the building. */
+const isPlace = (kind: string) => Object.values(FURNITURE).some(({ goes }) => goes === kind);
+function placesText(spots: Array<{ kind: string }>): string {
+  const places = spots.map(({ kind }) => kind).filter(isPlace);
+  return listNames([...new Set(places)].map((kind) => some(places.filter((other) => other === kind).length, kind)));
+}
 /** What something is built of, how large it is, and what is in it. */
 function buildLine(kind: string): string {
   const { size: [w, h], takes, tool } = BUILDS[kind];
   const raising = NUMBERS.raising?.();
   const pieces = raising?.piecesOf(kind);
-  const fitted = spotsOf(kind).map((spot) => spot.kind);
-  // Of a kind of place that furniture goes to, and not of what comes with the building.
-  const isPlace = (f: string) => Object.values(FURNITURE).some(({ goes }) => goes === f);
-  const comes = fitted.filter((f) => !isPlace(f)).map(aThing);
-  const places = [...new Set(fitted.filter(isPlace))].map((f) => some(fitted.filter((other) => other === f).length, f));
-  return `${capital(aThing(nameOf(kind)))}: ${goodsText(takes)}, with ${tool ? `a ${tool}` : 'bare hands'}${pieces ? `, ${timeText(pieces * raising!.pieceMs)}` : ''}. It covers ${w * h === 1 ? 'one cell' : `${w} by ${h} cells`}${comes.length ? `, with ${listNames(comes)}` : ''}${places.length ? `, and places for ${listNames(places)}` : ''}.`;
+  const comes = spotsOf(kind).filter((spot) => !isPlace(spot.kind)).map((spot) => aThing(spot.kind));
+  const places = placesText(spotsOf(kind));
+  return `${capital(aThing(nameOf(kind)))}: ${goodsText(takes)}, with ${tool ? `a ${tool}` : 'bare hands'}${pieces ? `, ${timeText(pieces * raising!.pieceMs)}` : ''}. On ${w * h === 1 ? 'one cell' : `${w} by ${h} cells`}${comes.length ? `, with ${listNames(comes)}` : ''}${places ? `, and places for ${places}` : ''}.`;
 }
 /** What comes back of the materials of what is taken down. */
 const salvaged = (takes: Record<string, number>) => goodsText(Object.fromEntries(Object.entries(takes).map(([kind, count]) => [kind, Math.floor(count * SALVAGE)])));
@@ -289,11 +292,12 @@ const isToldOfFurniture = ({ contract = SERVER_VERSION }: Reading) => knows(cont
 
 function furnitureTold(on: Reading): BookSection[] {
   const elsewhere = Object.keys(FURNITURE).filter((kind) => RECIPES[kind].book !== 'building');
+  const above = Object.keys(BUILDS).filter((kind) => BUILDS[kind].upper);
   return section(`Furniture, made at ${readyPlace(on, WORKBENCH)}`, [
-    `Put in materials, up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind, with a hammer on your belt.`,
+    `Put in up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind, with a hammer on your belt.`,
     ...madeLines(recipesOf('building').filter(([makes]) => isFurniture(makes))),
     ...elsewhere.map((kind) => `${capital(aThing(kind))} is forged: see "${TITLES[RECIPES[kind].book]}".`),
-    'Each is of use once placed in your house.',
+    `Each is of use placed in your house, or upstairs in your ${anyOf(above.map(nameOf))}: ${placesText(homeSpotsOf(above[0]))}.`,
   ]);
 }
 
@@ -303,18 +307,18 @@ function building(on: Reading): BookSection[] {
   return [
     ...section('Choosing the ground', [
       `Name the top left cell. ${GROUND}, ${GAP}: no tree, rock, water or other building, but a field or road may run through, and two buildings may share it. No tree grows back there.`,
-      `Nothing is marked until you confirm, but for a ${nameOf(FIRE_PIT)}. Doors face south.`,
+      `All but a ${nameOf(FIRE_PIT)} asks you to confirm. Doors face south.`,
       ...(raising ? [`A site that nobody works on or brings anything to for ${timeText(raising.lapsesAfterMs)} is gone, and what was brought is anyone's. So is a ${nameOf(FIRE_PIT)} unlit for as long.`] : []),
     ]),
     ...section('What each takes', Object.keys(BUILDS).filter((kind) => BOOK_OF.builds(kind) === 'building').map(buildLine)),
     ...section('Raising it', [
-      'Anyone may bring materials to a site, and work there with its tool. Two halve the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
-      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but needed before the last piece.`] : []),
+      'Anyone may bring materials to a site, and work there. Two halve the time. Whoever marked the ground owns it. A mallet does for a hammer.',
+      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are needed before the last piece.`] : []),
     ]),
     ...section('Sawing', [...recipesOf('building').filter(([, { doing }]) => doing === 'sawing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
     ...(isToldOfFurniture(on) ? furnitureTold(on) : []),
     ...section('Beds and chests', [
-      `A night in a bed lifts your spirits by ${sleptInBed.strength}, one on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')} as you fall asleep adds ${sleptByFire.strength}.`,
+      `A night in a bed lifts your spirits by ${sleptInBed.strength}, on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')}, or below you, as you fall asleep adds ${sleptByFire.strength}.`,
       `${capital(aThing(STRAW_BED))} rests you to ${SLEEP_SPOTS[STRAW_BED].fillTo}%, with ${aThing(LEAN_TO)} ${SLEEP_SPOTS[LEAN_TO].fillTo}%.`,
       `A chest of your own holds all you like. The town's holds, for each, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
     ]),
