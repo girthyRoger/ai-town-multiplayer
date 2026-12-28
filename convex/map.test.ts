@@ -146,6 +146,7 @@ test('a town that is cleared while its map is awaited has nothing to be told but
 
 test.each<[string, { x: number; y: number }, Parameters<typeof town>[1]]>([
   ['with ground for it', LOT, {}],
+  ['when all that is new on it is two fishing spots', LOT, { saved: { ...map, things: map.things!.filter((t) => !['fishing-spot:3', 'fishing-spot:4'].includes(t.id)) } }],
   ['once its owner has emptied it', TREE, { flour: 0 }],
   ['once it is abandoned', TREE, { owner: null }],
 ])('it is applied %s', async (_, at, more) => {

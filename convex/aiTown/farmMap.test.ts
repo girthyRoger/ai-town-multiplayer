@@ -159,6 +159,8 @@ describe('the town around it', () => {
       'board:1': [[28, 25], [29, 25]],
       'fishing-spot:1': [[38, 37]],
       'fishing-spot:2': [[21, 14]],
+      'fishing-spot:3': [[28, 14]],
+      'fishing-spot:4': [[22, 24]],
       'door:public-house:in': [[31, 23]],
       'door:public-house:out': [[79, 9]],
     };
