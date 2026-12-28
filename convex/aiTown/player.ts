@@ -64,14 +64,15 @@ import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled }
 import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
-import { toolSpeed, wearTool } from './belt';
+import { wearTool } from './belt';
 import { Job, isTool } from './tools';
 import { isFurniture } from './furniture';
-import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, furnitureMadeText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, MILL_MS, Fishing, Making, craftingValidator, forgedText, furnitureMadeText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk, Work } from './crafting';
 import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
 import { ROCKS } from './mining';
 import { tickMining } from './quarry';
-import { workChop } from './chopping';
+import { CHOP_MS, workChop } from './chopping';
+import { Practice, handSpeed, newPractice, nextMorning, practiceValidator, practised } from './practice';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
 import { recipeTold } from './bookOf';
@@ -127,7 +128,7 @@ import { wearStraw } from './shelter';
 import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf, byGoodDays, practiceAway } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { notePurse } from './jobPosts';
@@ -263,6 +264,8 @@ export const serializedPlayer = {
   coins: v.optional(v.number()),
   // The game time in good spirits they have had in the chapter, where good days are what counts (town-3fb.17, chapter.ts).
   goodTime: v.optional(v.number()),
+  // Their trade, and the work it comes of, where there are trades (town-3fb.21, practice.ts).
+  practice: v.optional(practiceValidator),
   // The books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
   books: v.optional(v.array(v.string())),
   // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
@@ -322,6 +325,7 @@ export class Player {
   carrying?: Carrying;
   coins?: number;
   goodTime?: number;
+  practice?: Practice;
   books?: string[];
   belt?: Carrying[];
   knowsDebts?: boolean;
@@ -353,6 +357,7 @@ export class Player {
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
     this.goodTime = serialized.goodTime;
+    this.practice = serialized.practice;
     this.books = serialized.books;
     this.belt = serialized.belt;
     this.knowsDebts = serialized.knowsDebts;
@@ -846,6 +851,7 @@ export class Player {
     if (crafting.doing === 'fishing') return this.tickFishing(game, dt, crafting);
     if (crafting.doing === 'chopping') {
       const over = workChop(game.worldMap.things, game.world.things, this, crafting, dt);
+      if (over === 'done') this.practise(game, 'chopping', CHOP_MS);
       if (over === 'done') this.useTool(game, 'felling');
       if (over === 'done') fellTree(game, game.worldMap.things.find((t) => t.id === crafting.thingId)!, crafting.done, this);
       return over;
@@ -853,7 +859,12 @@ export class Player {
     if (crafting.doing === 'mining') return tickMining(game, this, dt, crafting);
     if (crafting.doing === 'building') return tickRaising(game, this, dt, crafting);
     if (crafting.doing === 'repairing') return tickRepairing(game, this, dt, crafting);
-    if (crafting.doing === 'milling') return workMill(game.worldMap.things, game.world.things, this, crafting, dt, ({ id }) => usePlaced(game.world, id));
+    if (crafting.doing === 'milling') {
+      return workMill(game.worldMap.things, game.world.things, this, crafting, dt, ({ id }) => {
+        this.practise(game, 'milling', this.carrying!.count * MILL_MS);
+        usePlaced(game.world, id);
+      });
+    }
     return this.tickMaking(game, dt, crafting);
   }
 
@@ -865,7 +876,10 @@ export class Player {
     // Out of a thing, whichever of what does for its goods was in there (recipes.ts).
     const goods = recipe && thing !== undefined && recipe.from === 'thing' ? Object.keys(recipe.takes).flatMap((kind) => doFor(recipe, kind)) : [];
     const were = goods.map((kind) => ({ kind, there: heldIn(things, thing!, kind) }));
-    const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool), () => recipe.needs && this.useTool(game, recipe.needs));
+    const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool), () => {
+      this.practise(game, making.doing, recipe.ms);
+      if (recipe.needs) this.useTool(game, recipe.needs);
+    });
     const count = making.done - before;
     if (count > 0 && thing !== undefined) usePlaced(game.world, thing);
     if (count <= 0 || !this.human) return over;
@@ -888,6 +902,20 @@ export class Player {
     layDown(game.world, goods, this.position, this.inside, game.canLie(this), (count) => [{ ...(this.human ? { character: this.human } : {}), count }]);
   }
 
+  /** A piece of work of theirs is finished, whoever it is for: it counts towards their trade, where there are trades, for the time it usually takes. */
+  practise(game: Game, work: Work, ms: number) {
+    if (this.human && byGoodDays(game.world.chapterNow)) practised((this.practice ??= newPractice(timeOfDay(game.world.clock).day)), work, ms);
+  }
+
+  /** Their trade as this day of the town begins for them, which they are told if it is another than before (practice.ts). */
+  settleTrade(game: Game) {
+    if (!this.practice || !byGoodDays(game.world.chapterNow)) return;
+    const { trade: was } = this.practice;
+    this.practice = nextMorning(this.practice, timeOfDay(game.world.clock).day);
+    const { trade } = this.practice;
+    if (trade !== was) game.recordEvent({ kind: 'practice', playerId: this.id, ...(trade ? { trade } : {}), ...(was ? { was } : {}) }, [this.id]);
+  }
+
   /** They have used their tool for a job so many times more (belt.ts): it may be nearly worn out now, or break, which they are told. */
   useTool(game: Game, job: Job, times = 1) {
     const worn = wearTool(this, job, times);
@@ -898,10 +926,10 @@ export class Player {
   }
 
   // Each fish is told as it is caught, and noted for the town's own log (town-8lk.1). There are no pieces to it that a rod
-  // could make shorter, so with one more time passes for the fishing.
-  private tickFishing(game: Game, dt: number, fishing: Seeded) {
+  // could make shorter, so with one, or as a fisher, more time passes for the fishing.
+  private tickFishing(game: Game, dt: number, fishing: Fishing) {
     const before = fishing.done;
-    const over = workFish(game.worldMap.things, this, fishing, dt * toolSpeed(this, 'fishing'));
+    const over = workFish(game.worldMap.things, this, fishing, dt * handSpeed(this, 'fishing', 'fishing'), (ms) => this.practise(game, 'fishing', ms));
     const caught = fishing.done - before;
     for (let left = caught - 1; left >= 0; left--) {
       game.recordEvent({ kind: 'caught', playerId: this.id, what: RAW_FISH, count: this.carrying!.count - left }, [this.id]);
@@ -948,7 +976,7 @@ export class Player {
       }
       const next = run && nextOfRun(this.groundToTill(game), this, run, tilling);
       if (!next) return this.stopWork(game, 'done');
-      Object.assign(tilling, next, { left: workTime(TILL_MS, { ...tilling, speed: toolSpeed(this, 'tilling') }) });
+      Object.assign(tilling, next, { left: workTime(TILL_MS, { ...tilling, speed: handSpeed(this, 'tilling', 'tilling') }) });
       this.turnTo(next);
       // To find no way takes a look over the whole map, and a box can have many such cells: one a tick.
       if (at === 'noWay') return;
@@ -992,8 +1020,9 @@ export class Player {
       done(this, work, soil, plot, this.asOwner(game));
       game.happened(countWork(game.world, { worker: this.human, owner: owner?.character, doing: work.doing, crop: work.crop, count: work.doing === 'harvesting' ? work.gained! - before : 1 }));
       work.done += 1;
+      this.practise(game, work.doing, ms);
       if (tool) this.useTool(game, tool);
-      work.left = workTime(ms, { ...work, speed: tool && toolSpeed(this, tool) });
+      work.left = workTime(ms, { ...work, speed: handSpeed(this, work.doing, tool) });
     }
   }
 
@@ -1014,6 +1043,7 @@ export class Player {
     if (tillProblem(this.groundToTill(game), this, { x, y })) return false;
     game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), this.asOwner(game)));
     if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
+    this.practise(game, 'tilling', TILL_MS);
     this.useTool(game, 'tilling');
     return true;
   }
@@ -1446,6 +1476,8 @@ export class Player {
     takings?: boolean,
     // The good time they left with, of a chapter that is won by good days.
     goodTime?: number,
+    // Their trade as they left, and the work it comes of, likewise.
+    practice?: Practice,
   ) {
     // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
@@ -1454,6 +1486,7 @@ export class Player {
     const since = waiting && !alike && waiting.chapter === chapterId(game.world.chapterNow) ? waiting.count : 0;
     const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter }) + since;
     const goodNow = goodTimeAway(game.world.chapterNow, { goodTime, chapter: was.chapter });
+    const practiceNow = practiceAway(game.world.chapterNow, { practice, chapter: was.chapter }) ?? (byGoodDays(game.world.chapterNow) ? newPractice(timeOfDay(game.world.clock).day) : undefined);
     const fresh = newcomerStats(game.world.clock);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;
@@ -1493,7 +1526,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(goodNow === undefined ? {} : { goodTime: goodNow }), ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
+          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(goodNow === undefined ? {} : { goodTime: goodNow }), ...(practiceNow ? { practice: practiceNow } : {}), ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -1525,6 +1558,8 @@ export class Player {
         tellChapter(game, playerId, told);
       }
       learned?.tellUnpaid();
+      // The mornings since they left were none of theirs, however many: this is the one after.
+      player.settleTrade(game);
     }
     return playerId;
   }
@@ -1545,7 +1580,7 @@ export class Player {
     // Who died in the step they leave in: their needs and mood as they were before it are not theirs any more.
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.goodTime === undefined ? {} : { goodTime: this.goodTime }), ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.goodTime === undefined ? {} : { goodTime: this.goodTime }), ...(this.practice ? { practice: this.practice } : {}), ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
     if (this.human) notePurse(game.world, this.human, this.coins ?? 0);
     game.world.players.delete(this.id);
   }
@@ -1575,6 +1610,7 @@ export class Player {
       ...(this.belt?.length ? { belt: this.belt } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.goodTime !== undefined ? { goodTime: this.goodTime } : {}),
+      ...(this.practice ? { practice: this.practice } : {}),
       ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),
       ...(this.knowsTakings ? { knowsTakings: true } : {}),
@@ -1663,6 +1699,7 @@ export const playerInputs = {
       // And their coins (town-3fb.2), whatever their CLI knows.
       coins: v.optional(v.number()),
       goodTime: v.optional(v.number()),
+      practice: v.optional(practiceValidator),
       // The chapter they left in; whether this is their first visit, and whether the CLI they come
       // in with is told nothing of chapters (town-3fb.1).
       chapter: v.optional(chapterMarkValidator),
@@ -1701,6 +1738,7 @@ export const playerInputs = {
         args.belt,
         args.takings,
         args.goodTime,
+        args.practice,
       );
       return null;
     },
@@ -1791,6 +1829,16 @@ export const playerInputs = {
         throw new Error(`No CLI player ${args.playerId}`);
       }
       player.coins = args.coins;
+      return null;
+    },
+  }),
+  // Likewise (`testing:addWork`) (town-3fb.21).
+  addWork: inputHandler({
+    args: { playerId, work: v.string(), minutes: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.human) throw new Error(`No CLI player ${args.playerId}`);
+      player.practise(game, args.work as Work, args.minutes * 60_000);
       return null;
     },
   }),

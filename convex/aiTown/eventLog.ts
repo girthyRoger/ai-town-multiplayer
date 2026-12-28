@@ -28,7 +28,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
+import { PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -71,7 +71,8 @@ import { Spirits, spiritsText } from './workSpeed';
 import { Takings, withTakings } from './takings';
 import { takingsText } from './takingsWords';
 import { Withered, witheredText } from './withered';
-import { WORKS, WorkKind } from './works';
+import { newTradeText } from './practice';
+import { Trade, WORKS, WorkKind } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -155,7 +156,7 @@ export type LogData =
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
-  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number; goodTime?: number }>; waiting?: Waiting; overdue?: Overdue };
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number; goodTime?: number; trade?: Trade }>; waiting?: Waiting; overdue?: Overdue };
 
 /** What a trade with a side owed was written down as, to one of the two; `mine`: they owe it. */
 export type DebtMade = { number: number; mine: boolean; what: string; count: number; by: number };
@@ -311,6 +312,8 @@ export type EventData =
   | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord }
   // What they are used to is told in another word now (town-eno.20), up or down.
   | { kind: 'usedTo'; playerId: string; state: UsedTo; was: UsedTo }
+  // Their trade is another from this morning on, or none (town-3fb.21, practice.ts).
+  | { kind: 'practice'; playerId: string; trade?: Trade; was?: Trade }
   // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
   // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
   // lonely, so it wakes nobody.
@@ -695,6 +698,7 @@ const SINCE_WOOD = ['treeGrew'];
 const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
 const SINCE_USED_TO = ['usedTo'];
+const SINCE_PRACTICE = ['practice'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
 // These came later, with no contract of their own: such a CLI prints their `text`.
@@ -726,6 +730,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
   ...SINCE_NOTICES.map((k) => [k, NOTICES_CONTRACT]),
   ...SINCE_USED_TO.map((k) => [k, USED_TO_CONTRACT]),
+  ...SINCE_PRACTICE.map((k) => [k, PRACTICE_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
   ...SINCE_HIRING.map((k) => [k, SAWMILL_CONTRACT]),
 ]);
@@ -1260,6 +1265,8 @@ export function tellEvent(
       return { ...base, state: data.state, text: moodText(data.state) };
     case 'usedTo':
       return { ...base, state: data.state, text: gotUsedToText(data.state, data.was) };
+    case 'practice':
+      return { ...base, trade: data.trade ?? null, text: newTradeText(data) };
     case 'feeling': {
       const told = withFeeling(data.feeling, data.who, data.with);
       return { ...base, text: told.feelingText, ...told };
@@ -1533,6 +1540,8 @@ function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return false;
   // Nor does getting used to a life, better or worse (town-eno.20).
   if (data.kind === 'usedTo') return false;
+  // Nor does another trade: it is told with the morning that brings it (town-3fb.21).
+  if (data.kind === 'practice') return false;
   if (data.kind === 'health' && data.state === 'healthy') return false;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter

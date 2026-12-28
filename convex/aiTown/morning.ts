@@ -13,6 +13,7 @@ export function newDay(game: Game, { ended, chapter, overdue }: NewDay) {
   // Each day's own share of how long someone was weak, or dying.
   for (const player of game.world.players.values()) player.logUnwell(game, undefined, ended);
   game.events.push(makeEvent({ kind: 'dayEnded', day: ended, next, coins: heldNow(game.world.players.values()), ...game.coinsWaiting(), ...(overdue ? { overdue } : {}) }, []));
+  for (const player of game.world.players.values()) player.settleTrade(game);
   game.happened(chapter);
   // The final standings of a chapter stay up until another starts (town-3fb.6).
   if (game.world.chapterNow.state !== 'ended') game.writeBoard('morning');

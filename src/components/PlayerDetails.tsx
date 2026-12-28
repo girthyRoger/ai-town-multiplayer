@@ -15,7 +15,7 @@ import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
 // A character's sheet (town-f51; redesigned in town-3fb.11): what is seen at a glance (portrait, needs, coins,
-// what is in their arms and on their belt, mood, what they are doing), then three tabs: Talk (the conversation they are in, then the last one), Deals
+// what is in their arms and on their belt, mood, what they are doing), under their name the trade they have, then three tabs: Talk (the conversation they are in, then the last one), Deals
 // (what they owe and are owed, and their trades) and About (their description). Desktop shows it in a panel at
 // the top right; a phone shows the top in the bottom sheet's peek and the rest when the sheet is dragged up.
 
@@ -35,6 +35,12 @@ function Mood({ mood }: { mood: NonNullable<Player['mood']> }) {
       {word}
     </span>
   );
+}
+
+/** The trade they have, under their name (town-3fb.21); nothing while they have none. */
+export function CharacterTrade({ game, playerId }: SheetProps) {
+  const trade = game.world.players.get(playerId)?.practice?.trade;
+  return trade ? <p className="-mt-1 text-center font-display text-xl leading-none capitalize text-[#ffd3a0]">{trade}</p> : null;
 }
 
 /** `compact`: the phone's peek, which has the word for their mood too. */

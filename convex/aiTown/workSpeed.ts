@@ -9,8 +9,8 @@
 // has none (a built-in character, an older CLI), and a job or a command saved before this.
 //
 // A tool on the belt makes its job faster too (town-p59.8, belt.ts), and the two multiply. That is not kept with the job: it
-// is asked for each piece as it begins (`speed`, which is `toolSpeed`), so a tool that breaks, or is put down, counts until
-// the piece at hand is done.
+// is asked for each piece as it begins (`speed`, which is `handSpeed`, practice.ts), so a tool that breaks, or is put down, counts until
+// the piece at hand is done. A trade of one's own makes the work of it faster likewise (town-3fb.21), and is in that too.
 //
 // To add timed work: give its state `spirits`, begin it with `timed(MS, args)`, and give each piece
 // after the first `workTime(MS, job)`. A new recipe is a row in RECIPES (recipes.ts) and needs neither.
@@ -42,7 +42,7 @@ export function spiritsOf({ mood }: { mood?: SavedMood }, chapter: Chapter): InS
   return word === 'neutral' ? {} : { spirits: word };
 }
 
-/** What a piece of work goes by: the mood its job was begun in, and how many times as fast as bare hands the tool for it is. */
+/** What a piece of work goes by: the mood its job was begun in, and how many times as fast as bare hands the tool for it, and their trade, make it. */
 export type Pace = InSpirits & { speed?: number };
 
 /** The game time that a piece of work of `ms` takes in this job. */

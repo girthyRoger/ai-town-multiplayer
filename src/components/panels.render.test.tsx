@@ -256,6 +256,15 @@ test('good days are in place of coins on the board, and beside them on the sheet
   expect(read(sheet({}))).not.toContain('good day');
 });
 
+test('a character has their trade under their name, and the board has everyone’s (town-3fb.21)', async () => {
+  const { CharacterTrade } = await import('./PlayerDetails');
+  const under = (practice?: object) => read(renderToStaticMarkup(<CharacterTrade game={gameOf([person('p:1', 5, 5, { practice } as any)])} playerId={'p:1' as any} />));
+  expect(under({ day: 1, trade: 'farmer', days: [{}] })).toBe('|farmer|');
+  expect([under({ day: 1, days: [{}] }), under()].join('').replaceAll('|', '')).toBe('');
+  answers.market = { board: [{ kind: 'standings', standings: [], asOf: 'morning' }, { kind: 'trades', asOf: 'morning', trades: [], lines: ['Farmer: Rosa and Bram', 'No trade: Cy'] }], notices: [] };
+  expect(read(onMap('board'))).toMatch(/Trades\|Farmer: Rosa and Bram\|No trade: Cy\|/);
+});
+
 test('a phone has the word for the mood in its peek, and what they are used to below, where the desktop has both', async () => {
   const { CharacterNow, CharacterTop } = await import('./PlayerDetails');
   const game = gameOf([person('p:1', 5, 5, { mood: freshMood() })]);

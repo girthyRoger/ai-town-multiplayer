@@ -251,6 +251,7 @@ import { allowDef, disallowDef } from './api/permissions';
 import { myPosts, postsToTake } from './aiTown/jobPosts';
 import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
+import { tradeTold } from './aiTown/practice';
 import { moodSpeedsWork, spiritsOf } from './aiTown/workSpeed';
 import { bedsOnBoard, mayEmpty, storeCalled } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
@@ -259,7 +260,7 @@ import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/told
 import { townMapSections } from './aiTown/townMap';
 import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, goesIn, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, meetingRefusal, millRefusal, nothingToCook, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
-import { Chapter, beganWhileAway, byGoodDays, coinsAway, coinsText, goodDaysOf, goodTimeAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
+import { Chapter, StoredChapter, beganWhileAway, byGoodDays, coinsAway, coinsText, goodDaysOf, goodTimeAway, hasVisited, loadChapter, practiceAway, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
 import { SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
@@ -293,6 +294,7 @@ import {
   NOTICES_CONTRACT,
   TITLES_CONTRACT,
   USED_TO_CONTRACT,
+  PRACTICE_CONTRACT,
   REST_CONTRACT,
   SMITHY_CONTRACT,
   TOOLS_CONTRACT,
@@ -495,6 +497,8 @@ export const join = mutation({
       ...(tokenDoc.coins ? { coins: tokenDoc.coins } : {}),
       // And their good time (town-3fb.17), of a chapter in which good days counted.
       ...(tokenDoc.goodTime === undefined ? {} : { goodTime: tokenDoc.goodTime }),
+      // And their trade in it (town-3fb.21).
+      ...(tokenDoc.practice ? { practice: tokenDoc.practice } : {}),
       // And the books they have bought (town-0jt.2).
       ...(tokenDoc.books ? { books: tokenDoc.books } : {}),
       // And the tools on their belt (town-p59.6).
@@ -554,6 +558,11 @@ export const look = query({
     const beltOf = (playerId: string) => {
       const belt = (carry?.carrierOf(playerId)?.belt ?? []).map((t) => t.kind).filter((kind) => knowsStack(args.contract, kind));
       return belt.length ? { belt } : {};
+    };
+    // Their trade, where there are trades (town-3fb.21).
+    const tradeOf = (playerId: string) => {
+      const trade = byGoodDays(loadChapter(world.chapter)) && world.players.find((p) => p.id === playerId)?.practice?.trade;
+      return trade && knows(args.contract, PRACTICE_CONTRACT) ? { trade } : {};
     };
     // Someone working is seen at it (town-ryd.2, .3, .5 and .6), and someone eating a bread; who
     // eats at a bush is told with the bush too. Of what their CLI has no word for, nothing.
@@ -779,6 +788,7 @@ export const look = query({
               ...(doing ? { needs: wakeNeeds(me, talkingNow(world, me, doing.kind), args.contract) } : {}),
               // What I feel and why, in words (contract 0.4.7, town-eno.5); not during a conversation.
               ...(doing ? feelingsNow(me.mood, talkingNow(world, me, doing.kind), args.contract) : {}),
+              ...(doing && !talkingNow(world, me, doing.kind) ? myTrade(world, me, args.contract) : {}),
               // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
               ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
@@ -809,6 +819,7 @@ export const look = query({
                   ...(ground ? playerByCells(p, me, world.players.find((other) => other.id === p.playerId)) : p),
                   ...carried(p.playerId),
                   ...beltOf(p.playerId),
+                  ...tradeOf(p.playerId),
                   ...working(p.playerId),
                   ...playing(p.playerId),
                   ...(await groupOf(ctx.db, world, me, p.playerId, nameOf)),
@@ -907,6 +918,8 @@ export const character = query({
       ...(knows(args.contract, COINS_CONTRACT) ? { coins: me ? myCoins(me, carry) : coinsAway(loadChapter(world.chapter), withWaiting([tokenDoc], coinsWaiting(world.kept ?? []))[0]) } : {}),
       // And my good days, where they count (town-3fb.17).
       ...(knows(args.contract, COINS_CONTRACT) && byGoodDays(loadChapter(world.chapter)) ? { goodDays: goodDaysOf(me ? myCount(me, carry).goodTime : goodTimeAway(loadChapter(world.chapter), tokenDoc)) } : {}),
+      // And my trade, where there are trades (town-3fb.21).
+      ...myTrade(world, me ?? { practice: practiceAway(loadChapter(world.chapter), tokenDoc) }, args.contract),
       ...(doing ? { doing } : {}),
     };
   },
@@ -2915,6 +2928,10 @@ const debtActionsOf = (me: WorldPlayer, carry: CarryState | undefined, contract:
   !carry || !knows(contract, DEALS_CONTRACT)
     ? []
     : [...(owing(carry.town.world.debts, me.human).length ? ['pay'] : []), ...(keptItems(carry.town.world.kept, me.human).length ? ['collect'] : [])];
+
+/** My trade, or that I have none yet, in a chapter in which there are trades (contract 0.4.27, town-3fb.21). */
+const myTrade = (world: { chapter?: StoredChapter }, { practice }: Pick<WorldPlayer, 'practice'>, contract: string | undefined) =>
+  knows(contract, PRACTICE_CONTRACT) && byGoodDays(loadChapter(world.chapter)) ? { trade: tradeTold(practice ?? {}) } : {};
 
 /** My own standing (contract 0.4.10, town-3fb.7): my coins and the chapter's day, and my good days where they count. Of nobody else, and not my place. */
 const standingNow = (world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) =>
