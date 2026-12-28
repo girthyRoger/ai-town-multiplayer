@@ -118,7 +118,7 @@ test("all that is fitted into a building shows that it is the building's owner's
 
 test('the panel of a house has the word for the home that it is, and that of a workshop has none (town-eno.27)', () => {
   expect(furnished().says('house')).toBe('|Owner|Bram|Home|Comfortable|');
-  expect(furnished([], (placed) => void placed.delete('bed:1')).says('house')).toBe('|Owner|Bram|Home|Bare|');
+  expect(furnished([], (placed) => ['bed:1', 'iron bed:1'].forEach((id) => placed.delete(id))).says('house')).toBe('|Owner|Bram|Home|Bare|');
   expect(furnished().says('smithy')).toBe('|Owner|Bram|');
 });
 
