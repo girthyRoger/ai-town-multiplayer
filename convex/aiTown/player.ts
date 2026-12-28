@@ -66,7 +66,8 @@ import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { toolSpeed, wearTool } from './belt';
 import { Job, isTool } from './tools';
-import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk } from './crafting';
+import { isFurniture } from './furniture';
+import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, furnitureMadeText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk } from './crafting';
 import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
 import { ROCKS } from './mining';
 import { tickMining } from './quarry';
@@ -1053,6 +1054,7 @@ export class Player {
       const book = isMaking(crafting) && MATERIALS_GONE.has(reason) ? ` ${recipeTold(madeBy(crafting), this)}` : '';
       const tellMade = (count: number, text: string) =>
         void game.recordEvent({ kind: 'worked', playerId: this.id, doing: crafting.doing, ...(kind ? { thing: kind } : {}), count, reason, text: `${text}${book}` }, [this.id]);
+      if (crafting.doing === 'woodworking' || (crafting.doing === 'forging' && isFurniture(madeBy(crafting)))) return tellMade(crafting.done, furnitureMadeText(crafting.done, reason, madeBy(crafting)));
       if (crafting.doing === 'toolmaking' || crafting.doing === 'forging') {
         const [what, count] = [madeBy(crafting), crafting.done];
         return tellMade(count, isTool(what) ? toolmadeText(what, count, reason, { went: crafting.went, ...off }) : forgedText(count, reason, what));

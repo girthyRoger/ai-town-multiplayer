@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.24.1';
+export const SERVER_VERSION = '0.25.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -143,7 +143,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `jobs` on look's `me`; debts with no `by`, for a job; and the section `jobs`. The event kinds `allowed` and `job`, with `text`, are told to a CLI from 0.4.18 on.
 // 0.4.22 adds what a character is used to (town-eno.20): `usedTo`, with `state` (`little`, `simple`, `good`, `fine`) and `text`, on look's `me` and
 // in `character`, neither during a conversation; the event kind `usedTo`, with `state` and `text`; and a last sentence in the `text` of `died`.
-export const SERVED_CONTRACTS = ['0.4.22', '0.3.0', '0.2.1'];
+// 0.4.23 adds furniture (town-eno.24): `bed`, `chest`, `table`, `chair`, `potted plant` and `candlestick`, goods as well; the last four are thing
+// kinds too; `make` of them; `place`, also among the `actions` of what I carry; and `grab` of a placed one, among its `actions`, with `from` in its reply.
+// `build` begins no bed and no chest any more, for any CLI.
+export const SERVED_CONTRACTS = ['0.4.23', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -204,6 +207,8 @@ export const SHELTER_CONTRACT = '0.4.20';
 export const JOBS_CONTRACT = '0.4.21';
 /** The contract that tells a player what life they are used to (town-eno.20). */
 export const USED_TO_CONTRACT = '0.4.22';
+/** The contract that adds furniture: made, carried and sold as goods, and placed in a building (town-eno.24). */
+export const FURNITURE_CONTRACT = '0.4.23';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

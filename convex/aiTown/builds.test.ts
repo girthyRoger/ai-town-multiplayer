@@ -1,4 +1,5 @@
 // What can be built, and what is fitted into it, as data (town-beo, town-p59): each row fits together with the rest.
+import { FURNITURE } from './furniture';
 import { TILE_CLASS } from '../../data/tileClasses';
 import { ISOLATION } from './areas';
 import { BUILDS, closedBy, footprint, isBuild, spotsOf } from './builds';
@@ -36,9 +37,11 @@ test('the mill and the house can be walked behind, as they are drawn', () => {
   expect(footprint({ kind: 'mill', ...at })).toHaveLength(35);
 });
 
+/** What stands at a place: a piece of furniture that goes there, or what comes with the building. */
+const inPlace = (goes: string) => Object.keys(FURNITURE).find((kind) => FURNITURE[kind].goes === goes) ?? goes;
 test.each(kinds.filter((kind) => BUILDS[kind].classId))('%s: its fittings stand within it, on floor, and leave a way from the door to beside each of them', (kind) => {
   const spots = spotsOf(kind);
-  const taken = spots.flatMap((spot) => footprint({ kind: spot.kind, x: spot.at[0], y: spot.at[1] }).map(key));
+  const taken = spots.flatMap((spot) => footprint({ kind: inPlace(spot.kind), x: spot.at[0], y: spot.at[1] }).map(key));
   expect(new Set(taken).size).toBe(taken.length);
   const { room } = BUILDS[kind];
   if (!room) return expect(footprint({ kind, x: 0, y: 0 }).map(key)).toEqual(expect.arrayContaining(taken));
@@ -53,7 +56,7 @@ test.each(kinds.filter((kind) => BUILDS[kind].classId))('%s: its fittings stand 
   }
   expect(reached).toContain(key(exit));
   for (const spot of spots) {
-    const beside = footprint({ kind: spot.kind, x: spot.at[0], y: spot.at[1] }).flatMap(([x, y]) => [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].map(key));
+    const beside = footprint({ kind: inPlace(spot.kind), x: spot.at[0], y: spot.at[1] }).flatMap(([x, y]) => [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].map(key));
     expect([spot.kind, beside.some((cell) => reached.has(cell))]).toEqual([spot.kind, true]);
   }
 });

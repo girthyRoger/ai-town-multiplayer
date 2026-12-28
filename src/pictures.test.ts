@@ -7,7 +7,8 @@ import { GUTTED_FISH, RAW_FISH, STACK_KINDS } from '../convex/aiTown/stacks';
 import { TOOLS } from '../convex/aiTown/tools';
 import manifest from '../data/art/manifest.json';
 import { PUBLIC_HOUSE } from './buildings';
-import { BuildingStage, CROP_PICTURES, FIRE_PICTURES, THING_PICTURES, buildingPicture, goodsPicture, goodsSize, thingPicture } from './pictures';
+import { FURNITURE } from '../convex/aiTown/furniture';
+import { BuildingStage, CHAIRS, CROP_PICTURES, FIRE_PICTURES, LIGHTS, THING_PICTURES, buildingPicture, goodsPicture, goodsSize, thingPicture } from './pictures';
 
 // A picture that is missing shows as a plain marker, or as nothing: easy to overlook on a running page.
 const images: Record<string, { w: number; h: number }> = manifest.ui.images;
@@ -32,7 +33,15 @@ test('all that can hang on a belt has a picture, of the size it is drawn in its 
 });
 
 test('what else players put up has its picture, of the size it is drawn', () => {
-  for (const { name, w, h } of Object.values(THING_PICTURES)) expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w, h });
+  for (const { name, w, h } of [...Object.values(THING_PICTURES), ...Object.values(CHAIRS)]) expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w, h });
+});
+
+test('furniture is carried in a picture as large as it says, and a candle has as many frames as there are', () => {
+  for (const kind of Object.keys(FURNITURE)) {
+    const { w, h } = images[goodsPicture(kind)] ?? { w: 16, h: 16 };
+    expect({ kind, w, h }).toEqual({ kind, ...goodsSize(kind) });
+  }
+  for (const { name, frames, w, h } of Object.values(LIGHTS)) expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w: w * frames, h });
 });
 
 test('all with a fire has its picture out and burning, of the size it is drawn, and as many frames as there are', () => {

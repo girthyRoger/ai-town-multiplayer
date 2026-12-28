@@ -5,7 +5,7 @@
 // group (game.ts).
 //
 // This is data alone, and imports nothing but the contracts, so that anything can read it.
-import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FURNITURE_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT } from '../contract';
 
 type WorkDef = {
   /** The field of a player (actor.ts) that has it while they are at it. */
@@ -44,6 +44,8 @@ export const WORKS = {
   smelting: { on: 'crafting', input: 'smelt', commitment: 'smelt', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
   forging: { on: 'crafting', input: 'forge', commitment: 'forge', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
   sawing: { on: 'crafting', input: 'saw', commitment: 'saw', ended: 'worked', since: SAWMILL_CONTRACT, makes: true },
+  // Furniture, at a workbench.
+  woodworking: { on: 'crafting', input: 'woodwork', commitment: 'woodwork', ended: 'worked', since: FURNITURE_CONTRACT, makes: true },
   gutting: { on: 'crafting', input: 'gut', commitment: 'gut', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
 } as const satisfies Record<string, WorkDef>;
 

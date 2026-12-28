@@ -30,7 +30,7 @@ import { aThing } from './names';
 
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
-import { STACK_KINDS, WOOD, some as severalOf, stackLimit, told } from './stacks';
+import { isOneThing, STACK_KINDS, WOOD, some as severalOf, stackLimit, told } from './stacks';
 import { STORES, storeHolds } from './stores';
 import { THING_KINDS, thingsInView } from './things';
 import { COPPER_ROCK, IRON_ROCK } from './toldKinds';
@@ -70,14 +70,14 @@ const WORK_TOLD: Record<keyof typeof WORKS, [word: string, ms?: number]> = {
   tilling: ['till', TILL_MS], planting: ['sow', SOW_MS], harvesting: ['harvest', REAP_MS], watering: ['water', WATER_MS], milling: ['wheat', MILL_MS],
   baking: ['oven', RECIPES.bread.ms], cooking: ['campfire', RECIPES['cooked fish'].ms], fishing: ['bite', CATCH.mean], gutting: ['gutted fish', RECIPES['gutted fish'].ms],
   chopping: ['cutting', CHOP_MS], toolmaking: ['wooden axe', RECIPES['wooden axe'].ms], sawing: ['plank', RECIPES.plank.ms],
-  smelting: ['copper ore', RECIPES.copper.ms], forging: ['nails', RECIPES.nails.ms], building: ['piece', PIECE_MS], repairing: ['taking down'], mining: ['ore'],
+  smelting: ['copper ore', RECIPES.copper.ms], forging: ['nails', RECIPES.nails.ms], building: ['piece', PIECE_MS], repairing: ['taking down'], mining: ['ore'], woodworking: ['chair', RECIPES.chair.ms],
 };
 
 /** By table, its rows: of each, the things that are told together in a line, or under one heading. */
 const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
   recipes: () => mapOf(RECIPES, ([makes, { at, takes, gives, ms }]) => [[makes, ...goodsIn(takes), timeText(ms), ...(at ? [nameOf(at)] : []), ...(gives ? [told({ kind: makes, count: gives })] : [])]]),
   builds: () => mapOf(BUILDS, ([kind, { takes, size: [w, h], tool }]) => [[nameOf(kind), ...goodsIn(takes), w * h === 1 ? 'one cell' : `${w} by ${h}`, tool ?? 'bare hands', timeText(piecesOf(kind) * PIECE_MS), ...spotsOf(kind).map((s, _, all) => some(s.kind, all.filter((other) => other.kind === s.kind).length))]]),
-  fittings: () => mapOf(FITTINGS, ([kind, { takes }]) => (takes || homeOf(kind) ? [[nameOf(kind), ...goodsIn(takes ?? {})]] : [])),
+  fittings: () => mapOf(FITTINGS, ([kind, { goes }]) => (goes || homeOf(kind) ? [[nameOf(kind)]] : [])),
   tools: () => mapOf(TOOLS, ([kind]) => [toolFacts(kind)]),
   works: () => mapOf(WORK_TOLD, ([, [word, ms]]) => [[word, ...(ms ? [timeText(ms)] : [])]]),
   crops: () => mapOf(CROPS, ([kind, { ripensMs, waterLastsMs, withersMs, yields }]) => [[kind, ...[ripensMs, waterLastsMs, withersMs].map(timeText), ...[0, 4].map((beside) => `${yields(beside)}`)]]),
@@ -93,7 +93,7 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
     ),
   goods: () =>
     mapOf(STACK_KINDS, ([kind, { keepsMs, keepsOutdoorsMs }]) => [
-      ...(isTool(kind) ? [[kind]] : [[told({ kind, count: stackLimit(kind) }), 'arms carry']]),
+      ...(isOneThing(kind) ? [[kind]] : [[told({ kind, count: stackLimit(kind) }), 'arms carry']]),
       ...(keepsMs === undefined ? [] : [[`${kind}:`, timeText(keepsMs), timeText(keepsOutdoorsMs!)]]),
       ...Object.values(BUYERS).flatMap(({ buys }) => (buys[kind] ? [[`${severalOf(kind)} ${coinsText(buys[kind].price)} (${buys[kind].limit})`]] : [])),
     ]),
@@ -223,10 +223,10 @@ test('and with them they tell of raising, mining and upkeep', () => {
     expect(building).toContain('nobody works on or brings anything to for 1 town day is gone');
     expect(building).toMatch(/To mend what is worn out takes .*10 wood for a lean-to or a stove, 30 wood for a smithy, .*, and less for what is less worn\./);
     expect(building).toContain("it is anyone's to take down: after 7 town days.");
-    expect(building).toMatch(/once it is empty, with no coins set aside there and no bed paid for tonight\. .*\nWhat is in an abandoned one is anyone's, and lost as it is taken down\./);
+    expect(building).toMatch(/once it is empty, its furniture too, with no coins set aside there and no bed paid for tonight\. .*\nWhat is in an abandoned one is anyone's, and lost as it is taken down\./);
     for (const book of ALL) expect({ book, over: Math.max(0, wholeText(book).length - LONGEST) }).toEqual({ book, over: 0 });
     expect(building).toContain('45 planks and 10 nails for a mill or a bakery');
-    expect(building).not.toMatch(/workbench/);
+    expect(building).not.toMatch(/for a workbench/);
     expect(wholeText('tools')).toMatch(/takes 5 wood for a workbench, .*\nUnused for long enough, it is anyone's to take down: after 3 town days\. Used is: worked at, .* or its owner or a guest who paid is there\./);
     expect(wholeText('mining')).toContain('A copper rock: 4 copper ore, 5 minutes at the pace of bare hands, with a wooden pickaxe or better. The rock is back after 3 town days.');
   } finally {
@@ -251,7 +251,7 @@ test('the books on building tell the whole rule of where one may build (ground.t
 
 test('a book is no longer than an agent can afford to read, and reads as sentences', () => {
   for (const book of ALL) {
-    expect({ book, fits: wholeText(book).length <= LONGEST }).toEqual({ book, fits: true });
+    expect({ book, over: Math.max(0, wholeText(book).length - LONGEST) }).toEqual({ book, over: 0 });
     for (const { line } of linesOf(book)) expect(line).toMatch(/^[A-Z\d].*\.$/);
     expect(wholeText(book)).not.toMatch(/undefined|NaN|Infinity|\[object|  /);
   }

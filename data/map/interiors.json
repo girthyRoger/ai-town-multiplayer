@@ -15,7 +15,9 @@
     "fitted with is not among them, nor what is lit or sat at: the page draws those where they are now.",
     "chests, bookshelves, stoves, townMaps, draughtsTables, counters: of the town's own building, the cells of each thing that",
     "players use there (a town map's is on the wall). spots: of a building that players put up, the places for its fittings",
-    "(convex/aiTown/fittings.ts), by kind, the cells of each; one that comes with the building is there from the start.",
+    "(convex/aiTown/fittings.ts), by kind, the cells of each; one that comes with the building is there from the start. Those",
+    "for furniture are by what goes there (convex/aiTown/furniture.ts), the first one filled first. faces: the way that each of",
+    "a kind is turned there, in the same order: a chair, to the table.",
     "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing), in line with the door outside.",
     "tools/art/manifest.mjs turns a layout into the composite image the atlas takes the room's tiles from."
   ],
@@ -45,7 +47,7 @@
   },
   "layouts": {
     "houseRoom": {
-      "_comment": "A player's house (town-mzt.1): the plain wooden floor of the first houses (town-4rn.4), a fireplace, and room for two beds and two chests. The way out is one cell right of centre, as the door of Houses/10.png.",
+      "_comment": "A player's house (town-mzt.1): the plain wooden floor of the first houses (town-4rn.4), a fireplace, and places for two beds, two chests, a table with four chairs, a light and a decoration (town-eno.24). The way out is one cell right of centre, as the door of Houses/10.png.",
       "rows": [
         ".............",
         ".............",
@@ -65,7 +67,9 @@
         { "what": "framed flowers", "src": "interiorDecor", "x": 18, "y": 17, "w": 12, "h": 15, "at": [130, 34] },
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [108, 131] }
       ],
-      "spots": { "fireplace": [[[5, 4], [6, 4]]], "bed": [[[3, 4], [3, 5]], [[9, 4], [9, 5]]], "chest": [[[4, 4]], [[8, 4]]], "counter": [[[9, 7]]] },
+      "spots": { "fireplace": [[[5, 4], [6, 4]]], "bed": [[[3, 4], [3, 5]], [[9, 4], [9, 5]]], "chest": [[[4, 4]], [[8, 4]]], "counter": [[[9, 7]]],
+        "table": [[[5, 7], [6, 7]]], "chair": [[[5, 6]], [[6, 6]], [[4, 7]], [[7, 7]]], "light": [[[7, 4]]], "decoration": [[[9, 8]]] },
+      "faces": { "chair": ["down", "down", "right", "left"] },
       "entry": [7, 8],
       "exit": [7, 9]
     },
