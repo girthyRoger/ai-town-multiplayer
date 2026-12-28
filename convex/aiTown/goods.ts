@@ -7,7 +7,7 @@ import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { FillPlan, TakeBackPlan, applyFill, applyPut, applyTakeBack, heldIn, planFill, planPut, planTakeBack, staysTheirs, waterSource } from './containers';
-import { hasFire } from './fires';
+import { burnsLogs, hasFire } from './fires';
 import { mayEmpty } from './homes';
 import { parseGameId } from './ids';
 import { notePut } from './putBy';
@@ -82,7 +82,7 @@ export const goodsCommands = {
       usePlaced(world, thing.id);
     },
     applied: (game, { playerId }, { thing, kind, put }) => {
-      if (kind === WOOD && hasFire(thing.kind)) game.log({ kind: 'woodPut', ...doer(game, playerId), thing: thing.kind, count: put });
+      if (kind === WOOD && burnsLogs(thing.kind)) game.log({ kind: 'woodPut', ...doer(game, playerId), thing: thing.kind, count: put });
     },
     refusal: ({ playerId, into }, plan, town) => putRefusal(plan, into, undefined, undefined, town.playerOf(playerId)),
   }),

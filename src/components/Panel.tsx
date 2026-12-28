@@ -71,6 +71,16 @@ export function Coins({ count }: { count: number }) {
   );
 }
 
+/** Any number of good days (town-3fb.17): in words, as there are few of them on a page and no picture says it. */
+export function GoodDays({ count }: { count: number }) {
+  return (
+    <span className="inline-flex items-baseline gap-2 whitespace-nowrap">
+      <b className="font-display text-2xl leading-none font-normal">{count}</b>
+      {count === 1 ? 'good day' : 'good days'}
+    </span>
+  );
+}
+
 /** One kind of goods, in a slot: how many, or greyed when there are none. Without a count, the kind alone. */
 export function Slot({ kind, count, stale }: { kind: string; count?: number; stale?: boolean }) {
   return (

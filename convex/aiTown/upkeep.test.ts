@@ -389,7 +389,7 @@ describe('what nobody uses for long is given up (town-beo.5, town-p59.4)', () =>
     const MILL = placedId('mill', ELSEWHERE.x, ELSEWHERE.y);
     const both = () => standing({ kind: 'bakery', ...LOT }, { kind: 'mill', ...ELSEWHERE });
     const floor = (slot: number, room = BUILDS.bakery.room!) => {
-      const [x, y] = LAYOUTS[room].entry;
+      const [x, y] = LAYOUTS[room].entry!;
       return { x: slotCorner(slot).x + x, y: slotCorner(slot).y + y };
     };
     const away = { inside: undefined, position: { x: LOT.x - 1, y: LOT.y + 1 } };

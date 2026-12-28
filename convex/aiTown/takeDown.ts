@@ -11,6 +11,7 @@
 
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
+import { buildingOf, isUpstairs } from './areas';
 import { BUILDS } from './builds';
 import { cellText } from './cells';
 import type { Town } from './command';
@@ -53,13 +54,13 @@ function frontOf({ kind, x, y }: Placed) {
   return column === undefined ? { x, y } : { x: x + column, y: y + h };
 }
 
-/** Whoever was in the room is in front of the door, awake, and at nothing. */
+/** Whoever was on either floor is in front of the door, awake, and at nothing. */
 function putOut(town: Town, id: string, front: { x: number; y: number }): PutOut[] {
   const out: PutOut[] = [];
   const parts = new Set([id, ...fittingsOf(town.world.placed, id).map((p) => p.id)]);
   for (const who of town.players()) {
     // Out in the town nobody is inside a lean-to, but for whoever sleeps in it.
-    if (who.inside !== id && !(who.sleep?.thingId && parts.has(who.sleep.thingId))) continue;
+    if (buildingOf(who.inside) !== id && !(who.sleep?.thingId && parts.has(who.sleep.thingId))) continue;
     standStill(who);
     const eating = putDownFood(who);
     const was = { ...(eating ? { eating } : {}), ...putDownWork(who, { stacks: town.world.stacks, canLie: town.canLie }) };
@@ -80,11 +81,11 @@ export function isInUse(town: Town, id: string, playerId: string): boolean {
   const { placed } = town.world;
   if (placed.get(id)?.site) return false;
   const all = new Set([id, ...fittingsOf(placed, id).map((p) => p.id)]);
-  const isAtIt = ({ inside, sleep, crafting, ...at }: Actor) => (inside === id && (!!sleep || !!workOf({ crafting, ...at }))) || (!!crafting && 'thingId' in crafting && crafting.thingId !== undefined && all.has(crafting.thingId));
+  const isAtIt = ({ inside, sleep, crafting, ...at }: Actor) => (buildingOf(inside) === id && (!!sleep || !!workOf({ crafting, ...at }))) || (!!crafting && 'thingId' in crafting && crafting.thingId !== undefined && all.has(crafting.thingId));
   return [...town.players()].some((p) => p.id !== playerId && (isAtIt(p) || (!!p.sleep?.thingId && all.has(p.sleep.thingId))));
 }
 
-/** Something that is still in a building: goods of these kinds in, on or at a fitting, or on the floor; coins set aside at its counter; or a bed that somebody has for the night; or other furniture that is placed there. */
+/** Something that is still in a building: goods of these kinds in, on or at a fitting, or on the floor of either storey; coins set aside at its counter; or a bed that somebody has for the night; or other furniture that is placed there. */
 export type Inside = { at: string; what: string[] } | { coins: number } | { guest: true } | { furniture: string[] };
 /** The parts of what stands, in an order that is the same whichever way the town was loaded: the engine and the replay do all in the same one. */
 const partsOf = (placed: Town['world']['placed'], thing: Placed) => [thing, ...fittingsOf(placed, thing.id)].sort((a, b) => byText(a.id, b.id));
@@ -111,8 +112,9 @@ export function insideOf({ world }: Pick<Town, 'world'>, id: string): Inside[] {
       ...(hasGuest(part) ? [{ guest: true as const }] : []),
     ];
   });
+  const floorOf = (upper: boolean) => [...world.stacks.values()].filter((s) => buildingOf(s.area) === id && isUpstairs(s.area) === upper);
   const furniture = partsOf(world.placed, thing).filter((p) => !p.site && isFurniture(p.kind) && !hasGuest(p)).map((p) => p.kind);
-  return [...parts, ...(furniture.length ? [{ furniture }] : []), ...goods('floor', [...world.stacks.values()].filter((s) => s.area === id))];
+  return [...parts, ...(furniture.length ? [{ furniture }] : []), ...goods('floor', floorOf(false)), ...goods('floor upstairs', floorOf(true))];
 }
 /** What keeps something of someone's from being taken down; what is nobody's goes with all that is in it. */
 export const mustEmpty = (town: Pick<Town, 'world'>, id: string): Inside[] => (ownerOf(town.world.placed, { id }) ? insideOf(town, id) : []);
@@ -127,7 +129,7 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   const abandoned = !thing.site && owner === undefined && !!BUILDS[(building ?? thing).kind]?.owned;
   const name = nameOf(town, thing);
   const front = frontOf(thing);
-  const onFloor = () => [...world.stacks.values()].filter((stack) => stack.area === id);
+  const onFloor = () => [...world.stacks.values()].filter((stack) => buildingOf(stack.area) === id);
   if (abandoned) for (const stack of onFloor()) world.stacks.delete(stack.id);
   const happened: Happened[] = [...giveBack(town, id), ...putOut(town, id, front)];
 

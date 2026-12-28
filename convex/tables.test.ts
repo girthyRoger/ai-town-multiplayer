@@ -96,9 +96,11 @@ test('food on it is in the way of taking up the table and taking down the house,
   }
 });
 
-test('an older CLI is not seated at a table that it is told nothing of', async () => {
+test('an older CLI is not seated at a table, for which it has no words', async () => {
   const t = await town();
-  expect(await t.refused('Rosa', sit, {}, '0.4.21')).toBe("There's nowhere to sit within reach, and nowhere in view.");
+  for (const older of ['0.4.21', '0.4.25']) expect(await t.refused('Rosa', sit, {}, older)).toBe("There's nowhere to sit within reach, and nowhere in view.");
+  // It is told of the table once it knows furniture, and of the food there.
+  expect((await t.as('Rosa', look, {}, '0.4.25')).things.find((x: any) => x.id === TABLE)).toMatchObject({ freeChairs: 4, actions: [] });
   expect(await t.as('Rosa', sit, {}, NEWEST)).toMatchObject({ already: false });
 });
 

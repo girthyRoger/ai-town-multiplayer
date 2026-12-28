@@ -5,6 +5,7 @@ import { Town, aimedAtOnce, answeredAtOnce, handsOf } from './command';
 import type { Making } from './crafting';
 import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, paceOf, planMake } from './recipes';
 import { bakeRefusal, cookRefusal, gutRefusal, sawRefusal, smithyRefusal, toolmakingRefusal, woodworkRefusal } from './refusals';
+import { stoke } from './fires';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
 import { GUTTED_FISH } from './stacks';
@@ -37,6 +38,7 @@ function begin(town: Town, playerId: string, doing: Making['doing'], made: MakeP
     if (carrying!.count > made.raw.count) who.carrying = { ...carrying!, count: carrying!.count - made.raw.count };
   }
   const { thing } = made;
+  if (thing) stoke(town.world.things, thing);
   return beginWork(town, playerId, making(doing, made, { count: how.count, ...paceOf(made.makes, who, how) }), { because, ...(thing ? { towards: nearestCell(thing, who.position).cell } : {}) });
 }
 

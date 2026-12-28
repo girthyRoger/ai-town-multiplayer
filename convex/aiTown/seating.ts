@@ -8,7 +8,7 @@
 // read from the players, so a chair is free as soon as its player has left it or the town.
 import { Infer, v } from 'convex/values';
 import { Point, point } from '../util/types';
-import { DRAUGHTS_CONTRACT, FURNITURE_CONTRACT } from '../contract';
+import { DRAUGHTS_CONTRACT, TABLE_CONTRACT } from '../contract';
 import { leftTable } from './draughts';
 import { TABLE } from './furniture';
 import { listNames } from './names';
@@ -44,7 +44,7 @@ export type SeatingKind = {
   activity: string;
   // What is told of it, from the names of who sits there ("you" first), and how many chairs are free.
   text: (names: string[], free: number) => string;
-  // The first contract that is told of it.
+  // The first contract that is told of it, or, of a piece of furniture, that can sit there.
   contract: string;
   // Company gathers round it: nobody gets up from it to talk, and who stands beside it talks with them (`Seat.table`).
   gathers?: true;
@@ -75,7 +75,7 @@ export const SEATING_KINDS: Record<string, SeatingKind> = {
     chairs: ({ seats = [] }) => seats.map((seat) => (seat ? { position: { x: seat.x, y: seat.y }, facing: { dx: seat.dx, dy: seat.dy } } : undefined)),
     activity: 'sitting at a table',
     text: companyText,
-    contract: FURNITURE_CONTRACT,
+    contract: TABLE_CONTRACT,
     gathers: true,
   },
 };

@@ -462,15 +462,17 @@ for (const r of rooms) {
 // a building is given it, or players build it. The furniture of the town's own building is in the way.
 function layoutOf([name, room]) {
   const [w, h] = [room.rows[0].length, room.rows.length];
-  const taken = new Set(furnitureIn(room));
+  // Nobody stands on the stairs.
+  const taken = new Set([...furnitureIn(room), ...(room.stairs?.cells ?? []).map(String)]);
   const isFloor = ([x, y]) => !!room.tiles[room.rows[y]?.[x]]?.walk && !taken.has(String([x, y]));
   const places = Object.entries(room.spots || {}).flatMap(([kind, all]) => all.map((cells, i) => [kind, cells, room.faces?.[kind]?.[i]]));
   const held = places.flatMap(([, cells]) => cells).map(String);
   if (new Set(held).size < held.length || !places.every(([, cells]) => cells.every(isFloor))) fail(`interiors.json: the spots of ${name} must be floor, each cell of one alone`);
-  for (const cell of [room.entry, room.exit]) if (!isFloor(cell) || held.includes(String(cell))) fail(`interiors.json: ${name}'s entry and exit must be open floor`);
+  for (const cell of [room.entry, room.exit, room.stairs?.end]) if (cell && (!isFloor(cell) || held.includes(String(cell)))) fail(`interiors.json: ${name}'s entry, exit and end of the stairs must be open floor`);
+  if (!room.exit && !room.stairs) fail(`interiors.json: ${name} has no way out`);
   const tiles = Array.from({ length: w }, (_, x) => Array.from({ length: h }, (_, y) => index(name, x, y)).map((t) => (transparent.has(t) ? -1 : t)));
   return {
-    name, w, h, entry: room.entry, exit: room.exit,
+    name, w, h, entry: room.entry, exit: room.exit, stairs: room.stairs,
     tiles,
     floor: tiles.flatMap((column, x) => column.map((_, y) => [x, y])).filter(isFloor),
     spots: places.map(([kind, [at], faces]) => ({ kind, at, faces })),
@@ -547,13 +549,15 @@ export const roomvoid = "${interiors.void}"
 
 // tiles: [x][y], -1 for none. floor: the cells where one can walk while nothing is fitted there. spots: the top left cell of
 // each place for a fitting. entry: where one arrives. exit: the way out.
+// stairs: their cells, and the one where one comes out of them on this floor.
 export const layouts = {
 ${roomLayouts.map((l) => `  ${l.name}: {
     w: ${l.w},
     h: ${l.h},
-    entry: ${JSON.stringify(l.entry)},
+${l.exit ? `    entry: ${JSON.stringify(l.entry)},
     exit: ${JSON.stringify(l.exit)},
-    tiles: [
+` : ''}${l.stairs ? `    stairs: ${JSON.stringify(l.stairs)},
+` : ''}    tiles: [
 ${l.tiles.map((col) => `      [${col.join(',')}],`).join('\n')}
     ],
     floor: ${JSON.stringify(l.floor)},

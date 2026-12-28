@@ -21,6 +21,8 @@ export type Actor = {
   /** On a chair: where they get up to, and put things down. */
   seat?: { thingId?: string; beside: Point };
   coins?: number;
+  /** The game time in good spirits that they have had in the chapter, where that is what counts (chapter.ts). */
+  goodTime?: number;
   /** The books they have bought (books.ts). */
   books?: string[];
   human?: string;

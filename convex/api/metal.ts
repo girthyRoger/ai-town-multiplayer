@@ -35,7 +35,7 @@ async function atWork(ctx: MutationCtx, args: SignedIn, what: string, tooOld: st
   const mine = meAfter(carry, me, what, args.contract);
   const map = await mapAfter(ctx.db, world, carry);
   const things = map?.things ?? [];
-  const how = spiritsOf(mine);
+  const how = spiritsOf(mine, carry.town.world.chapterNow);
   return {
     world, me, mine, carry, map, things,
     now: mine.crafting,

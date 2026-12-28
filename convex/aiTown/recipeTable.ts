@@ -42,7 +42,7 @@ export type Recipe = {
 const WOOD_FOR_A_TOOL = 2;
 const BARS_FOR_A_TOOL = 2;
 const smelted = (metal: 'copper' | 'iron'): Recipe =>
-  // The wood is what it burns: a furnace has no fire of its own to keep (fires.ts). Scrap goes in as ore does.
+  // The wood is what it burns: a furnace's fire is fed by the work (fires.ts). Scrap goes in as ore does.
   ({ doing: 'smelting', at: FURNACE, takes: { [`${metal} ore`]: 1, [WOOD]: 1 }, accepts: { [`${metal} ore`]: [`${metal} scrap`] }, from: 'thing', ms: MINUTE, book: 'smithing' });
 const forged = (takes: Record<string, number>, ms: number, gives?: number): Recipe =>
   ({ doing: 'forging', at: ANVIL, takes, from: 'thing', needs: 'hammering', ...(gives ? { gives } : {}), ms, book: 'smithing' });

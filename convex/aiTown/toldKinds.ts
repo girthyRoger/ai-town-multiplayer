@@ -1,7 +1,7 @@
 // From which contract a kind of thing is told, for those that did not come with things themselves. What an older CLI has no
 // word for it is told nothing of, or, where it knows something that does the same for it, that it is one of those. What
 // is sat at, buys, stores or can be read has its contract in the table of its own, and goods in theirs (stacks.ts).
-import { FIRE_CONTRACT, FISHING_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, SHELTER_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIRE_CONTRACT, FISHING_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, SHELTER_CONTRACT, STAIRS_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { READABLES, isReadable } from './board';
 import { BUILDING_SITE, LEAN_TO, STRAW_BED, WORKBENCH } from './builds';
 import { BUYERS, isBuyer } from './buyers';
@@ -48,6 +48,8 @@ export const TOLD: Record<string, { since: string; before?: string }> = {
   [FIREPLACE]: { since: HOMES_CONTRACT, before: FIRE_PIT },
   // Beds and chests were there before they were goods too.
   ...Object.fromEntries(newPieces().map((kind) => [kind, { since: FURNITURE_CONTRACT }])),
+  // Gone through with the command for a door.
+  stairs: { since: STAIRS_CONTRACT, before: 'door' },
   // Slept in with the same command, and rented so.
   [STRAW_BED]: { since: SHELTER_CONTRACT, before: 'bed' },
   [LEAN_TO]: { since: SHELTER_CONTRACT, before: 'bed' },
@@ -55,7 +57,7 @@ export const TOLD: Record<string, { since: string; before?: string }> = {
 
 /** The first contract that is told of a kind of thing, but for goods; undefined: every CLI is. */
 export const sinceThing = (kind: string): string | undefined =>
-  isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : TOLD[kind]?.since;
+  isSeating(kind) && !isFurniture(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : TOLD[kind]?.since;
 
 /** As which kind a CLI is told of a thing, or goods, of a kind; undefined: it is told nothing of it. Of furniture, as it stands: what lies on the ground is goods (`knowsStack`). */
 export function kindFor(contract: string | undefined, kind: string): string | undefined {

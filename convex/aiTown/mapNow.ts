@@ -14,7 +14,8 @@ import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
 import { isUnderRoof } from './shelter';
-import { DOOR, ThingDef, ThingState } from './things';
+import { upstairsOf } from './areas';
+import { DOOR, STAIRS, ThingDef, ThingState } from './things';
 import { classProps, isFlowers } from './tileClasses';
 import { isFelled, isTree, openedTiles } from './trees';
 import type { AreaDef, Place, SerializedWorldMap, TileLayer } from './worldMap';
@@ -55,7 +56,14 @@ export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: Rea
     const room = { slot: thing.room, layout: LAYOUTS[layout] };
     rooms.push(room);
     things.push(...doorsOf(thing, room));
-    areas.push({ id: thing.id, name: places.get(thing.id)!.name, rect: roomRect(room.slot, room.layout), void: ROOM_VOID });
+    const { name } = places.get(thing.id)!;
+    areas.push({ id: thing.id, name, rect: roomRect(room.slot, room.layout), void: ROOM_VOID });
+    const above = BUILDS[thing.kind].upper;
+    if (!above || thing.upper === undefined) continue;
+    const upper = { slot: thing.upper, layout: LAYOUTS[above] };
+    rooms.push(upper);
+    things.push(...stairsOf(thing.id, room, upper));
+    areas.push({ id: upstairsOf(thing.id), name: `the upstairs of ${name}`, rect: roomRect(upper.slot, upper.layout), void: ROOM_VOID });
   }
   const width = Math.max(map.width, ...rooms.map(({ slot, layout }) => roomRect(slot, layout)[2] + 1));
   return {
@@ -74,6 +82,11 @@ const tall = (classId: string) => {
   return { height, blocksSight };
 };
 const cellsOf = (cells: Cells) => cells.map(([x, y]) => [x, y]);
+/** A cell of a room, as the grid has it. */
+const inRoom = ({ slot }: Room, [dx, dy]: number[]) => {
+  const { x, y } = slotCorner(slot);
+  return [x + dx, y + dy];
+};
 
 const FACING: Record<Faces, { dx: number; dy: number }> = { up: { dx: 0, dy: -1 }, down: { dx: 0, dy: 1 }, left: { dx: -1, dy: 0 }, right: { dx: 1, dy: 0 } };
 /** The places for chairs that are right beside a table, in the order of its room, and null for one where no chair stands. */
@@ -92,14 +105,22 @@ function seatsIn(placed: ReadonlyMap<string, Placed>) {
 }
 
 /** The way in, on its doorstep, and the way out, to the cell in front. */
-function doorsOf({ id, kind, x, y }: Placed, { slot, layout: { entry, exit } }: Room): ThingDef[] {
+function doorsOf({ id, kind, x, y }: Placed, room: Room): ThingDef[] {
   const { size: [, h], door = [] } = BUILDS[kind];
-  const corner = slotCorner(slot);
-  const inRoom = ([dx, dy]: number[]) => [corner.x + dx, corner.y + dy];
+  const { entry, exit } = room.layout;
   return [
-    { id: `door:${id}:in`, kind: DOOR, cells: door.map((dx) => [x + dx, y + h - 1]), to: inRoom(entry), leads: id },
-    { id: `door:${id}:out`, kind: DOOR, cells: [inRoom(exit)], to: [x + door[0], y + h], area: id },
+    { id: `door:${id}:in`, kind: DOOR, cells: door.map((dx) => [x + dx, y + h - 1]), to: inRoom(room, entry!), leads: id },
+    { id: `door:${id}:out`, kind: DOOR, cells: [inRoom(room, exit!)], to: [x + door[0], y + h], area: id },
   ];
+}
+
+/** The stairs as each floor has them, which lead to where one comes out of them on the other. */
+function stairsOf(id: string, room: Room, upper: Room): ThingDef[] {
+  const flight = (way: 'up' | 'down', from: Room, to: Room): ThingDef => ({
+    id: `stairs:${id}:${way}`, kind: STAIRS, cells: from.layout.stairs!.cells.map((cell) => inRoom(from, cell)), to: inRoom(to, to.layout.stairs!.end),
+    area: from === room ? id : upstairsOf(id), leads: to === room ? id : upstairsOf(id),
+  });
+  return [flight('up', room, upper), flight('down', upper, room)];
 }
 
 // ---------------------------------------------------------------------------

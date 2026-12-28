@@ -155,7 +155,7 @@ export type LogData =
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
-  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number }>; waiting?: Waiting; overdue?: Overdue };
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number; goodTime?: number }>; waiting?: Waiting; overdue?: Overdue };
 
 /** What a trade with a side owed was written down as, to one of the two; `mine`: they owe it. */
 export type DebtMade = { number: number; mine: boolean; what: string; count: number; by: number };
@@ -373,12 +373,12 @@ export type EventData =
   // A conversation came within earshot, in the public zone: only that its members are talking.
   | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number; spot?: Point }
   // Someone in view went through a door (town-4rn.4): `seen` leaving the viewer's area, or
-  // arriving in it; `way`: into the building `place`, or out of it.
+  // arriving in it; `way`: into the building `place`, or out of it; or up or down its stairs (town-1cf.1).
   | {
       kind: 'door';
       viewer: string;
       other: string;
-      way: 'in' | 'out';
+      way: 'in' | 'out' | 'up' | 'down';
       seen: 'leaving' | 'arriving';
       place: string;
       direction: string | null;
@@ -811,8 +811,8 @@ function chapterOnce(events: PlayerEvent[]): PlayerEvent[] {
   const since = events.map((e) => e.kind === 'chapter' && (e.what === 'began' || e.what === 'ended')).lastIndexOf(true);
   const told = events.map((e, i) => {
     if (i !== entered || away >= entered || away <= since) return e;
-    const { day, days } = e as unknown as { day: number; days: number };
-    return { ...e, beganAway: true, text: chapterText({ what: 'running', day, days, onEntering: true, beganAway: true }) };
+    const { day, days, score } = e as unknown as { day: number; days: number; score?: 'goodDays' };
+    return { ...e, beganAway: true, text: chapterText({ what: 'running', day, days, score, onEntering: true, beganAway: true }) };
   });
   return told.filter((e, i) => i >= entered || e.kind !== 'chapter' || e.what === 'ended');
 }
@@ -1386,7 +1386,9 @@ export function tellEvent(
       const who = named(data.other);
       // Seen from outside: into or out of the building. Seen from inside: in, or out.
       const did =
-        data.way === 'in'
+        data.way === 'up' || data.way === 'down'
+          ? data.seen === 'leaving' ? `goes ${data.way}stairs` : `comes ${data.way} the stairs`
+          : data.way === 'in'
           ? data.seen === 'leaving' ? `goes into ${data.place}` : 'comes in'
           : data.seen === 'leaving' ? 'goes out' : `comes out of ${data.place}`;
       return {

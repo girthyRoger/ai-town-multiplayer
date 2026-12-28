@@ -6,10 +6,11 @@ import type { Player } from '../../convex/aiTown/player.ts';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
-import { Coins, Label, Pixels, Socket } from './Panel.tsx';
+import { Coins, GoodDays, Label, Pixels, Socket } from './Panel.tsx';
 import { doingLine } from '../doing.ts';
 import { BELT } from '../../convex/aiTown/belt.ts';
 import { feelingsView, moodWord, usedTo, usedToOfThem } from '../../convex/aiTown/mood.ts';
+import { goodDaysOf } from '../../convex/aiTown/chapter.ts';
 import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
@@ -25,17 +26,14 @@ type SheetProps = { game: ServerGame; playerId: GameId<'players'> };
 
 const nameIn = (game: ServerGame, id: string) => game.playerDescriptions.get(id as GameId<'players'>)?.name;
 
-/** The word for their mood, and under it what life they are used to (town-eno.20). */
+/** The word for their mood. */
 function Mood({ mood }: { mood: NonNullable<Player['mood']> }) {
   const word = moodWord(mood);
   return (
-    <div>
-      <span className="flex items-center gap-2 font-display text-2xl leading-none capitalize">
-        <Pixels name={`mood-${word}`} w={10} h={9} />
-        {word}
-      </span>
-      <p className="mt-2 text-brown-200">{usedToOfThem(usedTo(mood))}</p>
-    </div>
+    <span className="flex items-center gap-2 font-display text-2xl leading-none capitalize">
+      <Pixels name={`mood-${word}`} w={10} h={9} />
+      {word}
+    </span>
   );
 }
 
@@ -57,6 +55,8 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
           return value === undefined ? null : <NeedMeter key={need.id} need={need} value={value} scale={compact || meters > 2 ? 3 : 4} />;
         })}
         {compact && player.mood && <Mood mood={player.mood} />}
+        {/* What counts in a chapter that is won by them (town-3fb.17), so far. */}
+        {player.goodTime !== undefined && <GoodDays count={goodDaysOf(player.goodTime)} />}
         {/* Those they hold now; the board has them as they were written up. */}
         {player.human && <Coins count={player.coins ?? 0} />}
       </div>
@@ -86,7 +86,7 @@ export function CharacterGear({ game, playerId }: SheetProps) {
   );
 }
 
-/** Their mood, what it is made of (town-eno.6, in the server's order), and what they are doing (town-4rn.10). */
+/** Their mood (on a phone it is in the peek), what life they are used to (town-eno.20), what the mood is made of (town-eno.6, in the server's order), and what they are doing (town-4rn.10). */
 export function CharacterNow({ game, playerId, compact }: SheetProps & { compact?: boolean }) {
   const player = game.world.players.get(playerId);
   if (!player) return null;
@@ -101,12 +101,12 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
         (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
       );
   const feelings = player.mood ? feelingsView(player.mood) : [];
-  const mood = !compact && player.mood && <Mood mood={player.mood} />;
   return (
     <div className="ui-inset shrink-0">
-      {mood}
+      {!compact && player.mood && <Mood mood={player.mood} />}
+      {player.mood && <p className={'text-brown-200' + (compact ? '' : ' mt-2')}>{usedToOfThem(usedTo(player.mood))}</p>}
       {feelings.length > 0 && (
-        <ul className={'grid grid-cols-2 gap-x-2 gap-y-1' + (mood ? ' mt-2' : '')} aria-label="Feelings">
+        <ul className={'grid grid-cols-2 gap-x-2 gap-y-1' + (player.mood ? ' mt-2' : '')} aria-label="Feelings">
           {feelings.map((feeling) => {
             const { sign, times } = feelingMark(feeling.id);
             return (
@@ -122,7 +122,7 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
           })}
         </ul>
       )}
-      <p className={'text-brown-200' + (mood || feelings.length > 0 ? ' mt-2 pt-2 border-t-2 border-[#4a2123]' : '')}>{doing}</p>
+      <p className={'text-brown-200' + (player.mood ? ' mt-2 pt-2 border-t-2 border-[#4a2123]' : '')}>{doing}</p>
     </div>
   );
 }

@@ -57,7 +57,7 @@ for (const p of report.players) {
   console.log(`  needs: hungry ${p.needs.hungry}, lonely ${p.needs.lonely}, fainted ${p.needs.faints}, died ${p.needs.deaths}`);
   if (p.repeated.length) console.log(`  repeated (3+ in 10 min): ${p.repeated.join('; ')}`);
   p.days.forEach((d, i) => {
-    console.log(`  ${dayName(i)}: coins at its end ${d.coins ?? '-'}; earned ${some(d.earned)}; commands ${d.commands}, wakes ${d.wakes}`);
+    console.log(`  ${dayName(i)}: coins at its end ${d.coins ?? '-'}${d.goodDays === undefined ? '' : `, good days so far ${d.goodDays}`}; earned ${some(d.earned)}; commands ${d.commands}, wakes ${d.wakes}`);
     console.log(`    sales refused for the limit ${d.sales.refused}, cut short by it ${d.sales.cutShort}; board readings ${d.boardReadings}; store uses ${d.store.uses} (put ${some(d.store.put)}; taken ${some(d.store.taken)})`);
     const { count: made, ...ends } = d.offersMade;
     const { count: got, ...answers } = d.offersReceived;

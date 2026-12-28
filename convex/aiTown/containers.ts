@@ -13,7 +13,7 @@ import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { bring, wantsOf } from './building';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { ANVIL, FURNACE } from './fittings';
-import { FIREPLACE, FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, hasFire, isLit, logsIn } from './fires';
+import { FIREPLACE, FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, burnsLogs, isLit, logsIn } from './fires';
 import { FOODS } from './foods';
 import { TABLE } from './furniture';
 import { Recipe, madeIn } from './recipeTable';
@@ -42,7 +42,7 @@ export const CONTAINERS: Record<string, Record<string, number>> = {
   [FIRE_PIT]: { ...goodsFor(FIRE_PIT), [WOOD]: MAX_LOGS },
   [FIREPLACE]: { ...goodsFor(FIREPLACE), [WOOD]: MAX_LOGS },
   [STOVE]: { ...goodsFor(STOVE), [WOOD]: MAX_LOGS },
-  // Neither has a fire of its own (fires.ts): the wood in them is goods as the rest is.
+  // Neither burns logs (fires.ts): the wood in them is goods as the rest is.
   [FURNACE]: goodsFor(FURNACE),
   [ANVIL]: goodsFor(ANVIL),
   // What furniture is made of. Tools of wood are made out of the arms.
@@ -64,7 +64,7 @@ type States = Map<string, ThingState>;
 // Flour and water have fields of their own in what is saved, as they had before there was anything else to put in; the rest is in `holds`.
 const isOwnField = (kind: string): kind is 'flour' | 'water' => kind === 'flour' || kind === WATER;
 /** Whether what is put in is for its fire (fires.ts). */
-const isLogs = (container: string, kind: string) => kind === WOOD && hasFire(container);
+const isLogs = (container: string, kind: string) => kind === WOOD && burnsLogs(container);
 /** Of all but the wood of a fire, which burns down: how much of it there is, is `logsIn` (fires.ts). */
 export const heldIn = (states: States, id: string, kind: string) =>
   (isOwnField(kind) ? states.get(id)?.[kind] : states.get(id)?.holds?.find((h) => h.kind === kind)?.count) ?? 0;
@@ -117,7 +117,7 @@ function roomIn(states: States, thing: ThingDef, kind: string): number {
 /** All that lies in a thing, and the logs of its fire that do not burn yet. */
 export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Carrying[] {
   const { flour = 0, water = 0, holds = [], burnsFor = 0 } = states.get(id) ?? {};
-  const logs = hasFire(kind) ? Math.floor(burnsFor / FIRES[kind].logMs) : 0;
+  const logs = burnsLogs(kind) ? Math.floor(burnsFor / FIRES[kind].logMs) : 0;
   return [{ kind: 'flour', count: flour }, { kind: WATER, count: water }, ...holds, { kind: WOOD, count: logs }].filter(({ count }) => count > 0);
 }
 

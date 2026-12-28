@@ -4,6 +4,7 @@
 import type { Doc } from './_generated/dataModel';
 import type { LogData } from './aiTown/eventLog';
 import { BUYERS } from './aiTown/buyers';
+import { DAY_MS } from './aiTown/clock';
 import type { Share } from './aiTown/putBy';
 import type { End, Side } from './aiTown/trades';
 
@@ -125,6 +126,7 @@ function debtsOfDay({ rows, overdue }: TownDay, me: string) {
 /** One character's day: what they earned, and what passed between them and the others. */
 export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
   const { day, coins, rows } = townDay;
+  const atEnd = coins?.find((c) => c.character === me);
   const debts = debtsOfDay(townDay, me);
   const earned: Counts = {};
   const sales = { refused: 0, cutShort: 0 };
@@ -207,7 +209,9 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
   return {
     day,
     // At its end; null while it is not over, or for one who had never been in the town.
-    coins: coins?.find((c) => c.character === me)?.coins ?? null,
+    coins: atEnd?.coins ?? null,
+    // In parts of days too; only of a chapter that is won by them (town-3fb.17).
+    ...(atEnd?.goodTime === undefined ? {} : { goodDays: Math.round((atEnd.goodTime / DAY_MS) * 100) / 100 }),
     earned,
     sales,
     offersMade,

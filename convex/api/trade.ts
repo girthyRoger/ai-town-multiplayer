@@ -86,7 +86,7 @@ export const saw = {
     if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => sawRefusal(refused, mine), at: SAW_BENCH });
     const logs = plan.raw!.count;
     const count = Math.min(asked ?? logs, logs);
-    const how = spiritsOf(mine);
+    const how = spiritsOf(mine, town.world.chapterNow);
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'saw', { playerId: mine.id, at: plan.thing!.id, food: PLANK, ...(count < logs ? { count } : {}), ...because, ...how, answered });
     const fewer = asked !== undefined && count < asked;

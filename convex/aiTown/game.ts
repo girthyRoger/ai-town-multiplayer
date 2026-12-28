@@ -19,6 +19,7 @@ import { keepsSeat } from './seating';
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
 import { isKnown } from './mapNow';
+import { addUpstairs } from './placed';
 import { WORK_INPUTS } from './works';
 import { Carrying, carryingValidator } from './stacks';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
@@ -109,9 +110,9 @@ const gameStateDiff = v.object({
   ),
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
-  // Coins, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
+  // Coins, good time, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -122,7 +123,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor']);
+export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'useStairs']);
 export const ENDS_A_WAIT = new Set<string>([
   ...WORK_INPUTS,
   'placeSite',
@@ -131,6 +132,7 @@ export const ENDS_A_WAIT = new Set<string>([
   'sleep',
   'sit',
   'useDoor',
+  'useStairs',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -196,7 +198,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  keptCoins: Array<{ character: string; coins: number; goodTime?: number; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
   /** Who has died since the last save (engine ids). */
   died = new Set<string>();
 
@@ -236,6 +238,7 @@ export class Game extends AbstractGame {
 
     this.numPathfinds = 0;
     this.lastTick = engine.currentTime;
+    if (addUpstairs(this.world.placed)) this.rejoin('putUp');
   }
 
   static async load(
@@ -455,7 +458,7 @@ export class Game extends AbstractGame {
     }
     for (const player of [...this.world.players.values()]) {
       // First, so that a feeling that starts now is not worn down by the time before it.
-      player.tickFeelings(dt);
+      player.tickFeelings(this, dt);
       player.tickHunger(this, dt);
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
@@ -634,9 +637,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, books, belt, chapter, needs } of diff.keptCoins ?? []) {
+    for (const { character, coins, goodTime, books, belt, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, belt, ...(books ? { books } : {}), ...needs });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, goodTime, chapter, belt, ...(books ? { books } : {}), ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });

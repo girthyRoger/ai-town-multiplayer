@@ -90,7 +90,7 @@ export const buildDef = {
     const kind = args.kind === undefined ? undefined : kindAsked(args.kind, args.contract);
     if (!kind && cell) throw new ConvexError('Say what you want to build there.');
     const isWanted = (site: { kind: string }) => !kind || site.kind === kind;
-    const how = spiritsOf(mine);
+    const how = spiritsOf(mine, town.world.chapterNow);
     if (!cell) {
       const plan = planWork(town.things, town.world.placed, mine, isWanted);
       // Beside none of that kind yet: it is to be begun.

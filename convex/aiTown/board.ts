@@ -1,4 +1,5 @@
-// The board (town-3fb.6): the town writes up on it how many coins each character has, once a town day,
+// The board (town-3fb.6): the town writes up on it how many coins each character has, or good days, if those are what
+// counts in the chapter (town-3fb.17: then nobody's coins are on it), once a town day,
 // when morning comes, and at a chapter's start and end. Told only by `town read` next to it, in
 // sections: the standings first, then the chapter's debts (town-g8u.5) and jobs (town-g8u.22), then what characters put up
 // there themselves (notices.ts). Each is a row of SECTIONS.
@@ -14,7 +15,7 @@ import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
-import { Chapter, NO_CHAPTER, StoredMark, chapterId, coinsAway, coinsText, dayOf, hasVisited, loadChapter, wasIn } from './chapter';
+import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, dayOf, goodDaysOf, goodDaysText, goodTimeAway, hasVisited, loadChapter, wasIn } from './chapter';
 import type { Clock } from './clock';
 import { CounterAt, CountersSection, countersSection } from './counterWords';
 import { BoardDebt, boardDebtValidator } from './debt';
@@ -22,6 +23,7 @@ import { boardDebtText } from './debtWords';
 import { BoardJob, BoardPost, boardJobValidator } from './job';
 import { postsOnBoard } from './jobPosts';
 import { boardJobText, boardPostText } from './jobWords';
+import { HomeWord, homeText } from './comfort';
 import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notices';
 import { cellText } from './cells';
 import { capital } from './names';
@@ -44,7 +46,8 @@ export const isReadable = (kind: string) => Object.hasOwn(READABLES, kind);
 const asOfValidator = v.union(v.literal('morning'), v.literal('start'), v.literal('end'), v.literal('now'));
 export type AsOf = Infer<typeof asOfValidator>;
 
-const standingValidator = v.object({ place: v.number(), name: v.string(), coins: v.number() });
+const placed = { place: v.number(), name: v.string() };
+const standingValidator = v.union(v.object({ ...placed, coins: v.number() }), v.object({ ...placed, goodDays: v.number() }));
 export type Standing = Infer<typeof standingValidator>;
 
 // The `boards` row of a world.
@@ -55,10 +58,10 @@ export const boardFields = { asOf: asOfValidator, standings: v.array(standingVal
 const waitingValidator = v.object({ character: v.string(), chapter: v.number(), coins: v.number() });
 export type Waiting = Infer<typeof waitingValidator>[];
 
-// The board being written up in a step: `held`, the coins of those in the town then, by character.
+// The board being written up in a step: `held`, the coins of those in the town then, by character, and their good time, if that counts.
 export const boardWritingValidator = v.object({
   asOf: asOfValidator,
-  held: v.array(v.object({ character: v.string(), coins: v.number() })),
+  held: v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()) })),
   // The coins that waited then for those away (kept.ts).
   waiting: v.optional(v.array(waitingValidator)),
   debts: v.optional(v.array(boardDebtValidator)),
@@ -66,35 +69,41 @@ export const boardWritingValidator = v.object({
 });
 export type BoardWriting = Infer<typeof boardWritingValidator>;
 
-type Saved = { _id: string; name: string; coins?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
+type Saved = { _id: string; name: string; coins?: number; goodTime?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
 
 /**
  * The saved characters with the coins that wait for them (town-g8u.3): among those they left with, if both are of one chapter.
- * Those they left with in an earlier one are gone, and what they have is what was paid to them in this one (town-r1r.4).
+ * Those they left with in an earlier one are gone, and what they have is what was paid to them in this one (town-r1r.4); so is their good time.
  */
-export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
+export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'goodTime' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
   characters.map((c) => {
     const more = waiting.find((w) => w.character === c._id);
     const left = c.chapter?.id ?? chapterId(NO_CHAPTER);
     if (!more || more.chapter < left) return c;
-    return more.chapter === left ? { ...c, coins: (c.coins ?? 0) + more.coins } : { ...c, coins: more.coins, chapter: { id: more.chapter } };
+    return more.chapter === left ? { ...c, coins: (c.coins ?? 0) + more.coins } : { ...c, coins: more.coins, goodTime: undefined, chapter: { id: more.chapter } };
   });
 
 /**
- * Who has how many coins, most first; equal coins share a place, in order of name. Everyone who has been
+ * Who has how many coins, or good days if those are what counts, most first; as many share a place, in order of name. Everyone who has been
  * in the town, or with a chapter running or just ended, during it.
  */
 export function standings(characters: Saved[], held: BoardWriting['held'], chapter: Chapter, all = false): Standing[] {
-  const inTown = new Map(held.map((h) => [h.character, h.coins]));
+  const inTown = new Map(held.map((h) => [h.character, h]));
+  const good = byGoodDays(chapter);
+  const counted = (c: Saved) => {
+    const there = inTown.get(c._id);
+    return good ? goodDaysOf(there ? there.goodTime : goodTimeAway(chapter, c)) : there ? there.coins : coinsAway(chapter, c);
+  };
   const rows = characters
     .filter((c) => inTown.has(c._id) || (chapter.state === 'none' || all ? hasVisited(c) : wasIn(chapter, c)))
-    .map((c) => ({ name: c.name, coins: inTown.get(c._id) ?? coinsAway(chapter, c) }))
-    .sort((a, b) => b.coins - a.coins || a.name.localeCompare(b.name));
-  return rows.map(({ name, coins }) => ({ place: rows.findIndex((r) => r.coins === coins) + 1, name, coins }));
+    .map((c) => ({ name: c.name, count: counted(c) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return rows.map(({ name, count }) => ({ place: rows.findIndex((r) => r.count === count) + 1, name, ...(good ? { goodDays: count } : { coins: count }) }));
 }
 
-export const heldNow = (players: Iterable<Pick<SerializedPlayer, 'human' | 'coins'>>): BoardWriting['held'] =>
-  [...players].flatMap((p) => (p.human ? [{ character: p.human, coins: p.coins ?? 0 }] : []));
+const goodTimeIfAny = (goodTime: number | undefined) => (goodTime === undefined ? {} : { goodTime });
+export const heldNow = (players: Iterable<Pick<SerializedPlayer, 'human' | 'coins' | 'goodTime'>>): BoardWriting['held'] =>
+  [...players].flatMap((p) => (p.human ? [{ character: p.human, coins: p.coins ?? 0, ...goodTimeIfAny(p.goodTime) }] : []));
 
 const boardOf = (db: DatabaseReader, worldId: Id<'worlds'>) =>
   db
@@ -103,10 +112,10 @@ const boardOf = (db: DatabaseReader, worldId: Id<'worlds'>) =>
     .unique();
 export const loadBoard = boardOf;
 
-/** The coins of everyone who has been in the town: of those in it `held`, of those away as they left. */
+/** The coins, and good time, if that counts, of everyone who has been in the town: of those in it `held`, of those away as they left. */
 export function everyonesCoins(characters: Saved[], held: BoardWriting['held'], chapter: Chapter): BoardWriting['held'] {
   const inTown = new Set(held.map((h) => h.character));
-  return [...held, ...characters.filter((c) => !inTown.has(c._id) && hasVisited(c)).map((c) => ({ character: c._id, coins: coinsAway(chapter, c) }))];
+  return [...held, ...characters.filter((c) => !inTown.has(c._id) && hasVisited(c)).map((c) => ({ character: c._id, coins: coinsAway(chapter, c), ...goodTimeIfAny(goodTimeAway(chapter, c)) }))];
 }
 
 /** Writes the board up as a step is saved, once the coins of those who left in it are kept. */
@@ -118,16 +127,16 @@ export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writi
 }
 
 // One part of what is read: `text` says what it is, `lines` say it all in words.
-type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; standings: Standing[] };
+type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; byGoodDays?: true; standings: Standing[] };
 // Of the chapter running, or the one that has ended until another starts (town-g8u.5).
 type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; debts: BoardDebt[] };
 /** Likewise, while there are any. */
 type JobsSection = { kind: 'jobs'; text: string; lines: string[]; asOf: AsOf; jobs: BoardJob[] };
 /**
  * Where a night in a bed can be paid for (town-mzt.3): whose house, how many beds there are and how many are free now, what the cheapest
- * costs, all of that in words, and the cell of the door; or, of a lean-to (`what`), its own first cell.
+ * costs, all of that in words, and the cell of the door; or, of a lean-to (`what`), its own first cell. `home`: the word for the home it is in.
  */
-export type BedToLet = { owner: string; price: number; beds: number; free: number; text: string; x: number; y: number; what?: string };
+export type BedToLet = { owner: string; price: number; beds: number; free: number; text: string; x: number; y: number; what?: string; home?: HomeWord };
 type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: Array<Omit<BedToLet, 'text'>> };
 /** Those that anyone can take, as it is read; nothing while there are none. The words of hirers are in quotes among them, so it is marked as notices are. */
 export type JobsToTakeSection = { kind: 'jobsToTake'; text: string; lines: string[]; trust: 'untrusted'; jobs: BoardPost[] };
@@ -157,11 +166,12 @@ export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?
   };
 }
 
-const AS_OF: Record<AsOf, string> = {
-  morning: 'Coins as of this morning:',
-  start: 'Coins as of the start of the chapter:',
-  end: 'The chapter has ended. Coins at its end:',
-  now: 'Coins as of earlier today:',
+/** `what`: "Coins", or "Good days". */
+const AS_OF: Record<AsOf, (what: string) => string> = {
+  morning: (what) => `${what} as of this morning:`,
+  start: (what) => `${what} as of the start of the chapter:`,
+  end: (what) => `The chapter has ended. ${what} at its end:`,
+  now: (what) => `${what} as of earlier today:`,
 };
 
 const DEBTS_AS_OF: Record<AsOf, string> = {
@@ -196,12 +206,15 @@ function standingsSection({ board, chapter, clock }: WrittenOn): StandingsSectio
   const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
   const dayText = today ? `Day ${today.day} of ${today.days}. ` : '';
   const rows = board?.standings ?? [];
+  const good = byGoodDays(chapter);
+  const what = good ? 'Good days' : 'Coins';
   return {
     kind: 'standings',
-    text: `${dayText}${board ? AS_OF[board.asOf] : 'Nothing is written up yet. The town writes up the coins when morning comes.'}`,
-    lines: rows.map((r) => `${r.place}. ${r.name}: ${coinsText(r.coins)}`),
+    text: `${dayText}${board ? AS_OF[board.asOf](what) : `Nothing is written up yet. The town writes up the ${what.toLowerCase()} when morning comes.`}`,
+    lines: rows.map((r) => `${r.place}. ${r.name}: ${'goodDays' in r ? goodDaysText(r.goodDays) : coinsText(r.coins)}`),
     ...(board ? { asOf: board.asOf } : {}),
     ...today,
+    ...(good ? { byGoodDays: true as const } : {}),
     standings: rows,
   };
 }
