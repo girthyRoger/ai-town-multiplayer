@@ -74,16 +74,17 @@ export const listTrades = query({
       names.set(id, description?.name ?? 'someone');
     }
     const nameOf = (id: string) => names.get(id)!;
-    return rows.map(({ id, from, to, give, want, at, conversationId: talk, end }) => ({
+    return rows.map(({ id, from, to, give, want, job, at, conversationId: talk, end }) => ({
       id,
       from: { playerId: from, name: nameOf(from) },
       to: { playerId: to, name: nameOf(to) },
       give,
       want,
+      ...(job ? { job } : {}),
       at,
       ...(talk ? { conversationId: talk } : {}),
       ...(end ? { end } : {}),
-      text: offerStory({ from, to, give, want }, end, nameOf),
+      text: offerStory({ from, to, give, want, job }, end, nameOf),
     }));
   },
 });

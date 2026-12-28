@@ -143,6 +143,9 @@ export const isOwn = (plot: { owner?: Owner }, who: Pick<Actor, 'human'>) => !!p
 export const fieldName = ({ owner }: { owner?: Owner }, who?: Pick<Actor, 'human'>, noun: 'field' | 'fields' | 'other field' | 'other fields' = 'field') =>
   !owner ? "a field that is nobody's" : who && isOwn({ owner }, who) ? `your ${noun}` : `${owner.name}'s ${noun}`;
 
+/** Of a field of another's, who allows it (permissions.ts). */
+export const MAY_WORK = ' You may work here.';
+
 /** Who did something to the soil, as someone is told: "you", or their name. */
 export const doneBy = ({ character, name }: Who, who?: Pick<Actor, 'human'>) => (who?.human === character ? 'you' : name);
 

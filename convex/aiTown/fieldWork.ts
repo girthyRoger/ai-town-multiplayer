@@ -10,6 +10,7 @@ import type { Farming } from './farming';
 import { Field, Soil, isOwn, nearestTo, soilInReach, yieldOf } from './fields';
 import { Cell, Owner, Plot, Who, cropOf, isBare, plotId, reap, sow, thirst, water } from './soil';
 import { Carrying, WATER, stackLimit } from './stacks';
+import type { MayWork } from './permissions';
 import { TOOLS, Job as ToolJob } from './tools';
 import { timed } from './workSpeed';
 
@@ -32,7 +33,7 @@ type FieldWork = {
   ms: number;
   /** What a tool on the belt that makes it faster is for; absent: there is none. */
   tool?: ToolJob;
-  /** Whether only the field's owner may. */
+  /** Whether only the field's owner may, and whom they allowed to (permissions.ts). */
   own: boolean;
   /** Whether a cell is one to do, and which first: the lowest, and of those alike the nearest. */
   wants: (cell: Cell, crop?: string) => number | undefined;
@@ -115,30 +116,41 @@ export function nextCell(field: Field, who: Actor, { doing, at, passed = [], cro
 /** The fields in reach of someone, nearest first. */
 export const fieldsInReach = (soil: Soil, who: Actor): Field[] => [...new Set(soilInReach(soil, who).map((p) => soil.fieldOf(p.id)!))];
 
-/** Those of them that someone may do this work on. */
-const fieldsFor = (soil: Soil, who: Actor, doing: FieldDoing) => fieldsInReach(soil, who).filter((f) => !FIELD_WORK[doing].own || isOwn(f, who));
+const ownOnly = (who: Actor): MayWork => (soil) => isOwn(soil, who);
+/** Those of them that someone may do this work on. `may`: which soil they may work as its owner does; absent: their own. */
+const fieldsFor = (soil: Soil, who: Actor, doing: FieldDoing, may = ownOnly(who)) => fieldsInReach(soil, who).filter((f) => !FIELD_WORK[doing].own || may(f));
 
 /** The field someone is at work on: that of the cell they were last at, or, if that is grass now, the nearest in reach. */
-export function fieldOfWork(soil: Soil, who: Actor, { doing, at }: Job): Field | undefined {
+export function fieldOfWork(soil: Soil, who: Actor, { doing, at }: Job, may = ownOnly(who)): Field | undefined {
   const field = at && soil.fieldOf(plotId(at.x, at.y));
-  return field && (!FIELD_WORK[doing].own || isOwn(field, who)) ? field : fieldsFor(soil, who, doing)[0];
+  return field && (!FIELD_WORK[doing].own || may(field)) ? field : fieldsFor(soil, who, doing, may)[0];
+}
+
+/**
+ * The cell someone is at, of a field whose owner has taken back that they may work it (town-g8u.20); undefined: they still may.
+ * `cell`: the one to finish, if they had come to it; after it their work is over.
+ */
+export function barredAt(soil: Soil, { doing, at, crop }: Job, may: MayWork): { cell?: Plot } | undefined {
+  const plot = at && soil.get(plotId(at.x, at.y));
+  if (!plot?.owner || !FIELD_WORK[doing].own || may(plot)) return undefined;
+  return FIELD_WORK[doing].wants(plot.cell, crop) === undefined ? {} : { cell: plot };
 }
 
 /** Where to begin: the cell, its field, and the other fields in reach that they could have begun this on, nearest first. */
 type Start = { plot: Plot; field: Field; otherFields: Field[] };
 /** Of the fields in reach that someone may do this on, the nearest with a cell for it. */
-function firstCell(soil: Soil, who: Actor, job: Job, others?: Others): Start | undefined {
-  const [first, ...rest] = fieldsFor(soil, who, job.doing).flatMap((field) => {
+function firstCell(soil: Soil, who: Actor, job: Job, may?: MayWork, others?: Others): Start | undefined {
+  const [first, ...rest] = fieldsFor(soil, who, job.doing, may).flatMap((field) => {
     const plot = nextCell(field, who, job, others);
     return plot ? [{ plot, field }] : [];
   });
   return first && { ...first, otherFields: rest.map(({ field }) => field) };
 }
 
-/** Whose the soil in reach is, when none of it is one's own and some is another's. */
-function notTheirs(soil: Soil, who: Actor): Owner | undefined {
+/** Whose the soil in reach is, when none of it is theirs to work and some is another's. */
+function notTheirs(soil: Soil, who: Actor, may: MayWork): Owner | undefined {
   const reach = soilInReach(soil, who);
-  return reach.some((p) => isOwn(p, who)) ? undefined : reach.find((p) => p.owner)?.owner;
+  return reach.some(may) ? undefined : reach.find((p) => p.owner)?.owner;
 }
 
 export type SowPlan =
@@ -149,11 +161,11 @@ export type SowPlan =
   | { ok: false; reason: 'none' };
 
 /** The field to plant, and the cell of it to begin with. */
-export function planSow(soil: Soil, who: Actor): SowPlan {
-  const owner = notTheirs(soil, who);
+export function planSow(soil: Soil, who: Actor, may = ownOnly(who)): SowPlan {
+  const owner = notTheirs(soil, who, may);
   if (owner) return { ok: false, reason: 'notYours', owner };
   if (who.carrying) return { ok: false, reason: 'armsFull', holding: who.carrying };
-  const first = firstCell(soil, who, { doing: 'planting' });
+  const first = firstCell(soil, who, { doing: 'planting' }, may);
   return first ? { ok: true, ...first } : { ok: false, reason: 'none' };
 }
 
@@ -166,13 +178,13 @@ export type ReapPlan =
   | { ok: false; reason: 'otherKind' | 'full' | 'noRoom'; holding: Carrying };
 
 /** The field to reap, the cell of it to begin with, and the crop: what the arms hold, or else the nearest that is ripe. */
-export function planReap(soil: Soil, who: Actor): ReapPlan {
-  const owner = notTheirs(soil, who);
+export function planReap(soil: Soil, who: Actor, may = ownOnly(who)): ReapPlan {
+  const owner = notTheirs(soil, who, may);
   if (owner) return { ok: false, reason: 'notYours', owner };
   const { carrying: holding } = who;
-  const any = firstCell(soil, who, { doing: 'harvesting' });
+  const any = firstCell(soil, who, { doing: 'harvesting' }, may);
   if (!any) return { ok: false, reason: 'none' };
-  const first = holding ? firstCell(soil, who, { doing: 'harvesting', crop: holding.kind }) : any;
+  const first = holding ? firstCell(soil, who, { doing: 'harvesting', crop: holding.kind }, may) : any;
   if (!first) return { ok: false, reason: 'otherKind', holding: holding! };
   const crop = cropOf(first.plot.cell)!;
   if (holding && holding.count >= stackLimit(crop)) return { ok: false, reason: 'full', holding };
@@ -192,7 +204,7 @@ export function planWater(soil: Soil, who: Actor, others: Others): WaterPlan {
   const fields = fieldsInReach(soil, who);
   if (!fields.length) return { ok: false, reason: 'noField' };
   if (who.carrying?.kind !== WATER) return { ok: false, reason: 'noWater', ...(who.carrying ? { holding: who.carrying } : {}) };
-  const first = firstCell(soil, who, { doing: 'watering' }, others);
+  const first = firstCell(soil, who, { doing: 'watering' }, undefined, others);
   if (first) return { ok: true, ...first };
   const taken = fields.find((f) => nextCell(f, who, { doing: 'watering' }));
   return { ok: false, reason: taken ? 'taken' : 'none', field: taken ?? fields[0] };

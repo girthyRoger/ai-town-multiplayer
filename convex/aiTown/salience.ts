@@ -66,6 +66,10 @@ export const INTENSITY: Record<string, number> = {
   tradeOver: 0.8,
   // What happens to a debt of mine (epic town-g8u), as a trade; that a payment went otherwise always gets through.
   debt: 0.8,
+  // Or to what someone lets me do with what is theirs (town-g8u.20).
+  allowed: 0.8,
+  // Or to a job of mine (town-g8u.22).
+  job: 0.8,
   joined: 0.8,
   joining: 0.8,
   partnerLeft: 0.7,
@@ -241,6 +245,8 @@ const OWN = new Set([
   'tradeDone',
   'tradeOver',
   'debt',
+  'allowed',
+  'job',
   'keptSpoiled',
   'notDone',
   'arrived',

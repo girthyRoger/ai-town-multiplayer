@@ -8,7 +8,7 @@ import type { Point } from '../util/types';
 import type { Actor } from './actor';
 import { areaName, townWidth } from './areas';
 import { Cells, boxCells, cellText, shapeText, whereText } from './cells';
-import { Soil, cellOf, fieldName, ownFieldText, partsByCells, reaches, unnamedFieldText } from './fields';
+import { MAY_WORK, Soil, cellOf, fieldName, ownFieldText, partsByCells, reaches, unnamedFieldText } from './fields';
 import { GroundTown, openPatches } from './ground';
 import type { Placed } from './placed';
 import { placedName, propertyOf, propertyWhere } from './property';
@@ -53,7 +53,7 @@ export function thingByCells(thing: ThingInView, { me, map, soil, placed }: Grou
     ...(name === thing.kind ? {} : { name }),
     where: whereText(thing.cells),
     ...(withinReach(me.position, thing) ? { inReach: true } : {}),
-    ...(field && (thing.mine ? { text: ownFieldText(field), parts: partsByCells(field, me).map(({ text, cells }) => ({ text, where: whereText(cells) })) } : { text: unnamedFieldText(field, me) })),
+    ...(field && (thing.mine ? { text: ownFieldText(field), parts: partsByCells(field, me).map(({ text, cells }) => ({ text, where: whereText(cells) })) } : { text: `${unnamedFieldText(field, me)}${thing.allowed ? MAY_WORK : ''}` })),
   };
 }
 
