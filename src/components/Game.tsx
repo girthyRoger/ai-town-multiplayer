@@ -123,7 +123,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           {selectedField && <FieldOwner field={selectedField} game={game} />}
           {selectedId ? (
             // All under the title scrolls as one, so that a long conversation can have the whole window (town-vub); the tabs stop at the top.
-            <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto" style={SCROLL_BAR} ref={scrollViewRef} key={selectedId}>
+            <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]" style={SCROLL_BAR} ref={scrollViewRef} key={selectedId}>
               <CharacterTop game={game} playerId={selectedId} />
               <CharacterGear game={game} playerId={selectedId} />
               <CharacterNow game={game} playerId={selectedId} />

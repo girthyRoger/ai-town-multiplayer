@@ -257,6 +257,8 @@ p[contenteditable='true']:empty::before {
   z-index: 1;
   padding-top: 2px;
   background: #ae4924;
+  /* What is above it shows as a faint line at some display scales, without this. */
+  box-shadow: 0 -2px #ae4924;
 }
 .ui-tabs-stuck::after {
   content: '';
