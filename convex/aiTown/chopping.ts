@@ -1,5 +1,5 @@
 // Cutting trees (town-8lk.2). A player next to a standing tree can `chop` it: it is an activity as baking is
-// (crafting.ts), which ends when the tree is down, or when they walk, stop, talk, faint or fall asleep. Cut short, the
+// (crafting.ts), which ends when the tree is down, or when they walk, stop, faint or fall asleep. Cut short, the
 // tree stands as it was, and nothing of the work is kept. One player cuts a tree at a time. No tool is needed,
 // and nothing comes into their arms: the wood lies where the tree stood, for anyone.
 //

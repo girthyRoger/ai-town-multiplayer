@@ -189,20 +189,4 @@ describe('fishing (town-8lk.1)', () => {
   test('the stand does not buy it (criterion 9)', () => {
     expect(Object.keys(BUYERS.stand.buys)).not.toContain(RAW_FISH);
   });
-
-  test('an invite does not end it; accepting one does, and the fish are kept (criterion 11)', () => {
-    const t = pond([{ id: 'p:1' }, { id: 'p:2', position: { x: 15, y: 9 } }]);
-    t.fish();
-    t.run(CATCH.most);
-    const had = t.p('p:1').carrying!.count;
-    t.input('startConversation', { playerId: 'p:2', invitee: 'p:1' });
-    t.pass(1000);
-    expect(t.fishing()).toBe(true);
-    t.events();
-    const [conversation] = [...t.game.world.conversations.values()];
-    t.input('acceptInvite', { playerId: 'p:1', conversationId: conversation.id });
-    t.pass(1000);
-    expect([t.fishing(), t.p('p:1').carrying?.count]).toEqual([false, had]);
-    expect(t.ended()).toHaveLength(1);
-  });
 });

@@ -19,13 +19,18 @@ type WorkDef = {
   since: string;
   /** It is making goods by a recipe (recipeTable.ts). */
   makes?: true;
+  /**
+   * It takes them from cell to cell, so a talk ends it. All other work goes on through one, a new kind too: they stay where they are
+   * for that, and whoever they talk with comes to them (conversation.ts, `planMeeting`).
+   */
+  walks?: true;
 };
 
 export const WORKS = {
-  tilling: { on: 'tilling', input: 'till', commitment: 'till', ended: 'tilled', since: FARMING_CONTRACT },
-  planting: { on: 'farming', input: 'plant', commitment: 'plant', ended: 'planted', since: FARMING_CONTRACT },
-  harvesting: { on: 'farming', input: 'harvest', commitment: 'harvest', ended: 'harvested', since: FARMING_CONTRACT },
-  watering: { on: 'farming', input: 'water', commitment: 'water', ended: 'watered', since: FIELDS_CONTRACT },
+  tilling: { on: 'tilling', input: 'till', commitment: 'till', ended: 'tilled', since: FARMING_CONTRACT, walks: true },
+  planting: { on: 'farming', input: 'plant', commitment: 'plant', ended: 'planted', since: FARMING_CONTRACT, walks: true },
+  harvesting: { on: 'farming', input: 'harvest', commitment: 'harvest', ended: 'harvested', since: FARMING_CONTRACT, walks: true },
+  watering: { on: 'farming', input: 'water', commitment: 'water', ended: 'watered', since: FIELDS_CONTRACT, walks: true },
   milling: { on: 'crafting', input: 'mill', commitment: 'mill', ended: 'milled', since: FARMING_CONTRACT },
   baking: { on: 'crafting', input: 'bake', commitment: 'bake', ended: 'baked', since: FARMING_CONTRACT, makes: true },
   fishing: { on: 'crafting', input: 'fish', commitment: 'fish', ended: 'fished', since: FISHING_CONTRACT },
@@ -56,3 +61,5 @@ export const eachWork = <Column extends 'commitment' | 'ended' | 'since'>(column
 /** The commands that begin work. */
 export const WORK_INPUTS: string[] = WORK_KINDS.map((work) => WORKS[work].input);
 export const isWork = (activity: string): activity is WorkKind => Object.hasOwn(WORKS, activity);
+/** Whether some work goes on while they talk. */
+export const goesOnTalking = (work: WorkKind) => !('walks' in WORKS[work]);

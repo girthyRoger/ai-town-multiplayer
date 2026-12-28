@@ -1703,7 +1703,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
     await t.now('Tess', stop);
     expect(await t.now('Theo', bake)).toEqual({ count: null, already: false });
     await t.db.patch(t.worldId, inTalk([t.idOf('Tess'), t.idOf('Theo')]));
-    expect(await t.refused(bake)).toBe("You can't bake while you're in a conversation. Leave it first.");
+    expect(await t.refused(bake)).toBe('You are baking, which goes on while you talk. To begin anything else, leave the conversation first.');
     await t.db.patch(t.worldId, { conversations: [] });
     await t.patchPlayer('Tess', { sleep: { on: 'ground', since: 0 }, energy: { value: 50 } });
     expect(await t.refused(bake)).toBe("You are asleep and can't bake. town stop wakes you.");
@@ -4938,6 +4938,130 @@ describe('fishing (town-8lk.1)', () => {
     const t = await meadow({ stand: [5, 4] }, undefined, FISHING_CONTRACT);
     await t.carrying(RAW, 2);
     expect(await t.refused(sell)).toMatch(/^The town does not buy raw fish\./);
+  });
+
+  describe('and talking', () => {
+    /** The one who walks has come to the other. */
+    const arrived = async (t: Awaited<ReturnType<typeof pond>>, who: string, at: { x: number; y: number }) => {
+      await t.patchPlayer(who, { position: at, pathfinding: undefined });
+      await t.engineRun();
+      expect((await t.now('Tess', look)).conversation.state).toBe('talking');
+    };
+    const doing = async (t: Awaited<ReturnType<typeof pond>>, name = 'Tess') => (await t.me(name)).doing;
+    const FAR = { Tess: { x: 5, y: 5 }, Theo: { x: 14, y: 7 } };
+
+    test('who fishes accepts and fishes on: both are told who walks, and what they are doing says so, before the engine has caught up and after', async () => {
+      const t = await pond(FISHING_CONTRACT, FAR);
+      await t.now('Tess', fish, { because: 'for supper' });
+      await t.engineRun();
+      await t.now('Theo', invite, { name: 'Tess' });
+      await t.engineRun();
+      await t.heard('Theo');
+      expect(await t.now('Tess', accept)).toMatchObject({ name: 'Theo', text: 'Theo walks over to you, and you go on fishing.' });
+      // The spot is theirs still: nobody else is told that it is free.
+      expect(await t.spot('Theo')).toMatchObject({ state: 'in use', fisher: 'Tess' });
+      await t.engineRun();
+      expect(await doing(t)).toEqual({ kind: 'talking', text: 'fishing, and Theo is walking over to talk with you', because: 'for supper' });
+      expect((await doing(t, 'Theo')).text).toBe('walking over to talk with Tess');
+      expect((await t.heard('Theo')).events.filter((e: any) => e.kind === 'accepted')).toMatchObject([{ text: 'Tess accepted your invite. You walk over to Tess, who goes on fishing.' }]);
+      expect(await t.refused(move, { x: 9, y: 9 })).toBe('Theo is walking over to you; town leave first.');
+      expect(await t.refused(say, { text: 'hello' })).not.toBe('done');
+      await arrived(t, 'Theo', { x: 6, y: 5 });
+      expect(await doing(t)).toEqual({ kind: 'talking', text: 'fishing, talking with Theo', because: 'for supper' });
+      const seen = (await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess');
+      expect(seen).toMatchObject({ status: 'talking', activity: 'fishing', position: { x: 5, y: 5 } });
+      // Leaving leaves them at it.
+      await t.now('Tess', leaveConversation);
+      await t.engineRun();
+      expect(await doing(t)).toEqual({ kind: 'fishing', text: 'fishing', because: 'for supper' });
+    });
+
+    test('their own invite is accepted: they wait at the spot, are told that they go on, and an older CLI that they can talk from there', async () => {
+      const t = await pond(FISHING_CONTRACT, FAR);
+      await t.now('Tess', fish);
+      await t.now('Tess', invite, { name: 'Theo' });
+      expect(await t.spot('Theo')).toMatchObject({ state: 'in use', fisher: 'Tess' });
+      await t.engineRun();
+      expect((await doing(t)).text).toBe("fishing, waiting for Theo's answer");
+      expect(await t.now('Theo', accept)).toMatchObject({ text: 'You walk over to Tess, who goes on fishing.' });
+      await t.engineRun();
+      const [told] = (await t.heard('Tess')).events.filter((e: any) => e.kind === 'accepted');
+      expect(told).toMatchObject({ here: true, text: 'Theo accepted your invite. Theo walks over to you, and you go on fishing.' });
+      await arrived(t, 'Theo', { x: 6, y: 5 });
+    });
+
+    test('a catch wakes who talks, and a wait for words leaves the fishing be; a wait for something else is refused', async () => {
+      const t = await pond();
+      await t.now('Tess', fish);
+      await t.now('Theo', invite, { name: 'Tess' });
+      await t.engineRun();
+      expect((await t.now('Tess', accept)).text).toMatch(/you go on fishing/);
+      await arrived(t, 'Theo', { x: 6, y: 5 });
+      await t.heard('Tess');
+      await t.now('Theo', say, { text: 'Any luck?' });
+      await t.engineRun();
+      expect((await t.heard('Tess')).events.map((e: any) => e.kind)).toContain('message');
+      expect(await t.refused(wait, { until: 'someone' })).toBe("You can't wait while you're in a conversation. town leave first.");
+      await t.now('Tess', say, { text: 'Not yet.' });
+      await t.engineRun();
+      expect((await doing(t)).text).toBe('fishing, talking with Theo');
+      await t.due();
+      expect((await t.heard('Tess')).events.filter((e: any) => e.kind === 'caught')).toMatchObject([{ text: 'You caught a raw fish. You carry 1 raw fish.', wakes: true }]);
+      expect(await t.refused(fish)).toBe('You are fishing, which goes on while you talk. To begin anything else, leave the conversation first.');
+      // Stopping puts the rod away and leaves the talk.
+      await t.now('Tess', stop);
+      await t.engineRun();
+      expect((await doing(t)).text).toBe('talking with Theo');
+    });
+
+    test('both fish: from next to each other they talk; from further off it is refused with what to do, which then works', async () => {
+      const both = async (theo: { x: number; y: number }) => {
+        const t = await pond(FISHING_CONTRACT, { Tess: { x: 5, y: 5 }, Theo: theo });
+        const [map] = t.rows('maps');
+        await t.db.patch(map._id, { things: [...map.things, { id: 'fishing-spot:2', kind: 'fishing spot', cells: [[theo.x, theo.y]] }] });
+        for (const name of ['Tess', 'Theo']) await t.now(name, fish);
+        await t.now('Theo', invite, { name: 'Tess' });
+        await t.engineRun();
+        return t;
+      };
+      const near = await both({ x: 6, y: 6 });
+      expect((await near.now('Tess', accept)).text).toBe('You can talk from where you are, and you go on fishing and Theo goes on fishing.');
+      await near.engineRun();
+      for (const name of ['Tess', 'Theo']) expect((await doing(near, name)).text).toMatch(/^fishing, talking with/);
+
+      const far = await both({ x: 9, y: 9 });
+      const why = "You can't accept Theo's invite: you are fishing and Theo is fishing, too far apart to talk. One of you has to stop and walk over: town stop, then town accept Theo.";
+      expect(await far.refused(accept)).toBe(why);
+      // Theirs is there, so an invite of mine would be a yes to it.
+      expect(await far.refused(invite, { name: 'Theo' })).toBe(why);
+      await far.engineRun();
+      expect((await far.now('Tess', look)).invites).toHaveLength(1);
+      // Queued one after the other, before the engine has taken in either.
+      await far.now('Tess', stop);
+      expect((await far.now('Tess', accept, { name: 'Theo' })).text).toBe('You walk over to Theo, who goes on fishing.');
+      await far.engineRun();
+      await arrived(far, 'Tess', { x: 8, y: 8 });
+      expect((await doing(far, 'Theo')).text).toBe('fishing, talking with Tess');
+
+      // What someone out of sight is doing is not told.
+      const unseen = await both({ x: 9, y: 9 });
+      await unseen.at('Theo', { x: 39, y: 39 });
+      expect(await unseen.refused(accept)).toBe("You can't accept Theo's invite: you are fishing, and Theo can't come over now. To walk over yourself: town stop, then town accept Theo.");
+    });
+
+    test('someone at work in a room and someone outside it still have no way to each other', async () => {
+      const t = await pond(FISHING_CONTRACT, FAR);
+      await t.now('Tess', fish);
+      await t.now('Theo', invite, { name: 'Tess' });
+      await t.engineRun();
+      const [map] = t.rows('maps');
+      const objectTiles = structuredClone(map.objectTiles);
+      for (const [x, y] of [[13, 6], [14, 6], [15, 6], [13, 7], [15, 7], [13, 8], [14, 8], [15, 8]]) objectTiles[0][x][y] = 1;
+      await t.at('Theo', { x: 14, y: 7 });
+      await t.patchPlayer('Theo', { pathfinding: undefined });
+      await t.db.patch(map._id, { objectTiles });
+      expect(await t.refused(accept)).toBe("You can't accept Theo's invite: there's no way to walk from here to Theo. town decline Theo");
+    });
   });
 
   test('a CLI from before fishing is told nothing of it: no spot, no raw fish, nobody fishing, no events, and no command (criterion 12)', async () => {

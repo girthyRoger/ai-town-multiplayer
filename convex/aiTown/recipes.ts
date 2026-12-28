@@ -1,7 +1,7 @@
 // What a player makes of goods at a thing that is ready for it, one after another, into their arms: bread at a lit
 // oven (town-ryd.6, town-8lk.6), cooked fish at a lit fire pit (town-8lk.4), soup at a lit stove (town-b4k.10), and the other foods (town-eno.9). Each
 // is a row of `RECIPES` (recipeTable.ts); the rest is the same for all. It is an activity as tilling is (crafting.ts): one at a
-// time, ended by walking, stopping, talking, fainting or sleep, and its end is told.
+// time, ended by walking, stopping, fainting or sleep, and its end is told.
 //
 // Goods come out of the thing itself, as flour and water out of an oven, and are used when an item is done, so one cut
 // short leaves its goods where they are; one player at a time does it there. Or they come out of the arms, as raw fish

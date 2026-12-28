@@ -208,7 +208,9 @@ describe('cutting trees (town-8lk.2)', () => {
     const [conversation] = [...t.game.world.conversations.values()];
     t.input('acceptInvite', { playerId: 'p:1', conversationId: conversation.id });
     t.pass(1000);
-    expect([t.chopping(), t.felled()]).toEqual([false, false]);
+    expect([t.chopping(), t.felled()]).toEqual([true, false]);
+    t.pass(CHOP_MS);
+    expect([t.chopping(), t.felled()]).toEqual([false, true]);
   });
 
   test('one cuts a tree at a time; another beside it takes the next tree, if one is in reach', () => {

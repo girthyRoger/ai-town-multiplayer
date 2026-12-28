@@ -5,8 +5,11 @@
 // are left out, as they move. Used by the engine to walk the players, and by the player API to
 // say at once when two players can't reach each other at all.
 import { movementSpeed } from '../../data/characters';
-import { INVITE_TIMEOUT } from '../constants';
+import { COLLISION_THRESHOLD, CONVERSATION_DISTANCE, INVITE_TIMEOUT } from '../constants';
+import { distance } from '../util/geometry';
 import { Point } from '../util/types';
+import { knows } from '../contract';
+import { Work, doingSince } from './crafting';
 
 type GridMap = { width: number; height: number; objectTiles: number[][][] };
 
@@ -70,6 +73,41 @@ export function shortestWalk(map: GridMap, from: Point, to: Point): Point[] | nu
     }
   }
   return null;
+}
+
+/** Who goes on with their work through a talk, and what that is. */
+export type GoesOn = Array<{ playerId: string; doing: Work }>;
+/**
+ * Who walks once an invite is accepted, and who goes on with what, as one of the two (`me`) is told it; `w`: the other. Nothing when
+ * nobody goes on with anything, nor to a CLI that has no word for it.
+ */
+export function comingText({ here, goesOn }: { here?: boolean; goesOn?: GoesOn }, me: string, w: string, contract: string | undefined): string | undefined {
+  if (!goesOn?.length || goesOn.some(({ doing }) => !knows(contract, doingSince(doing)!))) return undefined;
+  const mine = goesOn.find((g) => g.playerId === me)?.doing;
+  const theirs = goesOn.find((g) => g.playerId !== me)?.doing;
+  if (here) return `You can talk from where you are, and ${[mine && `you go on ${mine}`, theirs && `${w} goes on ${theirs}`].filter(Boolean).join(' and ')}.`;
+  return mine ? `${w} walks over to you, and you go on ${mine}.` : `You walk over to ${w}, who goes on ${theirs}.`;
+}
+
+/**
+ * Where to walk to someone who stays where they are (`to`): the free cell near enough to talk that is the shortest walk away,
+ * and how many cells that is. `others`: where everyone but the walker stands. Null when there is none that can be walked to.
+ */
+export function walkBeside(map: GridMap, from: Point, to: Point, others: Point[]): { spot: Point; steps: number } | null {
+  const reach = Math.ceil(CONVERSATION_DISTANCE);
+  const { x, y } = cellOf(map, to);
+  const near: Point[] = [];
+  for (let dx = -reach; dx <= reach; dx++) {
+    for (let dy = -reach; dy <= reach; dy++) {
+      const cell = { x: x + dx, y: y + dy };
+      if (distance(cell, to) < CONVERSATION_DISTANCE && walkable(map, cell.x, cell.y) && !others.some((o) => distance(o, cell) < COLLISION_THRESHOLD)) near.push(cell);
+    }
+  }
+  const walks = near.flatMap((spot) => {
+    const walk = shortestWalk(map, from, spot);
+    return walk ? [{ spot, steps: walk.length - 1 }] : [];
+  });
+  return walks.sort((a, b) => a.steps - b.steps || distance(a.spot, to) - distance(b.spot, to))[0] ?? null;
 }
 
 export type MeetingPlan = {

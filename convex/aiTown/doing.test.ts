@@ -49,5 +49,12 @@ describe('what a character is doing, on the sheet', () => {
       ],
     };
     expect(line({ pathfinding: {} }, [talking])).toBe('Talking with Bo');
+    // Work that a talk does not end is told with it; work on the soil ends in a moment.
+    expect(line({ crafting: { doing: 'fishing' } }, [talking])).toBe('Fishing, talking with Bo');
+    expect(line({ crafting: { doing: 'sawing' }, carrying: { kind: 'planks', count: 2 } }, [talking])).toMatch(/^Sawing, talking with Bo, carrying 2 /);
+    expect(line({ tilling: {} }, [talking])).toBe('Talking with Bo');
+    const [ada, bo] = talking.participants.map((m) => ({ ...m, status: { kind: 'walkingOver' } }));
+    expect(line({ crafting: { doing: 'fishing' } }, [{ ...talking, participants: [ada, bo] }])).toBe('Fishing, and Bo is walking over to talk with them');
+    expect(line({}, [{ ...talking, participants: [ada, bo] }])).toBe('Walking over to talk with Bo');
   });
 });

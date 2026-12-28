@@ -66,7 +66,7 @@ import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { toolSpeed, wearTool } from './belt';
 import { Job, isTool } from './tools';
-import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk } from './crafting';
 import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
 import { ROCKS } from './mining';
 import { tickMining } from './quarry';
@@ -800,13 +800,13 @@ export class Player {
   }
 
   // Working the soil: tilling a tile (town-ryd.2), or planting or harvesting those within reach
-  // (town-ryd.3); or milling (town-ryd.5) or baking (town-ryd.6). As eating, it ends when they walk
-  // or are in a conversation. And fishing (town-8lk.1) and cutting a tree (town-8lk.2).
+  // (town-ryd.3); or milling (town-ryd.5) or baking (town-ryd.6). As eating, it ends when they walk,
+  // and work from cell to cell when they are in a conversation too (works.ts, `walks`). And fishing (town-8lk.1) and cutting a tree (town-8lk.2).
   tickWork(game: Game, now: number, dt: number) {
     if (!workOf(this)) return;
     if (this.pathfinding && !this.pathfinding.atWork) {
       this.stopWork(game, 'moved');
-    } else if (game.world.activeConversation(this.id) || game.world.walkingConversation(this)) {
+    } else if (!workThroughTalk(this) && (game.world.activeConversation(this.id) || game.world.walkingConversation(this))) {
       this.stopWork(game, 'talking');
     } else if (this.tilling) {
       this.tickTilling(game, now, dt, this.tilling);

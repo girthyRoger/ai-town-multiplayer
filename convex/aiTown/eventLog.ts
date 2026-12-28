@@ -22,6 +22,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, shownDoing, viewFrom, visiblePlayerIds } from './vision';
 import { playerName, SOMEONE, TOWN_VOICE } from './names';
+import { GoesOn, comingText } from './meeting';
 import { fadingCount, hasMemoriesOf, hasOpenCommitmentOf, readTownClock } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
@@ -154,8 +155,9 @@ export type DebtMade = { number: number; mine: boolean; what: string; count: num
 export type EventData =
   // `members`: an invite into a group (town-a4x.8), who is in it.
   | { kind: 'invited'; conversationId: string; inviter: string; invitee: string; members?: string[] }
-  // `here`: near enough to talk from where they are, so nobody walks over (town-7lw.1).
-  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string; here?: boolean }
+  // `here`: near enough to talk from where they are, so nobody walks over (town-7lw.1). `goesOn`: who stays at their work through
+  // the talk; the other comes to them (conversation.ts, planMeeting).
+  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string; here?: boolean; goesOn?: GoesOn }
   | {
       kind: 'talking';
       conversationId: string;
@@ -1004,8 +1006,13 @@ export function tellEvent(
         with: named(data.inviter),
         ...(data.members ? { group: data.members.filter((m) => m !== data.inviter).map(named) } : {}),
       };
-    case 'accepted':
-      return { ...base, conversationId: data.conversationId, with: named(data.invitee), ...(data.here && knows(tell.contract, DRAUGHTS_CONTRACT) ? { here: true } : {}) };
+    case 'accepted': {
+      const who = named(data.invitee);
+      const coming = comingText(data, me, who.name, tell.contract);
+      // One who stays at their work talks from where they are too: `here` says that to a CLI from before `text`.
+      const here = data.here || data.goesOn?.some((g) => g.playerId === me);
+      return { ...base, conversationId: data.conversationId, with: who, ...(here && knows(tell.contract, DRAUGHTS_CONTRACT) ? { here: true } : {}), ...(coming ? { text: `${who.name} accepted your invite. ${coming}` } : {}) };
+    }
     case 'talking': {
       const inviter = data.inviter === me;
       return {

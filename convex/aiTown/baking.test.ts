@@ -76,13 +76,14 @@ test('baking, pinned: every way it ends, and what is left in the oven (town-8lk.
   expect(end(full, walk(null))).toEqual([one(1, 'stopped', 'You baked 1 bread. You stopped.'), { flour: 24, water: 24 }]);
   expect(end(full, walk({ x: 9, y: 9 }))).toEqual([one(1, 'moved', 'You baked 1 bread. You moved away.'), { flour: 24, water: 24 }]);
   expect(end(full, (t) => (t.input('sleep', { playerId: 'p:1' }), t.pass(1)), {}, [{ id: 'p:1', energy: { value: 20 } }])).toEqual([one(0, 'asleep', 'You baked no bread. You fell asleep.'), full]);
+  // A conversation doesn't.
   expect(
     end(full, (t) => {
       t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
       t.input('acceptInvite', { playerId: 'p:2', conversationId: [...t.game.world.conversations.keys()][0] });
-      t.pass(1);
-    }, {}, [{ id: 'p:1' }, { id: 'p:2' }]),
-  ).toEqual([one(0, 'talking', 'You baked no bread. A conversation started.'), full]);
+      long(t);
+    }, { count: 1 }, [{ id: 'p:1' }, { id: 'p:2' }]),
+  ).toEqual([one(1, 'done', 'You baked 1 bread, as many as you set out to.'), { flour: 24, water: 24 }]);
   expect(end(full, (t) => ((t.p('p:1').carrying = { kind: 'wheat', count: 1 }), t.pass(1)))).toEqual([one(0, 'otherKind', 'You baked no bread. What you carry has changed.'), full]);
   expect(end(full, (t) => t.input('eat', { playerId: 'p:1', label: 'bread' }), {}, [{ id: 'p:1', carrying: { kind: 'bread', count: 1 }, hunger: { value: 50 } }])).toEqual([one(0, 'stopped', 'You baked no bread. You stopped.'), full]);
 });

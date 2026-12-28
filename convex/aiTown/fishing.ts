@@ -1,6 +1,6 @@
 // Fishing (town-8lk.1). The map has fishing spots at the water; a player standing on one, with nothing in their
 // arms but raw fish, can `fish`. It is an activity as baking is (crafting.ts): one fish after another into their
-// arms, until they walk, stop, talk, faint or fall asleep, or carry all the raw fish they can. One player
+// arms, until they walk, stop, faint or fall asleep, or carry all the raw fish they can. One player
 // fishes at a spot at a time. The water never runs out, and no tool is needed.
 //
 // When the next fish is caught is chance (chance.ts): each time is worked out from the seed sent with the command,

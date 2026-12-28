@@ -18,7 +18,7 @@ import { isTree } from './trees';
 import { GROUND_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { sinceThing } from './toldKinds';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
-import { Craft, Work, seenAt } from './crafting';
+import { Craft, Work, seenAt, workThroughTalk } from './crafting';
 import type { EatingFood } from './foods';
 import { Farming } from './farming';
 import { Soil, fieldsInView } from './fields';
@@ -256,7 +256,8 @@ export function perceptionEvents(
       if (!then || !sameArea(viewer, other)) continue;
       if (!canSeePlayer(was.position, then.position) || !canSeePlayer(viewer.position, other.position)) continue;
       const a = then.outward;
-      const b = now.outward;
+      // Someone who worked on through a talk is told of as having stopped talking, not as having begun to work.
+      const b: Outward = a.activity === 'talking' && workThroughTalk(other) && now.outward.activity !== 'talking' ? { activity: 'standing' } : now.outward;
       if (a.activity === b.activity && a.thingId === b.thingId) continue;
       if (b.activity === 'walking' && comingToMe.has(other.id)) continue;
       // Joining a conversation with the viewer is told by the conversation itself.
