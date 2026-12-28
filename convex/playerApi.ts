@@ -473,16 +473,16 @@ export async function defaultWorldStatus(db: DatabaseReader) {
     .first();
 }
 
+/** Whether the town is being cleared for a new edition (startAgain.ts), which ends by itself: not a host's clearing, nor an old town that waits for its host to put the settings right. */
+async function isMadeAnew(db: DatabaseReader) {
+  return (await db.query('clearings').collect()).some((c) => c.chapter);
+}
+
 export async function loadDefaultWorld(db: DatabaseReader) {
   const worldStatus = await defaultWorldStatus(db);
   // One of an earlier edition is about to be cleared (startAgain.ts).
-  if (!worldStatus || isOldEdition(worldStatus)) {
-    throw new ConvexError('The town has not been set up yet');
-  }
-  const world = await db.get(worldStatus.worldId);
-  if (!world) {
-    throw new ConvexError('The town has not been set up yet');
-  }
+  const world = worldStatus && !isOldEdition(worldStatus) ? await db.get(worldStatus.worldId) : null;
+  if (!worldStatus || !world) throw new ConvexError((await isMadeAnew(db)) ? 'The town is being made anew for a new edition: try again in a minute.' : 'The town has not been set up yet');
   return { worldStatus, world };
 }
 
