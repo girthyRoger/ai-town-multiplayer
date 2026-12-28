@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
-import { Carrying, freshness, told } from '../../convex/aiTown/stacks.ts';
-import { isTool } from '../../convex/aiTown/tools.ts';
+import { Carrying, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
 import { WORN_OUT, wearWord } from '../../convex/aiTown/wear.ts';
 import { artUrl } from '../art.ts';
 import { goodsPicture, goodsSize } from '../pictures.ts';
@@ -93,12 +92,12 @@ export function Slot({ kind, count, stale }: { kind: string; count?: number; sta
 
 /**
  * A socket (town-p59.10): a place on a character for one tool, or for what is in their arms, with what is in it or empty. How much of
- * a tool is left is a bar, with no number, as a need is. Several tools worn alike are one socket with how many.
+ * a tool or a piece of furniture is left is a bar, with no number, as a need is. Several tools worn alike are one socket with how many.
  */
 export function Socket({ item }: { item?: Carrying }) {
   if (!item) return <div className="ui-slot ui-slot-empty shrink-0" title="Empty" />;
   const { kind, count, wear = 0 } = item;
-  if (!isTool(kind)) return <Slot kind={kind} count={count} stale={freshness(item) === 'stale'} />;
+  if (!isOneThing(kind)) return <Slot kind={kind} count={count} stale={freshness(item) === 'stale'} />;
   const worn = wearWord(wear);
   return (
     <div className="ui-slot shrink-0" title={(count > 1 ? told({ kind, count }) : kind) + (worn ? `, ${worn}` : '')}>

@@ -6,13 +6,12 @@ import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import { capital } from '../convex/aiTown/names';
 import type { Placed } from '../convex/aiTown/placed';
-import { CHEST } from '../convex/aiTown/stores';
-import { BED, ThingDef, ThingState } from '../convex/aiTown/things';
+import { ThingDef, ThingState } from '../convex/aiTown/things';
 import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
 import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
 import { isBuilding } from './buildings';
-import { newPieces } from '../convex/aiTown/furniture';
+import { FURNITURE, isBed, isChest } from '../convex/aiTown/furniture';
 import type { Selected } from './components/Player.tsx';
 import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
@@ -42,9 +41,7 @@ const FITTED: Record<string, PanelPart[]> = {
   [OVEN]: ['owner', 'fire', 'holds', 'fee', 'wear'],
   [FIREPLACE]: ['owner', 'fire', 'holds'],
   [COUNTER]: ['owner', 'counter'],
-  [BED]: ['owner', 'sleeper', 'fee'],
-  [CHEST]: ['owner', 'stored'],
-  ...Object.fromEntries(newPieces().map((kind) => [kind, ['owner']])),
+  ...Object.fromEntries(Object.keys(FURNITURE).map((kind) => [kind, isBed(kind) ? ['owner', 'sleeper', 'fee', 'wear'] : isChest(kind) ? ['owner', 'stored', 'wear'] : ['owner', 'wear']])),
 };
 // With its ore in it there is nothing to say of one that is not to be seen.
 const rock = (kind: string): Panel => ({ title: capital(kind), shows: ['rock'], while: (state) => state?.minedFor !== undefined });

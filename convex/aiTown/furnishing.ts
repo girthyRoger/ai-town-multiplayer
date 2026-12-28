@@ -143,4 +143,5 @@ export function whoseText(placed: AllPlaced, thing: Pick<ThingDef, 'id' | 'kind'
   return { text: owner.character === human ? `Your ${thing.kind}.` : `${capital(owner.name)}'s ${thing.kind}.` };
 }
 export const placedText = (kind: string, where: string) => `Your ${kind} stands in its place, at ${where}. Next to it, town grab ${kind} takes it up again.`;
-export const takenUpText = (kind: string) => `You took up the ${kind}. It is in your arms.`;
+/** `worn`: the word for it, once there is one. */
+export const takenUpText = (kind: string, worn?: string) => `You took up the ${kind}. It is in your arms${worn ? `, and ${worn}` : ''}.`;

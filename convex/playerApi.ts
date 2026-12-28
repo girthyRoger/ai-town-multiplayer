@@ -42,7 +42,7 @@ import { Bought, boughtToday } from './aiTown/buyers';
 import { isAtWrongSide, withinReach } from './aiTown/reach';
 import { sittersAt } from './aiTown/seating';
 import { playingText } from './aiTown/draughts';
-import { HANDS, SleepSpotId, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
+import { HANDS, canGetUp, isHands, maySleep, outCold, spotIn } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
@@ -322,7 +322,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       const here = { ...who, position: positionAt(who, input.received) };
       const { bed } = bedFor(town, here, args.at);
       if (args.at !== undefined && !bed) continue;
-      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      const on = spotIn(bed);
       if (!who.energy || !maySleep(who.energy, on) || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));

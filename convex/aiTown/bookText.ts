@@ -28,7 +28,7 @@ import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, burnsLogs } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS, MILLSTONE } from './fittings';
 import { LADDER } from './foodWear';
-import { FURNITURE, isFurniture } from './furniture';
+import { FURNITURE, LASTS, isFurniture } from './furniture';
 import { FOODS, WHOLE_MEAL } from './foods';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
@@ -36,7 +36,7 @@ import { BookId, RECIPES, Recipe } from './recipeTable';
 import { SLEEP_SPOTS } from './rest';
 import { isShelter } from './shelter';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
-import { COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WOOD, isOneThing, some as severalOf, stackLimit, told } from './stacks';
+import { COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WOOD, isOneThing, knowsStack, some as severalOf, stackLimit, told } from './stacks';
 import { CHEST, storeHolds } from './stores';
 import { kindName } from './telling';
 import { placeBy } from './things';
@@ -286,14 +286,17 @@ const GAP = 'with a gap one cell wide all round that can be walked';
 
 /** An older CLI is told nothing of furniture that is made (town-eno.24). */
 const isToldOfFurniture = ({ contract = SERVER_VERSION }: Reading) => knows(contract, FURNITURE_CONTRACT);
+/** Which goods whoever reads is told of. */
+const isKnownTo = ({ contract = SERVER_VERSION }: Reading) => (kind: string) => knowsStack(contract, kind);
 
 function furnitureTold(on: Reading): BookSection[] {
-  const elsewhere = Object.keys(FURNITURE).filter((kind) => RECIPES[kind].book !== 'building');
+  const known = isKnownTo(on);
+  const elsewhere = Object.keys(FURNITURE).filter((kind) => RECIPES[kind].book !== 'building' && known(kind));
   return section(`Furniture, made at ${readyPlace(on, WORKBENCH)}`, [
     `Put in materials, up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind, with a hammer on your belt.`,
-    ...madeLines(recipesOf('building').filter(([makes]) => isFurniture(makes))),
-    ...elsewhere.map((kind) => `${capital(aThing(kind))} is forged: see "${TITLES[RECIPES[kind].book]}".`),
-    'Each is of use once placed in your house.',
+    ...madeLines(recipesOf('building').filter(([makes]) => isFurniture(makes) && known(makes))),
+    `Forged, as "${TITLES.smithing}" tells: ${listNames(elsewhere.map(aThing))}.`,
+    `Each is of use once placed in your house, and wears by the nights someone sleeps there. ${LASTS.simple} wear it out, or ${LASTS.better} one of iron, a copper hen or a cushioned chair. It then adds nothing to the home, though a bed still rests you. Half of what it is made of, rounded up, mends it, with a hammer.`,
   ]);
 }
 
@@ -347,7 +350,7 @@ const mining = (on: Reading): BookSection[] => [
 const toolOf = (job: Job, tier: Tier) => toolsFor(job).find(([, tool]) => tool.tier === tier)![0];
 
 function smithing(on: Reading): BookSection[] {
-  const recipes = recipesOf('smithing').filter(([makes]) => !isFurniture(makes) || isToldOfFurniture(on));
+  const recipes = recipesOf('smithing').filter(([makes]) => !isFurniture(makes) || isKnownTo(on)(makes));
   // What tools are made of that leaves something as they break.
   const metals = (Object.keys(TIERS) as Tier[]).flatMap((tier) => {
     const scrap = Object.values(TOOLS).find((tool) => tool.tier === tier)?.scrap;

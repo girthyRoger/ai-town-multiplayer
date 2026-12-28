@@ -28,7 +28,7 @@ import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
 import { mayTakeUp } from './furnishing';
-import { isFurniture } from './furniture';
+import { FURNITURE, isBed, isFurniture } from './furniture';
 import { mayEmpty, mayUse, ownedText } from './homes';
 import { LEAN_TO, STRAW_BED } from './builds';
 import { canBeSleptIn } from './shelter';
@@ -64,7 +64,7 @@ export const BERRY_BUSH = 'berry bush';
 // player through it, into a building's room or back out to its doorstep.
 export const BED = 'bed';
 /** All that is slept in, the most restful first (rest.ts). */
-const BEDS = [BED, LEAN_TO, STRAW_BED];
+const BEDS = [...Object.keys(FURNITURE).filter(isBed), LEAN_TO, STRAW_BED];
 export const DOOR = 'door';
 // A field of tilled soil (town-ryd.2, farming.ts), made and unmade while the town runs, as stacks are.
 export const SOIL = 'tilled soil';
@@ -78,8 +78,8 @@ export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isS
 
 // The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
 // (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of, but for furniture that does nothing yet.
-const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE, FIREPLACE];
-export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || (Object.hasOwn(TELLERS, kind) && !isFurniture(kind));
+const NOTABLE = [BERRY_BUSH, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE, FIREPLACE];
+export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isBed(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || (Object.hasOwn(TELLERS, kind) && !isFurniture(kind));
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, or in BUILDS or FITTINGS if players build it; one
@@ -169,7 +169,7 @@ export const thingState = v.object({
   minedFor: v.optional(v.number()),
   // How much of it is used up, in percent (town-beo.5); absent: nothing.
   wear: v.optional(v.number()),
-  // Of a building that takes goods of more than one kind: how worn it is in those of a kind that are less worn than `wear` says, as they
+  // Of what takes goods of more than one kind: how worn it is in those of a kind that are less worn than `wear` says, as they
   // were repaired by themselves (upkeep.ts).
   mended: v.optional(v.array(v.object({ kind: v.string(), wear: v.number() }))),
 });
@@ -517,7 +517,7 @@ export function thingsInView(opts: {
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(thing.kind === BOARD && knows(opts.contract, NOTICES_CONTRACT) ? ['notice'] : []), ...(opts.debtActions ?? [])] : [] };
-    } else if (thing.kind === BED) {
+    } else if (isBed(thing.kind)) {
       const sleeper = opts.sleeperOf?.(thing.id);
       const letting = lettingOf(thing);
       // A CLI from before houses is not told whose it is: one that is no use to them, slept in or paid for, is taken to it.
@@ -565,8 +565,13 @@ export function thingsInView(opts: {
       const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind, undefined, (t) => mayEmpty(placed, t, viewer)).ok);
       own = { ...own, actions: [...own.actions, ...back.map((kind) => `grab ${kind}`)] };
     }
+    // Furniture that has worn. The town's own never does.
+    if (!stack && isFurniture(thing.kind) && placed.has(thing.id)) {
+      const { actions, wear } = upkeepOf(thing);
+      own = { ...own, ...(wear ? { wear } : {}), actions: [...own.actions, ...actions] };
+    }
     // A chest is taken up empty, and what is in it is not told here.
-    if (!stack && hands && knows(opts.contract, FURNITURE_CONTRACT) && !isStore(thing.kind) && mayTakeUp(placed, thing, viewer) && withinReach(opts.from, thing) && !viewer.carrying && !opts.sleeperOf?.(thing.id) && !lettingOf(thing)?.taken) {
+    if (!stack && hands && knows(opts.contract, FURNITURE_CONTRACT) && !isStore(thing.kind) && knowsStack(opts.contract, thing.kind) && mayTakeUp(placed, thing, viewer) && withinReach(opts.from, thing) && !viewer.carrying && !opts.sleeperOf?.(thing.id) && !lettingOf(thing)?.taken) {
       own = { ...own, actions: [...own.actions, `grab ${thing.kind}`] };
     }
     const letting = lettingOf(thing);

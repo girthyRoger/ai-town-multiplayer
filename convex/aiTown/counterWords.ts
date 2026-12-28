@@ -10,16 +10,15 @@ import { capital, listNames } from './names';
 import { NOTHING as carryingNothing, beltFull, full, oneKind, only } from './refusals';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { Order, Shelf, Shelves, Ware, countFor, shelvesOf } from './shelves';
-import { Carrying, areSeveral, some, told } from './stacks';
-import { countOf, toolsTold } from './tally';
+import { Carrying, areSeveral, isOneThing, some, told } from './stacks';
+import { countOf, eachTold } from './tally';
 import type { Teller } from './tellers';
-import { isTool } from './tools';
 import type { ThingDef } from './things';
 
 type No<Plan> = Plan & { ok: false };
 
 /** "3 bread (fresh)", "2 copper axes (1 nearly worn out)" */
-const goodsText = (items: Carrying[]) => (isTool(items[0].kind) ? toolsTold(items) : itemsText(items));
+const goodsText = (items: Carrying[]) => (isOneThing(items[0].kind) ? eachTold(items) : itemsText(items));
 const each = (price: number) => `${coinsText(price)} each`;
 const wareText = ({ items, price }: Ware) => `${goodsText(items)} at ${each(price)}`;
 const orderText = ({ kind, left, price }: Order) => `${told({ kind, count: left })} at ${each(price)}`;

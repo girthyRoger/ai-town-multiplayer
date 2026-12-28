@@ -797,7 +797,7 @@ character when they leave. Beside the arms there is the belt, for two tools (see
 
 - **A stack** is a number of one kind. `STACK_KINDS` is the one table of kinds and limits: wheat
   25, flour 25, potato 25, pumpkin 10, berries 10, bread, raw, gutted and cooked fish and every other food 5, wood and planks 15, ore, metal and scrap 10 of a kind, nails 50,
-  a copper blade 1, a tool 1, a piece of furniture 1: a bed, a chest, a table, a chair, a candlestick or a potted plant (and water, which is carried but cannot lie on the ground: see Water and
+  a copper blade 1, a tool 1, a piece of furniture 1: a bed, a chest, a table, a chair, a candlestick or a potted plant, or a better one of these (and water, which is carried but cannot lie on the ground: see Water and
   barrels). A kind's row also says whether players can trade it (`tradeable`: all but water; see
   Trades), a kind without that cannot be traded; the word for a stack of it; how long it keeps in a room (`keepsMs`; absent, it never spoils) and
   out in the town (`keepsOutdoorsMs`); and the first contract whose CLIs know of it
@@ -1050,7 +1050,7 @@ their own; a thing of the town's has a fee that goes to the town. The rules are 
 - **At the price that was told.** `rent`, and `buy` at a counter, take the `price` that the player knows of. If more is asked by now they pay nothing, and are refused with what it costs now; if less, they pay less.
 - **Paid back** (`refunds.ts`): what was paid today, or for a night that is not over, is given back as its owner takes the thing down, or as its owner's character is deleted: out of the owner's coins and no more than they have, whoever paid first
   first. Nothing is given back as a price changes, as something wears out, or as a building is abandoned.
-- **Paying is a use** of the thing, so that nobody pays for what is given up the same day (see Wear, repair and giving up). For what is worn out nobody can pay, but for a bed, which never wears.
+- **Paying is a use** of the thing, so that nobody pays for what is given up the same day (see Wear, repair and giving up). For what is worn out nobody can pay, but for a bed, which is slept in however worn it is.
 - **Each pays for themselves,** and for each thing apart. Any number of players can have paid for one, but for a bed; nobody is shut out by it. Who has paid is let in until morning, whatever its owner asks by then.
 - **Kept** in the world (`rents`: the day, and who has paid how much for which thing), so through leaving and dying. On any
   other day than that one nobody has paid, so nothing is done as morning comes.
@@ -1284,7 +1284,7 @@ building, or is placed in one, a row of `FITTINGS` (`fittings.ts`).
 What stands wears with use, and never by time alone (town-beo, town-b4k.11; `convex/aiTown/upkeep.ts`; what the engine does is in `upkeepWork.ts`).
 
 - **Equipment**: each thing made at it wears it 1 of 100. That is the stove, the workbench, the furnace, the anvil, the saw bench, the millstone and the oven. **A building** wears 1 for each town day on which something in it was used, by putting goods in or taking them out too, but not by being there, paying or repairing. A campfire, a fireplace,
-  a bed, a lean-to, a chest and a counter never wear, and the straw of a straw bed is used up (see Rough shelter).
+  a lean-to, a counter and the town's own beds and chests never wear, a piece of furniture wears with the nights slept in its home (see Furniture), and the straw of a straw bed is used up (see Rough shelter).
 - **Told in a word**: nothing, `nearly worn out` from 75, `worn out` at 100. It works as well as new until then, and at 100 not at all until it is repaired, but it never falls down. In a building that is worn out nothing can be made.
 - **`repair [<count>]`** next to it, by anyone who has what it takes in the arms, and the hammer where one is needed: of all in reach the most worn that they can. Each piece is a piece of work, as in building, and takes its share off the wear.
   What was built of several kinds of goods is repaired with each of them, one kind after another, in any order, and is as worn as it is in the kind that is still wanted most (`mended` in its state).
@@ -1295,6 +1295,7 @@ What stands wears with use, and never by time alone (town-beo, town-b4k.11; `con
   | furnace, anvil, saw bench | 10 wood, with a hammer |
   | millstone, oven | 10 planks, with a hammer |
   | stove | 10 wood, with bare hands |
+  | a piece of furniture | half of what it is made of, each kind rounded up; a hammer or a mallet |
 
 - **The stove** starts a new town half worn, so that somebody will have to repair it. From half on, the public house is drawn run-down.
 - **Given up.** What nobody uses is anyone's in time: a workbench and a straw bed after 3 town days, a building and a lean-to after 7. Its owner is told (`lapsed`), in the town or as they come back. A campfire that has not burned for a town day is gone. An abandoned building is told as such, its things are free for anyone, what is in its chests and on its counter is for whoever comes,
@@ -1353,12 +1354,13 @@ decoration; and storage, a chest. All numbers are trial values.
 | `bare` | no bed | |
 | `plain` | a bed | +5 |
 | `comfortable` | a bed and two other kinds | +10 |
-| `fine` | all six, three of them with better pieces (`better` in `FURNITURE`; there are none yet); a house only | +15 |
+| `fine` | all six, three of them with better pieces (`better` in `FURNITURE`); a house only | +15 |
 
 - **The lift** is a feeling of its own, beside those of the bed and the fire, and part of how one lives, so they get used to it. A guest who has paid for the bed has it as the owner does. It is left by a sleep slept out in the bed, as the bed's own is; whoever sleeps on the floor slept on the ground.
 - **Judged** as they fall asleep, as a fire is, and kept in `sleep.home`. Only the building slept in counts. A later night in another home takes the place of the one before.
 - **Told**: on waking, by the event `feeling`: "You woke in a comfortable home: it lifts your mood somewhat."; the word as it is now, never what is missing, as `home` in `me.inside` of `look`, on the house in view and on the board while a bed is to let there (`home` in the section `beds`), and on the page in the panel of the building.
   A CLI may ignore the field `home`; it came with no contract of its own.
+- **Worn out**, a piece counts for nothing until it is repaired, and a building that is worn out is `bare`, whatever is in it (town-eno.28). Of a simple and a better piece of one kind the better counts, while it is not worn out.
 - **A workshop** has no place for furniture, and so no word, until it has an upstairs (town-1cf); it is comfortable at most (`CAN_BE_FINE`).
 
 ### Rough shelter
@@ -1397,15 +1399,26 @@ A piece of furniture is goods, made and sold as other goods are, and a thing tha
 | `chair` | workbench | 2 planks | 4: two behind the table, one at each end |
 | `potted plant` | workbench | 1 plank, 3 berries | 1, for a decoration |
 | `candlestick` | anvil | 2 copper | 1, for a light |
+| `iron bed` | anvil | 4 planks, 3 iron | a bed's |
+| `iron chest` | anvil | 4 planks, 2 iron | a chest's |
+| `iron lantern` | anvil | 2 iron, 1 copper | a light's |
+| `copper hen` | anvil | 3 copper | a decoration's |
+| `cushioned chair` | workbench | 2 planks, 5 wheat | a chair's |
 
-- **Making** is `make`, with a hammer or a mallet on the belt. A workbench holds what is put into it, as an anvil does, and a piece is made of that (the kind of work `woodworking`, input `woodwork`), one at a time; the wooden tools are still made out of the arms. What each takes is in the building book, but for the candlestick, which is in the one on smithing.
+The last five are better pieces (town-eno.28; `better`), which last twice as long, and three of which make a home fine. In all else each does what the simple one of its place does: whatever asks for a bed or a chest asks `isBed` or `isChest`, not for the kind. All amounts are trial values.
+
+- **Making** is `make`, with a hammer or a mallet on the belt. A workbench holds what is put into it, as an anvil does, and a piece is made of that (the kind of work `woodworking`, input `woodwork`), one at a time; the wooden tools are still made out of the arms. What each takes is in the building book, but for what is made at an anvil, which is in the one on smithing.
 - **Carried**, it is a stack of one that fills the arms, and is otherwise as any other: its carrier walks as fast, talks and eats. It lies on the ground for anyone when it is dropped, also as its carrier faints, falls asleep, dies or leaves. It is sold by a trade or at a counter; the stand buys none.
 - **`place`** (`town:place`) sets the piece that is carried in the next free place for one, in the order of the room's layout, in a house of one's own (`did: 'placed'`). No cell is named. It is refused elsewhere, in another's or nobody's house, and with no place left. A piece does nothing until then: nobody sleeps in a bed that lies on the ground. Smithies, sawmills, mills and bakeries have no places.
 - **`grab <piece>`** next to one that is placed, with none on the ground in reach, takes it up into empty arms (`from: 'its place'`; input `takeUp`). It has to be one's own, or in an abandoned building. A bed that someone sleeps in, or has paid for, stays, and so does a chest with anything in it.
+- **Wear** (town-eno.28): each piece that is placed in a building wears on each town day on which someone lies down to sleep in it, in a bed or on the floor (`wearFurniture`), after the home is judged: a simple piece is worn out after 20 such nights, a better one after 40 (`LASTS`). It is told in a word, as of a building:
+  `nearly worn out`, `worn out`. A worn-out piece does nothing for the home's word, and is used as before: the bed rests as well, the chest holds as much. The wear goes along as the piece is taken up, dropped, sold, stored or placed again (`wear` of goods, and `mended` where it was repaired in part), so no two pieces are joined in a store or on a counter.
+  An offer says how the piece has worn, and one that is nearly worn out or worse pays no debt. The town's own beds and chests never wear.
+- **`repair`** mends a placed piece as it does a building (see Wear, repair and giving up): with a hammer or a mallet, and half of each kind of goods it is made of, rounded up.
 - **Where** the places are is in the house's layout in `data/map/interiors.json`, by what `goes` there, and `faces` says how the chair of each is turned. A test places all of it and walks to each piece, also past someone who stands in the way.
-- **On the page** each is drawn where it stands, a chair turned as its place says (`facingOf` in `src/buildings.ts`) and a candle always lit (`LIGHTS` in `src/pictures.ts`). Carried, it shows above the head: a candlestick, a chest and a plant as they are, and a bed, a table and a chair as small pictures
-  of our own (`data/art/own/`). A tap on a placed one shows whose it is. A counter, in every building, is drawn with slats.
-- **Older CLIs** are told nothing of tables, chairs, candlesticks and potted plants, and of beds and chests what they were told before. They sleep in, rent and use those that are placed, and can't place or make any.
+- **On the page** each is drawn where it stands, a chair turned as its place says (`facingOf` in `src/buildings.ts`) and a candle always lit (`LIGHTS` in `src/pictures.ts`). Carried, it shows above the head: a candlestick, a lantern, a hen, a chest and a plant as they are, and a bed, a table and a chair as small pictures
+  of our own (`data/art/own/`). A tap on a placed one shows whose it is, and how it has worn as a bar. A counter, in every building, is drawn with slats.
+- **Older CLIs** are told nothing of tables, chairs, candlesticks and potted plants, and of beds and chests what they were told before. They sleep in, rent and use those that are placed, and can't place or make any. One from before 0.4.28 is told of an iron bed as a `bed` and of an iron chest as a `chest`, where they are placed, and nothing of the other better pieces.
 
 ### Fires
 

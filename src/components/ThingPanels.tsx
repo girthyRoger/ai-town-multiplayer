@@ -18,10 +18,9 @@ import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS, isByNight } from '../../convex/aiTown/rents.ts';
 import type { Order, Ware } from '../../convex/aiTown/shelves.ts';
 import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
-import { STACK_KINDS, WOOD, freshness, told } from '../../convex/aiTown/stacks.ts';
+import { STACK_KINDS, WOOD, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
 import { isShelter, strawOf } from '../../convex/aiTown/shelter.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
-import { isTool } from '../../convex/aiTown/tools.ts';
 import { WORN_OUT } from '../../convex/aiTown/wear.ts';
 import { buildingStage, isBuilding, materialsOf, ownerOf } from '../buildings.ts';
 import { shelvesOn } from '../counters.ts';
@@ -415,13 +414,13 @@ function Storage({ thing: { id, kind }, worldId, game }: Props) {
 const KINDS = Object.keys(STACK_KINDS);
 type Good = { kind: string; count: number; freshness?: string; wear?: number };
 const MOST_APART = 5;
-/** Goods in the order of their kinds, only those that there are, as they can be of more kinds than fit in a panel (town-3fb.14). Each tool is by itself, the least worn first, but for many worn alike: a chest has no limit. */
+/** Goods in the order of their kinds, only those that there are, as they can be of more kinds than fit in a panel (town-3fb.14). Each tool, or piece of furniture, is by itself, the least worn first, but for many worn alike: a chest has no limit. */
 function Goods({ goods }: { goods: Good[] }) {
   const sorted = [...goods].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.wear ?? 0) - (b.wear ?? 0));
   return (
     <div className="flex flex-wrap gap-2">
       {sorted.flatMap(({ kind, count, freshness: looks, wear }, i) =>
-        isTool(kind) ? (count > MOST_APART ? [count] : Array<number>(count).fill(1)).map((many, n) => <Socket key={`${i}-${n}`} item={{ kind, count: many, wear }} />) : [<Slot key={i} kind={kind} count={count} stale={looks === 'stale'} />],
+        isOneThing(kind) ? (count > MOST_APART ? [count] : Array<number>(count).fill(1)).map((many, n) => <Socket key={`${i}-${n}`} item={{ kind, count: many, wear }} />) : [<Slot key={i} kind={kind} count={count} stale={looks === 'stale'} />],
       )}
     </div>
   );

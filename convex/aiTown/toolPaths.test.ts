@@ -5,7 +5,7 @@ import { DAY_MS } from './clock';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { coinsTown } from './coinsTown.forTests';
 import { AXES, axe, worn, wornTown } from './toolTown.forTests';
-import { addTo, countOf, takeFrom, toolsTold } from './tally';
+import { addTo, countOf, eachTold, takeFrom } from './tally';
 import { Carrying, settle, together } from './stacks';
 import { TOOLS } from './tools';
 import { NEARLY_WORN_OUT } from './wear';
@@ -103,7 +103,7 @@ test('there is nothing that joins two tools', () => {
   expect(takeFrom(list, AXE, 9)).toEqual({ taken: [axe(10), axe(70)], left: [{ kind: 'wheat', count: 3 }] });
   expect(takeFrom(list, 'wheat', 2)).toEqual({ taken: [{ kind: 'wheat', count: 2 }], left: [axe(70), { kind: 'wheat', count: 1 }, axe(10)] });
   expect(countOf(list, AXE)).toBe(2);
-  expect([toolsTold([axe(1)]), toolsTold([axe(80)]), toolsTold([axe(1), axe(80), axe(2)])]).toEqual(['1 wooden axe', '1 wooden axe (nearly worn out)', '3 wooden axes (1 nearly worn out)']);
+  expect([eachTold([axe(1)]), eachTold([axe(80)]), eachTold([axe(1), axe(80), axe(2)])]).toEqual(['1 wooden axe', '1 wooden axe (nearly worn out)', '3 wooden axes (1 nearly worn out)']);
   // On the ground each has a cell of its own.
   const stacks = new Map();
   for (const wear of AXES) settle(stacks, axe(wear), { x: 3, y: 3 }, undefined, () => true);

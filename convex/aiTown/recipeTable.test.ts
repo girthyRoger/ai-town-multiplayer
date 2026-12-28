@@ -36,12 +36,16 @@ test('what the bench, the furnace, the anvil, the saw bench and the knife make, 
     ['nails', { copper: 1 }, 30, 5, 'hammering', 'smithing'],
     ['copper blade', { copper: 3 }, 120, undefined, 'hammering', 'smithing'],
     ['candlestick', { copper: 2 }, 60, undefined, 'hammering', 'smithing'],
+    ['iron bed', { plank: 4, iron: 3 }, 210, undefined, 'hammering', 'smithing'],
+    ['iron chest', { plank: 4, iron: 2 }, 180, undefined, 'hammering', 'smithing'],
+    ['iron lantern', { iron: 2, copper: 1 }, 90, undefined, 'hammering', 'smithing'],
+    ['copper hen', { copper: 3 }, 90, undefined, 'hammering', 'smithing'],
     ...metal('copper'),
     ...metal('iron'),
   ]);
   expect(told('sawing')).toEqual([['plank', { wood: 1 }, 20, undefined, undefined, 'building']]);
   const wood = (what: string, takes: object, seconds: number) => [what, takes, seconds, undefined, 'hammering', 'building'];
-  expect(told('woodworking')).toEqual([wood('bed', { plank: 6 }, 180), wood('chest', { plank: 4, nails: 2 }, 120), wood('table', { plank: 4 }, 120), wood('chair', { plank: 2 }, 60), wood('potted plant', { plank: 1, berries: 3 }, 30)]);
+  expect(told('woodworking')).toEqual([wood('bed', { plank: 6 }, 180), wood('chest', { plank: 4, nails: 2 }, 120), wood('table', { plank: 4 }, 120), wood('chair', { plank: 2 }, 60), wood('cushioned chair', { plank: 2, wheat: 5 }, 60), wood('potted plant', { plank: 1, berries: 3 }, 30)]);
   expect(told('gutting')).toEqual([['gutted fish', { 'raw fish': 1 }, 20, undefined, 'gutting', 'fishing']]);
 });
 

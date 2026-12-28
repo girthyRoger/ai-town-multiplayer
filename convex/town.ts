@@ -183,7 +183,7 @@ import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from '
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf } from './aiTown/draughts';
 import { closeEnough, planMeeting } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
-import { SLEEP_SPOTS, SleepSpotId, canGetUp, maySleep, outCold, outColdText, sleptOut, spotFor } from './aiTown/rest';
+import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText, sleptOut, spotFor, spotIn } from './aiTown/rest';
 import { dayGone, timeView } from './aiTown/clock';
 import {
   CHEST,
@@ -1528,7 +1528,7 @@ export const store = query({
     const [near] = storesInReach(map?.things ?? [], carry.town.world.placed, mine);
     if (!near) refuseNoStoreInReach(args.contract, world, me, map, carry);
     await carry.readStores([near]);
-    return { kind: storeKind(near), ...notTheirOwn(carry, near, args.contract), items: storeView(carry.stores, near, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind)) };
+    return { kind: kindName(args.contract, storeKind(near)), ...notTheirOwn(carry, near, args.contract), items: storeView(carry.stores, near, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind)) };
   },
 });
 
@@ -1565,7 +1565,7 @@ export const deposit = mutation({
       kind: plan.kind,
       deposited: plan.put,
       ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
-      into: storeKind(plan.store),
+      into: kindName(args.contract, storeKind(plan.store)),
       ...notTheirOwn(carry, plan.store, args.contract),
       store: storedView(carry.stores, plan.store, mine.human, plan.kind, args.contract),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
@@ -1606,7 +1606,7 @@ export const withdraw = mutation({
       kind,
       withdrawn: plan.taken,
       ...toldTo(args.contract, { kind, count: plan.taken }),
-      from: storeKind(plan.store),
+      from: kindName(args.contract, storeKind(plan.store)),
       ...notTheirOwn(carry, plan.store, args.contract),
       store: storedView(carry.stores, plan.store, mine.human, kind, args.contract),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
@@ -2339,7 +2339,7 @@ export const sleep = mutation({
     // It has the walk they are on go on until now, so that is where they are, not where its last step saved them.
     const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const { bed } = bedFor(carry.town, { ...me, position: positionAt(me, Date.now()) });
-    const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+    const on = spotIn(bed);
     if (!maySleep(me.energy, on)) {
       throw new ConvexError("You're not tired.");
     }
@@ -2681,7 +2681,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
     `A full berry bush is half a meal: next to one with berries, town eat berries eats from it${
       knows(contract, FOODS_CONTRACT) ? ', and town pick picks berries into your arms; a bush with none left' : '; a bush eaten bare'
     } has no berries for a while.`,
-  bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s house is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(BED, contract)}`,
+  [BED]: bedEffect(BED),
+  'iron bed': bedEffect('iron bed'),
   [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
@@ -2764,6 +2765,10 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   chair: (contract) => `A chair is furniture.${pieceEffect('chair', contract)}`,
   candlestick: (contract) => `A candlestick is furniture, and its candle is lit where it is placed.${pieceEffect('candlestick', contract)}`,
   'potted plant': (contract) => `A potted plant is furniture.${pieceEffect('potted plant', contract)}`,
+  'iron chest': (contract) => `An iron chest is a chest that lasts longer.${pieceEffect('iron chest', contract, ' once it is empty')}`,
+  'cushioned chair': (contract) => `A cushioned chair is furniture, for any table.${pieceEffect('cushioned chair', contract)}`,
+  'iron lantern': (contract) => `An iron lantern is furniture, and is lit where it is placed.${pieceEffect('iron lantern', contract)}`,
+  'copper hen': (contract) => `A copper hen is furniture.${pieceEffect('copper hen', contract)}`,
   [SOIL]: (contract) =>
     knows(contract, FIELDS_CONTRACT)
       ? 'Tilled soil is ground where crops grow, and a field belongs to who tilled it: town till makes plain grass into soil of yours, and next to your field town plant <crop> sows its bare cells and town harvest reaps the ripe ones into your arms. A crop grows only while it is watered: next to any field, with water in your buckets, town water waters it. Soil with nothing planted in it turns back to grass after a while.'
@@ -2793,9 +2798,13 @@ const rentEffect = (kind: string, contract: string | undefined, price: number | 
 function campfireEffect(kind: string) {
   return `${capital(aThing(kind))} burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry, and town cook <food> makes a food of what is in the ${kind}.`;
 }
+/** Of a bed of any make. */
+function bedEffect(kind: string) {
+  return (contract: string | undefined) => `${capital(aThing(kind))} rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s house is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(kind, contract)}`;
+}
 /** Of furniture (town-eno.24), for a CLI that can place it. */
 const pieceEffect = (kind: string, contract: string | undefined, when = '') =>
-  knows(contract, FURNITURE_CONTRACT) ? ` Lying on the ground it is anyone's, and does nothing: next to it, town grab ${kind} picks it up, and in a house of yours town place puts what you carry in its place. Next to one of yours that is placed, town grab ${kind} takes it up again${when}.` : '';
+  knows(contract, FURNITURE_CONTRACT) ? ` Lying on the ground it is anyone's, and does nothing: next to it, town grab ${kind} picks it up, and in a house of yours town place puts what you carry in its place. Next to one of yours that is placed, town grab ${kind} takes it up again${when}. It wears with the nights that someone sleeps in that home, and town repair mends it.` : '';
 function stackEffect(kind: string, lie: 'lies' | 'lie' = 'lies') {
   return `${kind} ${lie} in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
 }

@@ -78,7 +78,7 @@ import { fellTree } from './forest';
 import { recipeTold } from './bookOf';
 import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
-import { usePlaced, wearOf } from './upkeep';
+import { usePlaced, wearFurniture, wearOf } from './upkeep';
 import { repairOverText } from './upkeepText';
 import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
@@ -125,7 +125,7 @@ import { Health, HealthState, die, freshHealth, healthState, healthValidator, st
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { wearStraw } from './shelter';
-import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
+import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut, spotIn } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf } from './chapter';
@@ -621,6 +621,8 @@ export class Player {
     if (litFireNear(game.worldMap.things, game.world.things, this)) this.sleep.byFire = true;
     const home = opts.on === 'bed' ? homeWordOf(game.world.placed, game.world.things, bed?.area) : undefined;
     if (home) this.sleep.home = home;
+    // After the home is judged: a piece does its part on its last night too.
+    wearFurniture(game.world, this.inside);
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -1946,7 +1948,7 @@ export const playerInputs = {
         if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal({ reason: why }) } }]);
         throw new Error(`Can't sleep: ${why}`);
       }
-      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      const on = spotIn(bed);
       if (!maySleep(player.energy, on)) {
         throw new Error(`Not tired`);
       }
@@ -2108,7 +2110,7 @@ export const playerInputs = {
     },
   }),
   // Host and development only (`testing:placeStack`, which checks it first): a stack in a CLI
-  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`, and `wear` of a tool: see stacks.ts.
+  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`, and `wear` of a tool or furniture: see stacks.ts.
   placeStack: inputHandler({
     args: {
       kind: v.string(),
