@@ -320,7 +320,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       if (!who.energy || !maySleep(who.energy, on) || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
-      who.sleep = { on, ...(bed ? { thingId: bed.id } : {}), since: input._creationTime, ...spiritsOf(who) };
+      who.sleep = { on, ...(bed ? { thingId: bed.id } : {}), since: input._creationTime, ...spiritsOf(who, town.world.chapterNow) };
       dropOffers(who.id);
     }
   }
@@ -339,8 +339,10 @@ export function meAfter(carry: CarryState, me: WorldPlayer, what: string, contra
   return mine;
 }
 
-/** My coins, once the sales I have sent are applied (town-3fb.2). */
-export const myCoins = (me: WorldPlayer, carry: CarryState | undefined) => (carry?.carrierOf(me.id) ?? me).coins ?? 0;
+/** My coins, and my good time where it counts, once the commands I have sent are applied (town-3fb.2, town-3fb.17). */
+export const myCount = (me: WorldPlayer, carry: CarryState | undefined): { coins?: number; goodTime?: number } => carry?.carrierOf(me.id) ?? me;
+/** My coins, likewise. */
+export const myCoins = (me: WorldPlayer, carry: CarryState | undefined) => myCount(me, carry).coins ?? 0;
 
 /** What `town drop` does with it, to end a refusal with. */
 export const dropHint = (carrying: Carrying) => `town drop ${spills(carrying.kind) ? 'tips it out' : 'puts it down'}.`;

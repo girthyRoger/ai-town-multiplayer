@@ -93,7 +93,7 @@ export const make = {
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planMake(tool, map?.things ?? [], carry.states, mine, () => undefined, feesDue(carry.town.world, mine.human), asked);
     if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => toolmakingRefusal(refused, tool, mine), at: WORKBENCH });
-    const how = spiritsOf(mine);
+    const how = spiritsOf(mine, carry.town.world.chapterNow);
     const doing = begun(plan.raw!.count);
     const { count } = doing;
     await keepWorldAlive(ctx, worldStatus);

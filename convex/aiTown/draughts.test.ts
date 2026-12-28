@@ -251,7 +251,7 @@ test('winning lifts mood and losing lowers it for a day, once for each opponent 
   expect([felt(1), felt(2)]).toEqual([['Beat Sorrel at draughts: lifts your mood a little, for about a day.'], ['Lost to Rowan at draughts: lowers your mood a little, for about a day.']]);
   expect(news().sort()).toEqual(['Rowan: You beat Sorrel at draughts: it lifts your mood a little.', 'Sorrel: You lost to Rowan at draughts: it lowers your mood a little.']);
   // The same again, half a day on: told again, and the day starts afresh instead of adding up.
-  for (const n of [1, 2, 3]) t.game.world.players.get(`p:${n}` as any)!.tickFeelings(DAY_MS / 2);
+  for (const n of [1, 2, 3]) t.game.world.players.get(`p:${n}` as any)!.tickFeelings(t.game, DAY_MS / 2);
   play(1, 2);
   expect(news()).toHaveLength(2);
   expect([moodValue(mood(1)), moodValue(mood(2))]).toEqual([5, -5]);

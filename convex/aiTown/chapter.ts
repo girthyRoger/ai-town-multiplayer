@@ -8,14 +8,19 @@
 // the one running, its day and the rule, everyone is told each time they come in (town-3fb.7), the first
 // time after it began without them in a fuller wording.
 //
+// What counts in it is its `score` (town-3fb.17): the coins held as it ends, or the good days had by then, which it is
+// started with and keeps. Of good days the time in good spirits is kept (`goodTime`, with a player and, away, with
+// their character), and whole days of it are told. Who has it is, or left, in a chapter won by them; nobody else does.
+//
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API decide alike.
 
 import { Infer, v } from 'convex/values';
-import { Clock, timeOfDay } from './clock';
+import { Clock, DAY_MS, timeOfDay } from './clock';
 import { Town, command } from './command';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
 import { JobHappened, leftUnfinished } from './jobs';
 import { forgetPaid } from './kept';
+import type { MoodWord } from './mood';
 import { noRefunds } from './paidFor';
 import { endOrders } from './shelves';
 import { OfferHappened, datedOver } from './trades';
@@ -23,8 +28,15 @@ import { OfferHappened, datedOver } from './trades';
 /** How many town days a chapter lasts. */
 export const CHAPTER_DAYS = 168;
 
+export const scoreValidator = v.union(v.literal('coins'), v.literal('goodDays'));
+/** What counts in a chapter: the coins held at its end, or the good days had by then. */
+export type Score = Infer<typeof scoreValidator>;
+/** The score of a chapter that is started with none named (town-3fb.19). */
+export const USUAL_SCORE: Score = 'goodDays';
+
 type State = 'none' | 'running' | 'ended';
-type Run = { id: number; firstDay: number; days: number };
+/** `score`: absent for coins, as in chapters from before there was another. */
+type Run = { id: number; firstDay: number; days: number; score?: 'goodDays' };
 export type Running = Run & { state: 'running' };
 /**
  * The town's chapter: none yet, the one running, or the last one, which has ended (town-gko.4). `id` tells one
@@ -38,24 +50,37 @@ export const chapterValidator = v.object({
   id: v.number(),
   firstDay: v.number(),
   days: v.number(),
+  score: v.optional(v.literal('goodDays')),
   ended: v.optional(v.boolean()),
 });
 export type StoredChapter = Infer<typeof chapterValidator>;
 
 export function loadChapter(stored: StoredChapter | undefined): Chapter {
   if (!stored) return NO_CHAPTER;
-  const { id, firstDay, days, ended } = stored;
-  return { state: ended ? 'ended' : 'running', id, firstDay, days };
+  const { id, firstDay, days, score, ended } = stored;
+  return { state: ended ? 'ended' : 'running', id, firstDay, days, ...(score ? { score } : {}) };
 }
 
 export function storedChapter(chapter: Chapter): StoredChapter | undefined {
   if (chapter.state === 'none') return undefined;
-  const { state, id, firstDay, days } = chapter;
-  return { id, firstDay, days, ...(state === 'ended' ? { ended: true } : {}) };
+  const { state, id, firstDay, days, score } = chapter;
+  return { id, firstDay, days, ...(score ? { score } : {}), ...(state === 'ended' ? { ended: true } : {}) };
 }
 
 /** What tells one chapter from another, and the time before the first from them all: coins are of one of these. */
 export const chapterId = (chapter: Chapter) => (chapter.state === 'none' ? 0 : chapter.id);
+
+/** Whether good days are what counts in it, or did in the last one. */
+export const byGoodDays = (chapter: Chapter) => chapter.state !== 'none' && chapter.score === 'goodDays';
+
+/** What time in each mood is worth, in good time (town-3fb.17): a day content is one good day, and a day happy two. */
+const GOOD_SHARE: Partial<Record<MoodWord, number>> = { content: 1, happy: 2 };
+/** The good time that `dt` of game time in the town in this mood gives, while a chapter won by it runs. */
+export const goodTimeIn = (chapter: Chapter, mood: MoodWord, dt: number) => (chapter.state === 'running' && byGoodDays(chapter) ? dt * (GOOD_SHARE[mood] ?? 0) : 0);
+/** The good days in it that are told: whole ones, a hair's breadth short of one for the rounding of many small steps being one too. */
+export const goodDaysOf = (goodTime = 0) => Math.floor((goodTime + 0.01) / DAY_MS);
+/** "34 good days", "1 good day" */
+export const goodDaysText = (goodDays: number) => `${goodDays} good ${goodDays === 1 ? 'day' : 'days'}`;
 
 /** The town's chapter as someone left the town: which it was, and whether it had ended. */
 export type ChapterMark = { state: 'none' } | { state: 'running' | 'ended'; id: number };
@@ -91,6 +116,10 @@ export function chapterDay(stored: StoredChapter | undefined, clock: Clock | und
 export const coinsAway = (chapter: Chapter, saved: { coins?: number; chapter?: StoredMark }) =>
   chapter.state !== 'none' && !leftIn(loadMark(saved.chapter), chapter) ? 0 : saved.coins ?? 0;
 
+/** The good time of someone away, or who comes in: none of an earlier chapter; undefined, if it is not what counts. */
+export const goodTimeAway = (chapter: Chapter, saved: { goodTime?: number; chapter?: StoredMark }) =>
+  !byGoodDays(chapter) ? undefined : leftIn(loadMark(saved.chapter), chapter) ? saved.goodTime ?? 0 : 0;
+
 /** Whether someone was in the town in a chapter, by what is kept of them. */
 export const wasIn = (chapter: Chapter, saved: { chapter?: StoredMark }) => leftIn(loadMark(saved.chapter), chapter);
 
@@ -100,66 +129,78 @@ export const hasVisited = (saved: { timeInTown?: number; hunger?: unknown }) => 
 /** "12 coins", "1 coin" */
 export const coinsText = (coins: number) => `${coins} ${coins === 1 ? 'coin' : 'coins'}`;
 
-/** A character's own standing (town-3fb.7): their coins, and the day of the chapter running, or null. */
-export function standingView(coins: number, chapter: Chapter, clock: Clock | undefined) {
+/** A character's own standing (town-3fb.7): their coins, and the day of the chapter running, or null; and first, where they count, their good days. */
+export function standingView({ coins = 0, goodTime }: { coins?: number; goodTime?: number }, chapter: Chapter, clock: Clock | undefined) {
   if (chapter.state !== 'running') return { coins, chapter: null, text: `Coins: ${coins}.` };
   const today = dayOf(chapter, clock);
   const last = today.day === today.days;
+  const day = `Day ${today.day} of ${today.days}${last ? ', the last' : ''}.`;
+  const goodDays = byGoodDays(chapter) ? goodDaysOf(goodTime) : undefined;
   return {
     coins,
+    ...(goodDays === undefined ? {} : { goodDays }),
     chapter: { ...today, ...(last ? { last } : {}) },
-    text: `Coins: ${coins}. Day ${today.day} of ${today.days}${last ? ', the last' : ''}.`,
+    text: goodDays === undefined ? `Coins: ${coins}. ${day}` : `Good days: ${goodDays}. ${day} Coins: ${coins}.`,
   };
 }
 
 // What a player is told of the chapter. `began`: to those in the town as it does; `running`: to who comes
 // into the town during it (town-3fb.7), `beganAway` if it began while they were away and this is the first
 // time since. `onEntering`: as they come in, not as it happens. `missed`: it
-// began and ended while they were away.
+// began and ended while they were away. `score`: what counts, if not coins; `goodDays`: of one in which they did.
+type Counts = { score?: 'goodDays' };
 export type ChapterTold =
-  | { what: 'began'; day: number; days: number }
-  | { what: 'running'; day: number; days: number; onEntering: true; beganAway?: true }
+  | ({ what: 'began'; day: number; days: number } & Counts)
+  | ({ what: 'running'; day: number; days: number; onEntering: true; beganAway?: true } & Counts)
   | { what: 'lastDay'; day: number; days: number }
-  | { what: 'ended'; coins: number; onEntering?: boolean; missed?: boolean };
+  | { what: 'ended'; coins: number; goodDays?: number; onEntering?: boolean; missed?: boolean };
+
+/** The rule. What makes a day good is not told. */
+const countsText = ({ score }: Counts) =>
+  `What counts is ${score === 'goodDays' ? 'the good days you have by its end: a day content is one, a day happy is two' : 'the coins you hold when it ends'}.`;
 
 export function chapterText(told: ChapterTold): string {
   switch (told.what) {
     case 'began':
-      return `A chapter has begun. It lasts ${told.days} days. What counts is the coins you hold when it ends.`;
+      return `A chapter has begun. It lasts ${told.days} days. ${countsText(told)}`;
     case 'running':
-      if (told.beganAway) return `A chapter began while you were away. It lasts ${told.days} days, and this is day ${told.day}. What counts is the coins you hold when it ends.`;
-      return `A chapter is running: day ${told.day} of ${told.days}. What counts is the coins you hold when it ends.`;
+      if (told.beganAway) return `A chapter began while you were away. It lasts ${told.days} days, and this is day ${told.day}. ${countsText(told)}`;
+      return `A chapter is running: day ${told.day} of ${told.days}. ${countsText(told)}`;
     case 'lastDay':
       return `It is day ${told.day} of ${told.days}: the chapter ends with this day.`;
-    case 'ended':
-      if (told.missed) return `A chapter began and ended while you were away. You held ${coinsText(told.coins)} at its end.`;
-      return `The chapter has ended${told.onEntering ? ' while you were away' : ''}. You held ${coinsText(told.coins)}.`;
+    case 'ended': {
+      const had = told.goodDays === undefined ? `You held ${coinsText(told.coins)}` : `You had ${goodDaysText(told.goodDays)}`;
+      if (told.missed) return `A chapter began and ended while you were away. ${had} at its end.`;
+      return `The chapter has ended${told.onEntering ? ' while you were away' : ''}. ${had}.`;
+    }
   }
 }
+
+const countsIn = ({ score }: Running): Counts => (score ? { score } : {});
 
 /**
  * What someone coming into the town is told: the end of a chapter they have not been told of, and the one
  * running, every time (town-3fb.7): in full the first time after it began while they were away, which it did
- * not for someone new, who had never been in the town. `mark`: the chapter as they left (none also on a first visit); `coins`: those they left with; `isNew`: their first visit; `unaware`: the CLI they come in with
+ * not for someone new, who had never been in the town. `mark`: the chapter as they left (none also on a first visit); `coins` and `goodTime`: those they left with; `isNew`: their first visit; `unaware`: the CLI they come in with
  * is told nothing of chapters, so they are told of the one running once theirs is (`tellChapter`).
  */
 export function chapterNews(
   chapter: Chapter,
   clock: Clock,
-  { mark, coins, isNew, unaware }: { mark: ChapterMark; coins: number; isNew?: boolean; unaware?: boolean },
+  { mark, coins, goodTime, isNew, unaware }: { mark: ChapterMark; coins: number; goodTime?: number; isNew?: boolean; unaware?: boolean },
 ): ChapterTold[] {
   if (chapter.state === 'none') return [];
   const same = leftIn(mark, chapter);
-  const theirs = { what: 'ended' as const, coins, onEntering: true };
+  const theirs = { what: 'ended' as const, coins, ...(goodTime === undefined ? {} : { goodDays: goodDaysOf(goodTime) }), onEntering: true };
   // They were there for one, this or an earlier one, and left before it ended.
   const leftRunning = mark.state === 'running' ? [theirs] : [];
   if (chapter.state === 'running') {
     const beganAway = !same && !isNew;
-    const now: ChapterTold[] = unaware ? [] : [{ what: 'running', ...dayOf(chapter, clock), onEntering: true, ...(beganAway ? { beganAway } : {}) }];
+    const now: ChapterTold[] = unaware ? [] : [{ what: 'running', ...dayOf(chapter, clock), ...countsIn(chapter), onEntering: true, ...(beganAway ? { beganAway } : {}) }];
     return same ? now : [...leftRunning, ...now];
   }
   if (same) return leftRunning;
-  return isNew ? [] : [...leftRunning, { what: 'ended', coins: 0, onEntering: true, missed: true }];
+  return isNew ? [] : [...leftRunning, { what: 'ended', coins: 0, ...(byGoodDays(chapter) ? { goodDays: 0 } : {}), onEntering: true, missed: true }];
 }
 
 /**
@@ -167,7 +208,7 @@ export function chapterNews(
  * now: of the one running, as if they came in. `beganAway`: it began before this visit, after one they had made before.
  */
 export function chapterNewsOnKnowing(chapter: Chapter, clock: Clock, beganAway?: boolean): ChapterTold[] {
-  return chapter.state === 'running' ? [{ what: 'running', ...dayOf(chapter, clock), onEntering: true, ...(beganAway ? { beganAway } : {}) }] : [];
+  return chapter.state === 'running' ? [{ what: 'running', ...dayOf(chapter, clock), ...countsIn(chapter), onEntering: true, ...(beganAway ? { beganAway } : {}) }] : [];
 }
 
 /** Whether the chapter began while someone now in the town was away, by what is kept of their last visit. */
@@ -181,10 +222,10 @@ export const beganWhileAway = (
 // told, and the board written up, follow from that in happenings.ts (town-gko.3).
 // ---------------------------------------------------------------------------
 
-/** The coins of each CLI player in the town, as it happened. */
-type Held = Array<{ playerId: string; coins: number }>;
+/** The coins of each CLI player in the town, as it happened, and their good time, if that counts. */
+type Held = Array<{ playerId: string; coins: number; goodTime?: number }>;
 export type ChapterHappened =
-  | { what: 'chapterBegan'; day: number; days: number; held: Held }
+  | { what: 'chapterBegan'; day: number; days: number; score?: 'goodDays'; held: Held }
   | { what: 'chapterLastDay'; day: number; days: number; held: Held }
   | { what: 'chapterEnded'; held: Held };
 
@@ -192,7 +233,7 @@ export type ChapterHappened =
 type ChapterTown = Pick<Town, 'world' | 'players'>;
 
 const humans = (town: ChapterTown) => [...town.players()].filter((p) => p.human);
-const heldBy = (town: ChapterTown): Held => humans(town).map((p) => ({ playerId: p.id, coins: p.coins ?? 0 }));
+const heldBy = (town: ChapterTown): Held => humans(town).map((p) => ({ playerId: p.id, coins: p.coins ?? 0, ...(p.goodTime === undefined ? {} : { goodTime: p.goodTime }) }));
 
 // Every legal move, by what the chapter is now. A day passing is none, and nor is the town starting over
 // (`startDay` with `first`), which makes a new town of it, with no chapter.
@@ -207,20 +248,25 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
-function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
+/** Nobody has had a good day in it yet. Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
+function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
   const id = Math.max(town.now, last.state === 'none' ? 1 : last.id + 1);
-  move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS });
-  for (const p of humans(town)) p.coins = 0;
+  const score = counts === 'goodDays' ? { score: counts } : {};
+  move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS, ...score });
+  for (const p of humans(town)) {
+    p.coins = 0;
+    if (counts === 'goodDays') p.goodTime = 0;
+    else delete p.goodTime;
+  }
   town.world.debts = [];
   town.world.jobs = [];
   town.world.allowed = [];
   endOrders(town.world.counters);
   noRefunds(town.world);
   forgetPaid(town.world.kept);
-  return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
+  return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, ...score, held: heldBy(town) }];
 }
 
 function end(town: ChapterTown): Array<ChapterHappened | OfferHappened | DebtHappened | JobHappened> {
@@ -253,10 +299,11 @@ export function makeToday({ world }: ChapterTown, day: number): boolean {
 
 // A host's (`testing:startChapter`, `testing:endChapter`): no player function sends them.
 export const chapterCommands = {
+  // `score`: absent, as in one queued by a release before there was another than coins, it is those.
   startChapter: command({
-    args: {},
+    args: { score: v.optional(scoreValidator) },
     plan: ({ world }) => planMove(world.chapterNow, 'running'),
-    apply: (town) => start(town),
+    apply: (town, { score = 'coins' }) => start(town, score),
     error: () => 'A chapter is running',
   }),
   endChapter: command({

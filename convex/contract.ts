@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.23.0';
+export const SERVER_VERSION = '0.26.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -142,6 +142,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `jobs` on look's `me`; debts with no `by`, for a job; and the section `jobs`. The event kinds `allowed` and `job`, with `text`, are told to a CLI from 0.4.18 on.
 // 0.4.22 adds what a character is used to (town-eno.20): `usedTo`, with `state` (`little`, `simple`, `good`, `fine`) and `text`, on look's `me` and
 // in `character`, neither during a conversation; the event kind `usedTo`, with `state` and `text`; and a last sentence in the `text` of `died`.
+// A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
+// `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
+// `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
 export const SERVED_CONTRACTS = ['0.4.22', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

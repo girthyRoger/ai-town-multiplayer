@@ -10,6 +10,7 @@ import { Coins, Label, Pixels, Socket } from './Panel.tsx';
 import { doingLine } from '../doing.ts';
 import { BELT } from '../../convex/aiTown/belt.ts';
 import { feelingsView, moodWord, usedTo, usedToOfThem } from '../../convex/aiTown/mood.ts';
+import { goodDaysOf, goodDaysText } from '../../convex/aiTown/chapter.ts';
 import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
@@ -57,6 +58,8 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
           return value === undefined ? null : <NeedMeter key={need.id} need={need} value={value} scale={compact || meters > 2 ? 3 : 4} />;
         })}
         {compact && player.mood && <Mood mood={player.mood} />}
+        {/* What counts in a chapter that is won by them (town-3fb.17), so far. */}
+        {player.goodTime !== undefined && <span className="font-display text-2xl leading-none">{goodDaysText(goodDaysOf(player.goodTime))}</span>}
         {/* Those they hold now; the board has them as they were written up. */}
         {player.human && <Coins count={player.coins ?? 0} />}
       </div>

@@ -3,7 +3,7 @@
 // transitions (in chapter.ts, trades.ts) change their own state and answer with what happened, and know nothing of
 // this. `Game.happened` runs it, in order; the player API's replay of queued commands does not. What a new day
 // brings is laid out the same way in morning.ts.
-import type { ChapterHappened, ChapterTold } from './chapter';
+import { ChapterHappened, ChapterTold, goodDaysOf } from './chapter';
 import { distance } from '../util/geometry';
 import { DebtHappened, playerFor } from './debts';
 import { JobHappened, jobTold, toldOf } from './jobs';
@@ -128,8 +128,8 @@ function tellAllowed(game: Game, { what: news, permission: { owner, who, what } 
 
 // The type checker asks for a row here for every kind.
 const FOLLOWS: Follows = {
-  chapterBegan: (game, { day, days, held }) => {
-    for (const { playerId } of held) tellChapter(game, playerId, { what: 'began', day, days });
+  chapterBegan: (game, { day, days, score, held }) => {
+    for (const { playerId } of held) tellChapter(game, playerId, { what: 'began', day, days, ...(score ? { score } : {}) });
     // The last one's final standings come down (town-3fb.6).
     game.writeBoard('start');
   },
@@ -137,7 +137,7 @@ const FOLLOWS: Follows = {
     for (const { playerId } of held) tellChapter(game, playerId, { what: 'lastDay', day, days });
   },
   chapterEnded: (game, { held }) => {
-    for (const { playerId, coins } of held) tellChapter(game, playerId, { what: 'ended', coins });
+    for (const { playerId, coins, goodTime } of held) tellChapter(game, playerId, { what: 'ended', coins, ...(goodTime === undefined ? {} : { goodDays: goodDaysOf(goodTime) }) });
     game.writeBoard('end');
   },
   offerMade: (game, { offer: { id, from, to, give, want, job }, inPlaceOf }) => {

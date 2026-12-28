@@ -421,7 +421,7 @@ function Goods({ goods }: { goods: Good[] }) {
 
 const WRITTEN_UP = { morning: 'as of this morning', start: 'as of the start of the chapter', end: "at the chapter's end", now: 'as of earlier today' };
 
-// As it is written up, so as characters read it: the coins on it may be older than those on a sheet.
+// As it is written up, so as characters read it: the coins or good days on it may be older than those on a sheet.
 function Board({ worldId }: Props) {
   const market = useQuery(api.world.market, { worldId });
   if (!market) return null;
@@ -430,13 +430,14 @@ function Board({ worldId }: Props) {
       {market.board.map((section) =>
         section.kind === 'standings' ? (
           <div key="standings" className="ui-paper">
-            <h3>{section.day ? `Day ${section.day} of ${section.days}` : 'Coins'}</h3>
+            <h3>{section.day ? `Day ${section.day} of ${section.days}` : section.byGoodDays ? 'Good days' : 'Coins'}</h3>
+            {section.day && section.byGoodDays && <p className="text-right text-sm">Good days</p>}
             {section.standings.map((s) => (
               <div key={s.name} className="flex justify-between items-center gap-2 py-0.5">
                 <span className="truncate">
                   {s.place}. {s.name}
                 </span>
-                <Coins count={s.coins} />
+                {'goodDays' in s ? <span className="font-display text-2xl leading-none">{s.goodDays}</span> : <Coins count={s.coins} />}
               </div>
             ))}
             <p className="text-center text-sm mt-1">{section.asOf ? WRITTEN_UP[section.asOf] : 'Nothing is written up yet.'}</p>

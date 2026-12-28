@@ -1,8 +1,10 @@
 // The chapter (town-3fb.1): its rules, and what the engine does with them. What players are told when
 // they come in, and the host's calls, are in convex/town.test.ts.
-import { CHAPTER_DAYS, Chapter, chapterDay, chapterText, loadChapter, loadMark, markOf, planMove, storedChapter } from './chapter';
+import { boardSections, standings, withWaiting } from './board';
+import { CHAPTER_DAYS, Chapter, chapterDay, chapterText, goodDaysOf, loadChapter, loadMark, markOf, planMove, storedChapter } from './chapter';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
+import { spiritsOf } from './workSpeed';
 import { World } from './world';
 
 const NOON = 9 * DAY_MS + DAY_MS / 2;
@@ -195,5 +197,132 @@ describe("the chapter's state is one value (town-gko.4)", () => {
     turn(t);
     expect(days.at(-1)).toBe('ended');
     expect([...new Set(days)].filter((d) => ![167, 168, 'ended'].includes(d as number))).toEqual([]);
+  });
+});
+
+describe('a chapter won by good days (town-3fb.17)', () => {
+  const lasting = (...kinds: string[]) => kinds.map((kind) => ({ kind, left: 1000 * DAY_MS }));
+  const mood = (level: number, height: number, ...kinds: string[]) => ({ feelings: lasting(...kinds), level, height, standard: 0, used: 0 });
+  const MOODS = {
+    'p:1': mood(3, 25, 'ateBread', 'ateFishStew'),
+    'p:2': mood(4, 60, 'ateBread', 'ateFishStew', 'atePumpkinPie', 'ateBlueberryMuffin'),
+    'p:3': mood(2, 0),
+    'p:4': mood(0, -45, 'sleptOnGround', 'malnourished'),
+  };
+  const names = { 'p:1': 'Ann', 'p:2': 'Bo', 'p:3': 'Cy', 'p:4': 'Di' };
+  const started = (score = 'goodDays') => {
+    const t = coinsTown(Object.entries(MOODS).map(([id, mood]) => ({ id, coins: 7, mood, ...(id === 'p:2' ? { sleep: { on: 'bed' as const, since: 0 } } : {}) })), { names, world: { clock: { time: NOON } } });
+    t.input('startChapter', { score });
+    const days = () => Object.keys(MOODS).map((id) => (t.p(id).goodTime ?? NaN) / DAY_MS);
+    const told = () => t.events('chapter').map(({ data, to }) => [to[0], chapterText(data as any)]);
+    return { ...t, days, told };
+  };
+
+  test('a day content is one, a day happy two, asleep too; neutral and below give and take nothing (criteria 1, 2, 3)', () => {
+    const t = started();
+    expect(t.days()).toEqual([0, 0, 0, 0]);
+    t.pass(DAY_MS / 4);
+    expect(t.days()).toEqual([0.25, 0.5, 0, 0]);
+    for (let i = 0; i < 6; i++) t.pass(DAY_MS / 24);
+    expect(t.days()[0]).toBeCloseTo(0.5);
+    expect(t.days().slice(2)).toEqual([0, 0]);
+  });
+
+  test('parts of days add up to a whole one, and only whole ones are told', () => {
+    const third = DAY_MS / 3;
+    expect([goodDaysOf(undefined), goodDaysOf(DAY_MS - 1), goodDaysOf(third + third + third), goodDaysOf(34.9 * DAY_MS)]).toEqual([0, 0, 1, 34]);
+    let time = 0;
+    for (let i = 0; i < 70; i++) time += DAY_MS / 7 + 0.1 - 0.1;
+    expect(goodDaysOf(time)).toBe(10);
+  });
+
+  test('its rule is told as it begins, and at its end each is told theirs; nothing is counted after it, or in one won by coins (criteria 10, 11, 14)', () => {
+    const t = started();
+    expect(t.told()[0]).toEqual(['p:1', 'A chapter has begun. It lasts 168 days. What counts is the good days you have by its end: a day content is one, a day happy is two.']);
+    t.p('p:1').goodTime = 214.4 * DAY_MS;
+    t.p('p:3').goodTime = DAY_MS;
+    t.input('endChapter');
+    const said = t.told();
+    expect(said[0]).toEqual(['p:1', 'The chapter has ended. You had 214 good days.']);
+    expect(said[2]).toEqual(['p:3', 'The chapter has ended. You had 1 good day.']);
+    const before = t.days();
+    t.pass(DAY_MS / 4);
+    expect(t.days()).toEqual(before);
+    t.input('startChapter', { score: 'coins' });
+    t.pass(DAY_MS / 4);
+    expect(t.days()).toEqual([NaN, NaN, NaN, NaN]);
+    expect(t.told()[0][1]).toContain('What counts is the coins you hold when it ends.');
+  });
+
+  test('a chapter that runs already keeps its coins; without a score named the engine starts one of coins (criterion 14)', () => {
+    const t = coinsTown([{ id: 'p:1', coins: 7, mood: MOODS['p:1'] }], { world: { clock: { time: NOON }, chapter: { id: 5, firstDay: 10, days: 168 } } });
+    t.pass(DAY_MS / 4);
+    expect([t.p('p:1').goodTime, t.p('p:1').coins]).toEqual([undefined, 7]);
+    t.input('endChapter');
+    t.input('startChapter');
+    expect(t.game.world.serialize().chapter).not.toHaveProperty('score');
+  });
+
+  test('a death keeps the good days there were (criterion 4)', () => {
+    const t = started();
+    t.pass(DAY_MS / 4);
+    t.p('p:1').health = { value: 0.0001, level: 2 } as any;
+    t.p('p:1').hunger = { value: 0, level: 2 } as any;
+    t.pass(DAY_MS / 24);
+    expect(t.events('died')).toHaveLength(1);
+    expect(t.p('p:1').mood).toMatchObject({ level: 2 });
+    expect(t.days()[0]).toBeCloseTo(0.25 + 1 / 24);
+  });
+
+  test('they are kept with who leaves, stand still while they are away, and are of that chapter alone (criteria 3, 5)', () => {
+    const t = started();
+    t.pass(DAY_MS / 4);
+    t.input('leave', { playerId: 'p:2' });
+    const [kept] = t.game.takeDiff().keptCoins!;
+    expect(kept).toMatchObject({ character: 'human p:2', goodTime: DAY_MS / 2 });
+    t.pass(DAY_MS / 4);
+    const { character, chapter, goodTime } = kept;
+    const join = () => {
+      t.told();
+      t.input('join', { name: 'Bo', character: 'f1', description: '', tokenIdentifier: character, coins: 0, chapter, goodTime });
+      const { id } = [...t.game.world.players.values()].at(-1)!;
+      return [t.p(id).goodTime, t.told().map(([, text]) => text)] as const;
+    };
+    expect(join()[0]).toBe(DAY_MS / 2);
+    t.input('leave', { playerId: [...t.game.world.players.keys()].at(-1)! });
+    t.input('endChapter');
+    t.input('startChapter', { score: 'goodDays' });
+    const [time, said] = join();
+    expect(time).toBe(0);
+    expect(said).toEqual([
+      'The chapter has ended while you were away. You had 0 good days.',
+      expect.stringMatching(/^A chapter began while you were away\. .* What counts is the good days you have by its end/),
+    ]);
+  });
+
+  test('the board has the good days of everyone, there or away, equal ones sharing a place, and nobody’s coins (criteria 8, 11)', () => {
+    const t = started();
+    const { chapterNow } = t.game.world;
+    const saved = (name: string, goodTime: number, id = chapterNow.state === 'none' ? 0 : chapterNow.id) => ({ _id: name, name, coins: 50, goodTime, chapter: { id }, hunger: {} });
+    const held = [{ character: 'Ann', coins: 90, goodTime: 3.9 * DAY_MS }];
+    const rows = standings([saved('Ann', 0), saved('Bo', 3.2 * DAY_MS), saved('Cy', 9 * DAY_MS), saved('Old', 99 * DAY_MS, 1)], held, chapterNow);
+    expect(rows).toEqual([{ place: 1, name: 'Cy', goodDays: 9 }, { place: 2, name: 'Ann', goodDays: 3 }, { place: 2, name: 'Bo', goodDays: 3 }]);
+    const [section] = boardSections({ board: { asOf: 'morning', standings: rows }, chapter: chapterNow, clock: t.game.world.clock, notices: [], counters: [] }, '0.4.10');
+    expect([section.text, ...section.lines]).toEqual(['Day 1 of 168. Good days as of this morning:', '1. Cy: 9 good days', '2. Ann: 3 good days', '2. Bo: 3 good days']);
+    // What was paid in this chapter to one who left in an earlier one brings no good days of that one with it.
+    expect(withWaiting([saved('Old', 99 * DAY_MS, 1)], [{ character: 'Old', chapter: (chapterNow as any).id, coins: 2 }])[0]).toMatchObject({ coins: 2, goodTime: undefined });
+  });
+
+  test('mood changes nothing in the speed of work from its start on, until one won by coins starts (criterion 13)', () => {
+    const t = started('coins');
+    const spirits = () => spiritsOf(t.p('p:2'), t.game.world.chapterNow);
+    expect(spirits()).toEqual({ spirits: 'happy' });
+    t.input('endChapter');
+    t.input('startChapter', { score: 'goodDays' });
+    expect(spirits()).toEqual({});
+    t.input('endChapter');
+    expect(spirits()).toEqual({});
+    t.input('startChapter', { score: 'coins' });
+    expect(spirits()).toEqual({ spirits: 'happy' });
   });
 });
