@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useReducer, useRef, useState } from 'react';
 import PixiGame from './PixiGame.tsx';
 
 import { useElementSize, useMediaQuery } from 'usehooks-ts';
@@ -6,7 +6,8 @@ import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
-import { opensPanel, titleOf } from '../panels.ts';
+import { SHOW_DEBUG_UI } from '../debug.ts';
+import { opensPanel, showing, titleOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import type { Selected } from './Player.tsx';
@@ -19,8 +20,6 @@ import { useServerGame } from '../hooks/serverGame.ts';
 import TownClock from './TownClock.tsx';
 import { SCROLL_BAR } from '../scrollBar.ts';
 
-export const SHOW_DEBUG_UI = !!import.meta.env.VITE_SHOW_DEBUG_UI;
-
 // Phones get the bottom sheet; wider screens the panel at the top right (town-f51).
 export const PHONE_QUERY = '(max-width: 767px)';
 
@@ -29,11 +28,12 @@ export const PHONE_QUERY = '(max-width: 767px)';
 // (town-3fb.9) and the fields. One is open at a time; nothing shows while none is selected.
 export default function Game({ footerHeight }: { footerHeight: number }) {
   const convex = useConvex();
-  const [selectedElement, setSelectedElement] = useState<Selected>();
+  // Which area the page shows (town-4rn.4), and the card that is open there (`showing`).
+  const [{ card: selectedElement, room: viewing }, show] = useReducer(showing, {});
+  const setSelectedElement = useCallback((card?: Selected) => show({ card }), []);
+  const setViewing = useCallback((room: string | undefined) => show({ room }), []);
   // The sheet's open tab stays open from one character to the next.
   const [tab, setTab] = useState<SheetTab>('Talk');
-  // Which area the page shows (town-4rn.4): the town, or the room inside one building.
-  const [viewing, setViewing] = useState<string>();
   const [gameWrapperRef, { width, height }] = useElementSize();
   const phone = useMediaQuery(PHONE_QUERY);
 
