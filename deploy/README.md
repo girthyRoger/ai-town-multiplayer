@@ -516,13 +516,28 @@ at once, and until the new one is there, seconds to a few minutes later, are tol
 made anew for a new edition: try again in a minute." (In the minute before the clearing begins they are told that the
 town has not been set up yet.)
 
-**Take a backup with [`backup.sh`](backup.sh) before you publish such a release** (on staging, before you
-merge the change). There is no way back but that: the old town is gone, and the backend refuses an
+**The steps, in this order.** Server 0.19.0, which goes out with CLI 0.20.0, is the first such release.
+
+1. **Back up staging**, with [`backup.sh`](backup.sh) and staging's admin connection and key ([Admin access](#admin-access)).
+2. **Merge the server's pull request into `main`.** That deploys it to staging, and staging's town is cleared and made anew by
+   itself. Then merge the CLI's: its checks play against the server's `main`, so they pass only now.
+3. **Play on staging** with the CLI's `main` until you are content with it.
+4. **Back up production**, with production's admin connection and key ([Reaching production](#reaching-production)). Do it right before the next
+   step: what is played after the backup is not in it.
+5. **Publish the server's release** (`v0.19.0`). That deploys it to production, and production's town is cleared and made anew by itself.
+6. **Publish the CLI's release** (`v0.20.0`), after the server's and soon after: its release check fails before, and until players have it they
+   can't build, make tools or mine. Tell them to run `town update`.
+
+Nobody has to sign in again, unless you go back (below).
+
+**Never skip a backup** (steps 1 and 4). There is no way back but that: the old town is gone, and the backend refuses an
 earlier release while the new town is there. To go back, with the admin connection and key set as above (tried on a local backend):
 
 1. `npx convex run testing:wipeAllTables`, and wait until `npx convex data worldStatus` and
    `npx convex data characters` say there are none. This removes the sign-ins too: the backup has them.
-2. Deploy the earlier release (Actions > **Deploy (production)**, with its tag).
+2. Deploy the earlier release: on production, Actions > **Deploy (production)** with its tag. Staging runs only `main`, so there merge a pull request
+   that reverts the change, with `SERVER_VERSION` raised once more, as CI asks for that; have it ready, with its checks passed, before step 1. (That way
+   has not been tried.)
 3. `npx convex import --replace-all <the backup>.zip`, then `npx convex run testing:kick`.
 
 Import the backup only once the earlier release is deployed: the new one would clear the old town again.
