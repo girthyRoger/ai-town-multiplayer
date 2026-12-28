@@ -251,7 +251,7 @@ test('the books on building tell the whole rule of where one may build (ground.t
 
 test('a book is no longer than an agent can afford to read, and reads as sentences', () => {
   for (const book of ALL) {
-    expect({ book, fits: wholeText(book).length <= LONGEST }).toEqual({ book, fits: true });
+    expect({ book, over: Math.max(0, wholeText(book).length - LONGEST) }).toEqual({ book, over: 0 });
     for (const { line } of linesOf(book)) expect(line).toMatch(/^[A-Z\d].*\.$/);
     expect(wholeText(book)).not.toMatch(/undefined|NaN|Infinity|\[object|  /);
   }
