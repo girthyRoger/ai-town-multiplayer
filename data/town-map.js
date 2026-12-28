@@ -869,6 +869,8 @@ export const things = [
   { id: "board:1", kind: "board", cells: [[28,25],[29,25]] },
   { id: "fishing-spot:1", kind: "fishing spot", cells: [[38,37]], near: "lake" },
   { id: "fishing-spot:2", kind: "fishing spot", cells: [[21,14]], near: "waterfall" },
+  { id: "fishing-spot:3", kind: "fishing spot", cells: [[28,14]], near: "pond" },
+  { id: "fishing-spot:4", kind: "fishing spot", cells: [[22,24]], near: "stream" },
   { id: "copper-rock:10,39", kind: "copper rock", cells: [[10,39]] },
   { id: "copper-rock:13,42", kind: "copper rock", cells: [[13,42]] },
   { id: "copper-rock:12,39", kind: "copper rock", cells: [[12,39]] },
