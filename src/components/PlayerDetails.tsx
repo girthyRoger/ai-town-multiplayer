@@ -47,7 +47,7 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
   const meters = NEED_METERS.flatMap((need) => need.value(player) ?? []).length;
   return (
     <div className="flex gap-3 items-stretch">
-      <div className="portrait-box shrink-0 flex items-end justify-center overflow-hidden w-[134px] h-[134px]">
+      <div className="portrait-box shrink-0 flex items-end justify-center overflow-hidden w-[134px] min-h-[134px]">
         {look && <Pixels name={`portrait-${look}`} w={64} h={64} />}
       </div>
       <div className="ui-inset flex-grow min-w-0 flex flex-col justify-evenly items-start">
