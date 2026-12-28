@@ -248,6 +248,7 @@ import { isFurniture } from './aiTown/furniture';
 import { planPlace } from './aiTown/furnishing';
 import { hireDef, jobDef, offerActions, offersKnown, offersView, tradeDef } from './api/offers';
 import { allowDef, disallowDef } from './api/permissions';
+import { answerChangeDef, changeDef } from './api/terms';
 import { myPosts, postsToTake } from './aiTown/jobPosts';
 import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
@@ -1696,6 +1697,9 @@ export const sellOrRefuse = internalMutation({
 export const trade = mutation(tradeDef);
 export const hire = mutation(hireDef);
 export const job = mutation(jobDef);
+// Changing what two have agreed on, a job or a debt (town-g8u.24): api/terms.ts.
+export const change = mutation(changeDef);
+export const answerChange = mutation(answerChangeDef);
 
 // Pay a debt of my own (town-g8u.2), by its number, or by whom I owe if it is a single one: all that is still
 // owed on it, or `count` of it, in coins or out of my arms, to the other within reach. They need not agree, and

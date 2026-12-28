@@ -5,7 +5,7 @@
 // One is offered, taken, declined and over as a trade is, by the rules in trades.ts: an offer with a `job` on it, whose maker's side is
 // what is paid as it is taken. It is taken, then, by its worker, who starts it, by the first cell of what the town counts or by
 // saying so; and it is over once its hirer accepts it, or it is called off, or the chapter ends. What is owed for it from then on
-// is a debt (debts.ts), of the job's own number, by no day.
+// is a debt (debts.ts), of the job's own number, by no day unless the two agree on one. How they change what they agreed is in terms.ts.
 //
 // They are kept in the world, by character, so a job stands while either of the two is away; the next chapter starts with none.
 // The rules here work on plain data, as in debts.ts, so the engine and the player API decide in the same way.
@@ -17,7 +17,7 @@ import { chapterToday } from './debts';
 import type { Debt } from './debt';
 import { amountText } from './debtWords';
 import { isOpenJob } from './job';
-import type { BoardJob, CountedDoing, Job, JobHow, JobSide, JobState, JobTold } from './job';
+import type { BoardJob, CountedDoing, Job, JobHow, JobSide, JobState, JobTerms, JobTold } from './job';
 import { jobText } from './jobWords';
 import type { Offer } from './trades';
 
@@ -27,10 +27,10 @@ type Working = Pick<Town['world'], 'jobs' | 'debts'>;
 /** The next number of the chapter: debts, jobs, and those put up on the board, are numbered in one series. */
 export const nextNumber = ({ jobs, debts, posts }: Pick<Town['world'], 'jobs' | 'debts' | 'posts'>) => Math.max(0, ...[...jobs, ...debts, ...posts].map((x) => x.number)) + 1;
 
-/** Something has become of a job, `job` as it is now; `by`: which of its two did it, if either. */
-export type JobHappened = { what: 'job'; how: JobHow; job: Job; by?: JobSide };
+/** Something has become of a job, `job` as it is now; `by`: which of its two did it, if either; `was`: as it was before they did. */
+export type JobHappened = { what: 'job'; how: JobHow; job: Job; by?: JobSide; was?: Job };
 
-const other = (side: JobSide): JobSide => (side === 'hirer' ? 'worker' : 'hirer');
+export const other = (side: JobSide): JobSide => (side === 'hirer' ? 'worker' : 'hirer');
 const keep = (world: Working, job: Job) => void (world.jobs = world.jobs.map((j) => (j.number === job.number ? job : j)));
 
 /** An offer of a job is taken: it is written down. */
@@ -58,31 +58,39 @@ export function countWork(world: Working, { worker, owner, doing, crop, count }:
 /** The chapter has ended: what is not accepted by then is not finished. */
 export const leftUnfinished = (world: Working): JobHappened[] =>
   world.jobs.filter(isOpenJob).map((job) => {
-    const now: Job = { ...job, state: 'unfinished' };
+    const { change: _, ...rest } = job;
+    const now: Job = { ...rest, state: 'unfinished' };
     keep(world, now);
     return { what: 'job', how: 'unfinished', job: now };
   });
 
 /** What is still owed for a job once it is accepted; undefined: nothing. */
-const stillOwed = (debts: Debt[], { number }: Job) => {
+const stillOwed = (debts: Debt[], { number }: Job): BoardJob['owes'] => {
   const debt = debts.find((d) => d.number === number);
-  return debt?.left ? { what: debt.what, count: debt.left } : undefined;
+  if (!debt?.left || debt.state === 'letGo') return undefined;
+  const { what, left, by, state } = debt;
+  return { what, count: left, ...(by === undefined ? {} : { by }), ...(state === 'overdue' ? { overdue: true } : {}) };
 };
 
 /** What one of its two is told of what has become of a job. */
-export function jobTold({ how, job }: Pick<JobHappened, 'how' | 'job'>, side: JobSide): JobTold {
+export function jobTold({ how, job, was }: Pick<JobHappened, 'how' | 'job' | 'was'>, side: JobSide): JobTold {
   const { number, work, by, done, access, now, after } = job;
   return {
     news: 'job', how, number, with: job[other(side)].name, mine: side === 'hirer', work, by, done,
     ...(how === 'taken' && access ? { access } : {}),
     ...(how === 'taken' && now ? { paid: now } : {}),
     ...(how === 'accepted' && after ? { owes: after } : {}),
+    ...(how === 'changeAsked' && job.change ? { was: termsOf(job), terms: job.change.terms } : {}),
+    ...(how === 'changed' && was ? { was: termsOf(was), terms: termsOf(job), ...(job.ready && !was.ready ? { ready: true } : {}) } : {}),
+    ...((how === 'changeAsked' || how === 'askedOff') && was && (was.askedOff ?? was.change?.from) === side ? { instead: true } : {}),
   };
 }
+/** What its two have agreed on, and can change (terms.ts). */
+export const termsOf = ({ work, by, access, after }: JobTerms): JobTerms => ({ work, by, access, ...(after ? { after } : {}) });
 /** Which of the two is told of it: not who did it, who has been answered. */
 export const toldOf = ({ how, by }: JobHappened): JobSide[] => (how === 'taken' ? [] : by ? [other(by)] : ['hirer', 'worker']);
 
-const sideOf = (job: Job, character: string | undefined): JobSide | undefined => (job.hirer.character === character ? 'hirer' : job.worker.character === character ? 'worker' : undefined);
+export const sideOf = (job: Job, character: string | undefined): JobSide | undefined => (job.hirer.character === character ? 'hirer' : job.worker.character === character ? 'worker' : undefined);
 
 // ---------------------------------------------------------------------------
 // What the two do about one
@@ -105,7 +113,7 @@ export function planJob(world: Working, character: string | undefined, number: n
   if (!job || !by) return { ok: false, reason: 'noJob' };
   if (!isOpenJob(job)) return { ok: false, reason: 'closed', job, owes: stillOwed(world.debts, job) };
   const cant = (reason: 'role' | 'counted' | 'again' | 'notAsked'): JobPlan => ({ ok: false, reason, job });
-  const { askedOff: asked, ...rest } = job;
+  const { askedOff: asked, change, ...rest } = job;
   const can = (how: JobHow, becomes: Job): JobPlan => ({ ok: true, job, how, becomes, by });
   switch (what) {
     case 'started':
@@ -121,17 +129,18 @@ export function planJob(world: Working, character: string | undefined, number: n
       // Before it is started either may, and after that both have to; but nobody waits for one whose character is gone.
       if (!job.started || job[other(by)].gone) return can('calledOff', { ...rest, state: 'calledOff' });
       if (asked === by) return cant('again');
-      return asked ? can('agreedOff', { ...rest, state: 'calledOff' }) : can('askedOff', { ...job, askedOff: by });
+      return asked ? can('agreedOff', { ...rest, state: 'calledOff' }) : can('askedOff', { ...rest, askedOff: by });
     case 'keep':
+      if (change) return can(change.from === by ? 'changeWithdrawn' : 'changeKept', rest);
       return asked ? can(asked === by ? 'withdrawn' : 'kept', rest) : cant('notAsked');
   }
 }
 
 /** Does it. Accepted, what was to be paid after is owed from now on, by no day. */
-export function applyJob(world: Town['world'], { how, becomes, by }: JobPlan & { ok: true }): Array<JobHappened | DebtHappened> {
+export function applyJob(world: Town['world'], { how, job: was, becomes, by }: JobPlan & { ok: true }): Array<JobHappened | DebtHappened> {
   keep(world, becomes);
   const { number, hirer, worker, after, offer } = becomes;
-  if (how !== 'accepted' || !after) return [{ what: 'job', how, job: becomes, by }];
+  if (how !== 'accepted' || !after) return [{ what: 'job', how, job: becomes, by, was }];
   const debt: Debt = { number, owes: hirer, owed: worker, ...after, left: after.count, made: chapterToday(world)!.day, offer, state: 'outstanding' };
   world.debts = [...world.debts, debt];
   return [{ what: 'job', how, job: becomes, by }, { what: 'debtMade', debt }];
@@ -150,12 +159,13 @@ export function jobsView(world: Pick<Town['world'], 'jobs' | 'debts' | 'chapterN
     .sort((a, b) => Number(isOpenJob(b)) - Number(isOpenJob(a)) || a.by - b.by || a.number - b.number)
     .map((job) => {
       const mine = job.hirer.character === character;
-      const { number, work, by, access, now, after, done, started, ready, state } = job;
+      const { number, work, by, access, now, after, done, started, ready, change, state } = job;
       const owes = state === 'accepted' ? stillOwed(world.debts, job) : undefined;
       return {
         number, mine, with: { name: job[mine ? 'worker' : 'hirer'].name }, work, by, access, done, state,
         ...(now ? { now } : {}), ...(after ? { after } : {}), ...(started ? { started } : {}), ...(ready ? { ready } : {}), ...(owes ? { owes } : {}),
         ...(isOpenJob(job) && today && job.by < today.day ? { overdue: true } : {}),
+        ...(change ? { change: { mine: (change.from === 'hirer') === mine, ...change.terms } } : {}),
         text: jobText(job, mine, today?.day, owes),
         actions: jobActions(world, character, job),
       };
@@ -208,7 +218,7 @@ export function jobRefusal(plan: JobRefusal, number: number, what: JobDo, charac
     case 'again':
       return what === 'callOff' ? `You have asked to call off job ${number} already. ${name} has not agreed yet.` : what === 'done' ? `${job.work.doing !== 'own' && job.done >= job.work.count ? `Job ${number} is done already` : `You have said already that job ${number} is done`}. ${name} has not accepted it yet.` : `You have started on job ${number} already.`;
     case 'notAsked':
-      return `Nobody asks to call off job ${number}.`;
+      return `Nobody asks to call off or change job ${number}.`;
   }
 }
 

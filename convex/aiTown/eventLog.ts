@@ -51,7 +51,8 @@ import { Lapsed, MOVED_ASIDE, builtText, lapsedText } from './builds';
 import { TREE_GREW } from './trees';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
-import type { DebtNews, DebtState } from './debt';
+import type { DebtChange, DebtNews, DebtState, DebtTerms } from './debt';
+import type { DebtSide } from './debts';
 import type { Overdue } from './debts';
 import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
@@ -97,8 +98,9 @@ export type LogData =
   // offer; `characters`: both, in that order.
   | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side; job?: JobTerms }
   | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; job?: JobTerms; end: End }
-  // What became of a job (town-g8u.22): `job`, its number in the chapter; `characters`: the hirer, and the worker; `by`: which of them did it.
-  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow | 'posted' | 'cancelled'; work: JobWork; done: number; by?: JobSide }
+  // What became of a job (town-g8u.22): `job`, its number in the chapter; `characters`: the hirer, and the worker; `by`: which of them did it;
+  // `terms`: what they ask to change it to, or it is now (town-g8u.24).
+  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow | 'posted' | 'cancelled'; work: JobWork; done: number; by?: JobSide; terms?: JobTerms }
   // A deal at a counter (town-beo.21): `playerId` bought there, or brought what was asked for; `characters`: theirs, and whose the wares or the order were.
   | { kind: 'dealt'; playerId: string; characters: string[]; counter: string; gave: Side; got: Side }
   // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
@@ -108,6 +110,8 @@ export type LogData =
   // the day of the chapter; `through`: the town (town-g8u.3).
   | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number; through?: boolean }
   | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by?: number; was: DebtState; state: DebtState }
+  // What one of its two, `by`, did about a change to one (town-g8u.24): `left` and `day` are what was owed, and by when, before it; `to`: what they ask for, or it is now.
+  | { kind: 'debtChange'; debt: number; characters: string[]; how: DebtChange; by: DebtSide; what: string; left: number; day?: number; to?: DebtTerms }
   // Out of what the town keeps for them, `left` of it still kept; and bread it kept that has spoiled (town-g8u.3).
   | (Doer & { kind: 'collected'; what: string; count: number; left: number })
   | { kind: 'keptLost'; character: string; what: string; count: number }
@@ -1271,6 +1275,7 @@ export function tellEvent(
     case 'debtMade':
     case 'debtPaid':
     case 'debtMoved':
+    case 'debtChange':
     case 'jobMoved':
     case 'collected':
     case 'keptLost':
