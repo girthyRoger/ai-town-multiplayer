@@ -127,8 +127,10 @@ describe('take down', () => {
     for (const table of ['stored', 'counters']) for (const { _id } of t.rows(table as any)) await t.db.delete(_id);
     await t.db.patch(t.rows('placed').find((r) => r.id === HEARTH)._id, { state: undefined });
     await t.db.patch(t.worldId, { stacks: [] });
-    expect(await t.refused('Bram', takeDown)).toBe("Your house can't be taken down until it is empty. Still there: a bed that somebody has paid for tonight.");
+    expect(await t.refused('Bram', takeDown)).toBe("Your house can't be taken down until it is empty. Still there: a bed that somebody has paid for tonight; 2 chests (town grab takes furniture up).");
     await t.db.patch(bed._id, { guest: undefined });
+    expect(await t.refused('Bram', takeDown)).toMatch(/Still there: a bed and 2 chests \(town grab/);
+    for (const { _id } of t.rows('placed').filter((r) => ['bed', 'chest'].includes(r.kind))) await t.db.delete(_id);
     expect(await t.as('Bram', takeDown)).toMatchObject({ did: 'taken down', kind: 'house' });
   });
 

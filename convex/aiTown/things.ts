@@ -15,7 +15,7 @@ import type { Actor } from './actor';
 import type { Town } from './command';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, planTakeBack, waterSource } from './containers';
@@ -27,6 +27,8 @@ import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
+import { mayTakeUp } from './furnishing';
+import { isFurniture } from './furniture';
 import { mayEmpty, mayUse, ownedText } from './homes';
 import { LEAN_TO, STRAW_BED } from './builds';
 import { canBeSleptIn } from './shelter';
@@ -75,9 +77,9 @@ export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thi
 export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind) || isReadable(kind) || Object.hasOwn(TOLD, kind);
 
 // The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
-// (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of.
+// (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of, but for furniture that does nothing yet.
 const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE, FIREPLACE];
-export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || Object.hasOwn(TELLERS, kind);
+export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || (Object.hasOwn(TELLERS, kind) && !isFurniture(kind));
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, or in BUILDS or FITTINGS if players build it; one
@@ -117,7 +119,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [STUMP]: { names: [STUMP, 'stumps', 'tree stump'], height: 0 },
   // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
   // Among them open water (town-ryd.4, water.ts), which is no stack but is carried as one.
-  ...Object.fromEntries(Object.entries(STACK_KINDS).map(([kind, { names }]) => [kind, { names, height: 0 }])),
+  // A bed is as tall there as where it stands: a fitting's row is its.
+  ...Object.fromEntries(Object.entries(STACK_KINDS).filter(([kind]) => !isFurniture(kind)).map(([kind, { names }]) => [kind, { names, height: 0 }])),
   [SOIL]: { names: ['tilled soil', 'soil', 'field', 'fields'], height: 0 },
 };
 /** Whether there is such a kind; one a map has and the game does not is told of to nobody. */
@@ -562,6 +565,10 @@ export function thingsInView(opts: {
       const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind, undefined, (t) => mayEmpty(placed, t, viewer)).ok);
       own = { ...own, actions: [...own.actions, ...back.map((kind) => `grab ${kind}`)] };
     }
+    // A chest is taken up empty, and what is in it is not told here.
+    if (!stack && hands && knows(opts.contract, FURNITURE_CONTRACT) && !isStore(thing.kind) && mayTakeUp(placed, thing, viewer) && withinReach(opts.from, thing) && !viewer.carrying && !opts.sleeperOf?.(thing.id) && !lettingOf(thing)?.taken) {
+      own = { ...own, actions: [...own.actions, `grab ${thing.kind}`] };
+    }
     const letting = lettingOf(thing);
     if (letting) {
       // Whose it is, and what they ask, is told to a CLI that can ask it; what is to be paid, to any that can pay (town-r1r.4).
@@ -669,14 +676,15 @@ export const theThing = (t: Pick<ThingInView, 'kind' | 'near'> & { id?: string }
  */
 export function describeThing(t: ThingInView, contract: string | undefined): string {
   const itself = t.kind === WINDMILL && t.near;
-  const what = itself ? theThing(t) : t.kind === WATER ? t.kind : isStackKind(t.kind) ? pileTold({ kind: t.kind, count: t.count ?? 0 }) : aThing(kindName(contract, t.kind));
+  const what = itself ? theThing(t) : t.kind === WATER ? t.kind : isStackKind(t.kind) && !isFurniture(t.kind) ? pileTold({ kind: t.kind, count: t.count ?? 0 }) : aThing(kindName(contract, t.kind));
   return `${what} ${whereTold(contract, itself ? { ...t, near: null } : t)}`;
 }
 
 const bareName = (query: string) => query.trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');
 /** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */
-export function kindOf(query: string): string | null {
+export const kindOf = (query: string): string | null => kindsOf(query)[0] ?? null;
+/** All that it may mean: the draughts table is called a table, as a piece of furniture is. */
+export function kindsOf(query: string): string[] {
   const q = bareName(query);
-  for (const [kind, def] of Object.entries(THING_KINDS)) if (def.names.includes(q)) return kind;
-  return null;
+  return Object.keys(THING_KINDS).filter((kind) => THING_KINDS[kind].names.includes(q));
 }

@@ -4,13 +4,14 @@ import { BUILDS } from './builds';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { coinsTown } from './coinsTown.forTests';
 import { FITTINGS } from './fittings';
+import { isFurniture } from './furniture';
 import { isStackKind } from './stacks';
 import { TELLERS, ThingTold } from './tellers';
 import { THING_KINDS, isCoinsThing, kindOf, thingsInView } from './things';
 import { TOLD, kindFor } from './toldKinds';
 
 const NEWEST = SERVED_CONTRACTS[0];
-const KINDS = Object.keys(THING_KINDS).filter((kind) => !isStackKind(kind));
+const KINDS = Object.keys(THING_KINDS).filter((kind) => !isStackKind(kind) || isFurniture(kind));
 /** Those that a released CLI has words for. */
 const RELEASED = [
   'berry bush', 'draughts table', 'door', 'barrel', 'stand', 'board', 'bookshelf', 'windmill', 'fishing spot', 'fire pit', 'tree', 'stump', 'tilled soil', 'oven', 'bed', 'chest',
@@ -36,9 +37,9 @@ test('whatever is built or fitted is a kind of thing; a building is found by its
   expect(['smithy', 'house', 'mill', 'bakery', 'sawmill'].map(kindOf)).toEqual([null, null, null, null, null]);
 });
 
-test('no two kinds share a name, but for the berries on a bush and those that were picked', () => {
+test('no two kinds share a name, but for the berries on a bush and those that were picked, and the draughts table, which is called a table and chairs too', () => {
   const names = Object.values(THING_KINDS).flatMap((k) => k.names);
-  expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual(['berries']);
+  expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual(['table', 'chair', 'chairs', 'berries']);
 });
 
 describe('a kind that came with building', () => {

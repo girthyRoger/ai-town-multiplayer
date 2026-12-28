@@ -15,7 +15,7 @@ import { CRITICAL_AT, LOW_AT } from './aiTown/needs';
 import { CROPS } from './aiTown/soil';
 import { berriesOf } from './aiTown/things';
 import { SERVED_CONTRACTS } from './contract';
-import { bake, build, buy, chop, door, drop, eat, grab, harvest, look, make, mill, mine, move, moveTo, plant, put, saw, sleep, smelt, stock, till, water } from './town';
+import { bake, build, buy, chop, door, drop, eat, grab, harvest, look, make, mill, mine, move, moveTo, plant, place, put, saw, sleep, smelt, stock, till, water } from './town';
 import { memoryDb } from './util/memoryDb.forTests';
 import { hashSecret } from './util/signIn';
 
@@ -296,6 +296,7 @@ test('from bare hands to a night in their own bed by a lit hearth: a smithy, a s
   await act(build, { kind: 'workbench' });
   await wood(4, forge);
   await to('workbench');
+  const atBench = { ...self().position };
   for (const what of ['wooden pickaxe', 'mallet']) await act(make, { what });
   await act(build, { kind: 'smithy', ...forge, confirm: true });
   await raise(...[15, 15, 15, 15].map((count) => () => wood(count, forge)));
@@ -349,9 +350,14 @@ test('from bare hands to a night in their own bed by a lit hearth: a smithy, a s
   await raise(planks, planks, nails);
 
   await planks();
+  await to(atBench);
+  await act(put, { kind: 'workbench' });
+  if (self().carrying) await act(drop);
+  await act(make, { what: 'bed' });
+  expect(self().carrying).toMatchObject({ kind: 'bed', count: 1 });
+  await to(frontOf(plot));
   await into("Bram's house");
-  await act(build, { kind: 'bed' });
-  await raise(async () => {});
+  await act(place);
   await into(null);
   await wood(5, plot);
   await into("Bram's house");

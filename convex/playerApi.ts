@@ -10,7 +10,8 @@ import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { findTarget, visiblePlayerIds } from './aiTown/vision';
 import { groundOf } from './aiTown/mapRefresh';
-import { Carrying, Stack, checkCount, dropAll, spills } from './aiTown/stacks';
+import { isFurniture } from './aiTown/furniture';
+import { Carrying, Stack, checkCount, dropAll, knowsStack, spills } from './aiTown/stacks';
 import { positionAt } from './aiTown/movement';
 import { goesOnWith, workOf, workerAt } from './aiTown/crafting';
 import { closeEnough } from './aiTown/conversation';
@@ -93,7 +94,7 @@ const whereIn = (t: Pick<ThingInView, 'id' | 'kind'>, { inside }: Pick<WorldPlay
 // No store of theirs within reach: whose the one there is, or else pointing to the nearest in view.
 export function refuseNoStoreInReach(contract: string | undefined, world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState): never {
   const { placed } = carry.town.world;
-  const stores = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry).filter((t) => isStore(t.kind)) : [];
+  const stores = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry).filter((t) => isStore(t.kind) && t.count === undefined) : [];
   const next = stores.find((t) => mayUse(placed, whereIn(t, me), me));
   const [nearest] = stores;
   if (nearest && !mayUse(placed, whereIn(nearest, me), me) && withinReach(me.position, nearest)) throw new ConvexError(notTheirsText(placed, whereIn(nearest, me)));
@@ -143,6 +144,8 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
 export const asTold = <T extends { kind: string }>(contract: string | undefined, things: T[]): T[] =>
   things.flatMap((t) => {
     const kind = kindFor(contract, t.kind);
+    // A bed that lies on the ground is goods, which an older CLI is not told of, though it is of beds.
+    if (isFurniture(t.kind) && (t as { count?: number }).count !== undefined && !knowsStack(contract, t.kind)) return [];
     return kind ? [{ ...t, kind }] : [];
   });
 

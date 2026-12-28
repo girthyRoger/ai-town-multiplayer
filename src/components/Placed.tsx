@@ -1,15 +1,16 @@
 import * as PIXI from 'pixi.js';
 import { AnimatedSprite, Container, Graphics, Sprite } from '@pixi/react';
-import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { BUILDS, LEAN_TO, STRAW_BED, closedBy } from '../../convex/aiTown/builds.ts';
 import type { Cells } from '../../convex/aiTown/cells.ts';
+import { FITTINGS } from '../../convex/aiTown/fittings.ts';
 import type { Placed as PlacedThing } from '../../convex/aiTown/placed.ts';
 import { strawOf } from '../../convex/aiTown/shelter.ts';
 import type { ThingState } from '../../convex/aiTown/things.ts';
 import type { WorldMap } from '../../convex/aiTown/worldMap.ts';
-import { PUBLIC_HOUSE, buildingStage, isBuilding, isRunDown } from '../buildings.ts';
+import { PUBLIC_HOUSE, buildingStage, facingOf, isBuilding, isRunDown } from '../buildings.ts';
 import { useArt } from '../hooks/useArt.ts';
-import { BuildingStage, Drawn, FIRE_PICTURES, STRAW_IN_LEAN_TO, buildingPicture, thingPicture } from '../pictures.ts';
+import { BuildingStage, Drawn, FIRE_PICTURES, LIGHTS, STRAW_IN_LEAN_TO, THING_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
 import { Fire } from './Fires.tsx';
 import { MAP_SHEETS, SPRITE_SPEED } from './PixiStaticMap.tsx';
 import { loadSpritesheet } from './spritesheets.ts';
@@ -77,6 +78,15 @@ export function SmallThing({ picture: { name, x, y, w, h } }: { picture: Drawn }
   return picture ? <Sprite texture={picture} x={x} y={y} /> : <Graphics draw={drawPlain} />;
 }
 
+/** What is lit, frame after frame, over how it is unlit without them. */
+function Light({ kind }: { kind: string }) {
+  const { name, frames: count, x, y, w, h } = LIGHTS[kind];
+  const art = useArt(name);
+  const frames = useMemo(() => (art ? Array.from({ length: count }, (_, i) => new PIXI.Texture(art.baseTexture, new PIXI.Rectangle(i * w, 0, w, h))) : undefined), [art, count, w, h]);
+  if (frames) return <AnimatedSprite textures={frames} isPlaying animationSpeed={SPRITE_SPEED} x={x} y={y} />;
+  return art === undefined ? null : <SmallThing picture={THING_PICTURES[kind]} />;
+}
+
 type Standing = Pick<PlacedThing, 'id' | 'kind' | 'x' | 'y' | 'site' | 'owner' | 'area'>;
 
 /** What of a lean-to is under whoever sleeps in it: its shadow, and the straw, if there is any. */
@@ -101,9 +111,10 @@ function Look({ thing, placed, states, tileDim }: { thing: Standing; placed: Rea
       </Building>
     );
   }
+  if (!site && Object.hasOwn(LIGHTS, kind)) return <Light kind={kind} />;
   if (kind === LEAN_TO && !site) return <UnderLeanTo id={thing.id} placed={placed} />;
   // Straw that is being laid in a lean-to.
-  const picture = kind === STRAW_BED && thing.area !== undefined ? STRAW_IN_LEAN_TO : thingPicture(thing, states);
+  const picture = kind === STRAW_BED && thing.area !== undefined ? STRAW_IN_LEAN_TO : thingPicture(thing, states, facingOf(placed, thing));
   return (
     <Container alpha={site ? UNFINISHED : 1}>
       {picture && <SmallThing picture={picture} />}
@@ -112,7 +123,7 @@ function Look({ thing, placed, states, tileDim }: { thing: Standing; placed: Rea
   );
 }
 
-const bottomOf = ({ kind, y }: Standing) => y + (BUILDS[kind]?.size[1] ?? 1);
+const bottomOf = ({ kind, y }: Standing) => y + ((BUILDS[kind] ?? FITTINGS[kind])?.size[1] ?? 1);
 
 type Props = { map: WorldMap; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; area: string | undefined };
 

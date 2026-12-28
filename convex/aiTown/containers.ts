@@ -11,7 +11,7 @@ import { FOODS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { bring, wantsOf } from './building';
-import { BUILDING_SITE } from './builds';
+import { BUILDING_SITE, WORKBENCH } from './builds';
 import { ANVIL, FURNACE } from './fittings';
 import { FIREPLACE, FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, hasFire, isLit, logsIn } from './fires';
 import { Recipe, madeIn } from './recipeTable';
@@ -42,6 +42,8 @@ export const CONTAINERS: Record<string, Record<string, number>> = {
   // Neither has a fire of its own (fires.ts): the wood in them is goods as the rest is.
   [FURNACE]: goodsFor(FURNACE),
   [ANVIL]: goodsFor(ANVIL),
+  // What furniture is made of. Tools of wood are made out of the arms.
+  [WORKBENCH]: goodsFor(WORKBENCH),
 };
 /** How many of a kind of stack a kind of thing holds; 0: it doesn't take it. */
 export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind] ?? 0;
