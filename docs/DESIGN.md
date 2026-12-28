@@ -16,7 +16,7 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   with "AI Town" in a small panel at the top left and a slim footer (music, the art credits, AI Town,
   Convex, the server version). Clicking or tapping a character opens their sheet (town-3fb.11): portrait, name, a
   health bar for those who have health, an energy meter for players who rest and a hunger meter (full when well fed),
-  all in the art pack's bar style with no numbers, the coins they hold now, their mood as a face and a word with what it is
+  all in the art pack's bar style with no numbers, the good days they have had, in a chapter won by them, the coins they hold now, their mood as a face and a word with what it is
   made of (plus or minus and a word or two each, two marks for what moves it a lot), under the word one line that says what life they are used to
   (town-eno.18), and what they are doing, with the tools on
   their belt. Under that are three
@@ -445,7 +445,7 @@ page show them.
 
 A CLI player's mood (`mood.ts`, town-eno.2) comes of their feelings, what has happened to them
 lately, and of what life they are used to (town-eno.20). It is told as one of five words, miserable, low, neutral, content or happy, never as the number
-behind it. **It changes how long timed work takes** (see Mood and the speed of work), and nothing else: not needs, walking,
+behind it. **It changes how long timed work takes** (see Mood and the speed of work), and, where good days count, their score (see The chapter), and nothing else: not needs, walking,
 what can be done or what others see.
 It replaces the probe (town-eno.1), one number that things moved and that drifted back.
 
@@ -564,6 +564,9 @@ choice.
 - **Company** is still sent as a need, `social`, to every CLI; one that shows feelings can leave it out there.
 
 #### Mood and the speed of work
+
+In a chapter won by good days, and after it until another starts, mood changes nothing here, and nothing is said of it: the happy would earn faster and
+pull further ahead (town-eno.15; `moodSpeedsWork`). A job begun before keeps its pace, and the books leave out their sentence on spirits. Otherwise:
 
 A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED` in `convex/aiTown/workSpeed.ts`).
 
@@ -1515,7 +1518,8 @@ go to 0 when a chapter starts (see The chapter), and are gone when their charact
   on the board (see The board).
 - **Their own standing** (`standing`, contract 0.4.10, town-3fb.7; `standingView` in `chapter.ts`): `{ coins, chapter,
   text }`, `chapter` being `{ day, days }`, with `last: true` on the last day, or null when none runs. `text` is
-  ready to print: "Coins: 14. Day 12 of 168.", "Coins: 14. Day 168 of 168, the last." or "Coins: 14." It is
+  ready to print: "Coins: 14. Day 12 of 168.", "Coins: 14. Day 168 of 168, the last." or "Coins: 14."; in a chapter won by good days, "Good days: 34. Day 40 of 168. Coins: 14.", with
+  `goodDays`. It is
   in every wake beside `needs`, the ten-minute one included, but left out during a conversation, as mood is (a wake
   comes with every line spoken); and on `me` in `look` at any time, a conversation included. It gives numbers
   only: no other character's coins, no place among them, no way to gain any. Coins changing and the
@@ -1716,6 +1720,8 @@ the only place where a player is told another's coins.
   newly for sale or wanted at a counter, by whose it is. At most three are named, those never named to them first, and then it says how many more are new. What is not new is counted: "There are still 3 notices."
   All of it is new until they `read` the board, which clears it (`boardSeen`, a row a character). Only what is named for the first time interrupts; else the event waits for the next one.
   Their own is left out, a renewed notice and other counts or prices are no news, and debts are not told of. With nothing on the board by others it is told as any thing is. Nobody is told of the board from elsewhere.
+- **The standings** of a chapter won by good days (town-3fb.17) have those in place of coins, "1. Rosa: 34 good days", under "Day 12 of 168. Good days as of this
+  morning:", with `byGoodDays` on the section and `goodDays` for each. Nobody's coins, and nobody's mood, are on the board then. The rest is alike:
 - **The standings** list the characters with most coins first; equal coins share a place (1, 2, 2, 4), in order of
   name. During a chapter they are those who have been in the town in it, in the town now or not; with no chapter
   yet, all who have ever been in the town. Nothing is said of who is in the town, where, or what they have.
@@ -1845,19 +1851,30 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
 
 ### The chapter
 
-A chapter is 168 town days on the town's clock for which coins count (town-3fb.1; `convex/aiTown/chapter.ts`).
+A chapter is 168 town days on the town's clock for which coins count, or good days (town-3fb.1, town-3fb.17; `convex/aiTown/chapter.ts`).
 With none running, the town works as it does otherwise and says nothing of a chapter.
 
 - **Its days** are the town's days, from morning to morning, so it stands still while the town is paused or
   empty. Day 1 is the town day a chapter starts in, or what is left of it. It is told as a number, "day 12 of
   168", never as a month or a name.
+- **What counts** is its `score` (town-3fb.17), which it is started with and keeps to its end: `coins`, those held as it ends, or
+  `goodDays`, those had by then. A chapter saved with none is of coins, so one that ran before there was a choice goes on as it began.
+  - **A good day** is a town day's worth of time spent content; time spent happy counts twice (`GOOD_SHARE`). Neutral, low and
+    miserable count nothing, and take nothing away. All of the chapter's add up.
+  - **Counted** as time passes (`goodTimeIn`, from `Player.tickFeelings`), by the word for the player's mood, so no moment of the day is worth
+    more than another and parts of days add up. Only time in the town counts, asleep too. A host moving the clock on gives none.
+  - **Kept** as game time, `goodTime`, on the player, and with the character while they are away, as coins are and with the same mark of the
+    chapter: that of an earlier one counts for nothing. A death leaves it as it is. A player has it only in a chapter won by good days, or
+    after one until another starts. Whole days are told (`goodDaysOf`).
+  - **Coins** are earned and spent as ever, and count for nothing in it.
+  - **Mood** changes nothing in how fast work goes from the start of such a chapter until one won by coins starts (see Mood and the speed of work).
 - **Its state** is one value that says which it is (`Chapter` in `chapter.ts`, town-gko.4): `none`, `running` or `ended`,
   the last two with `id`, `firstDay` (the town's day that is its day 1) and `days`. Whatever asks reads that value: the
   engine from `World.chapterNow`, and the player API and the page from the saved world through `loadChapter`.
   - **Its moves** are in one table (`MOVES`): none to running, running to ended, ended to running. Any other is refused,
     with what it is now as the reason (`planMove`). A day passing is no move, nor is a host setting its day; and starting the
     town over is none either: it makes a new town, with no chapter.
-  - **Stored** as before it was one value: in the world as `chapter`, `{ id, firstDay, days, ended? }`, absent when there has
+  - **Stored** as before it was one value: in the world as `chapter`, `{ id, firstDay, days, score?, ended? }`, absent when there has
     been none, and with a character away as the mark `{ id, ended? }`. `loadChapter`, `storedChapter`, `loadMark` and
     `markOf` convert at the edge and are all that reads or writes those forms, so a town deployed over a running chapter carries on.
   - **No day past its last** exists. The town's clock moves on in one place, `World.moveClock`, for the tick and for a host.
@@ -1872,9 +1889,12 @@ With none running, the town works as it does otherwise and says nothing of a cha
 - **Told** by the event kind `chapter` (contract 0.4.10), with `what` and `text`:
   - `began`, with `day` and `days`: "A chapter has begun. It lasts 168 days. What counts is the coins you hold
     when it ends." Told to everyone in the town, asleep too.
+    Of one won by good days, here and in `running`: "What counts is the good days you have by its end: a day content is one, a day happy is two.",
+    with `score` `goodDays`. What makes a day good is not told.
   - `lastDay`, with `day` and `days`, on the last morning: "It is day 168 of 168: the chapter ends with this day."
     There is no other countdown.
-  - `ended`, with `coins`, those this player held: "The chapter has ended. You held 12 coins." Nobody is told how
+  - `ended`, with `coins`, those this player held: "The chapter has ended. You held 12 coins." Or, with `goodDays` too:
+    "The chapter has ended. You had 214 good days." Nobody is told how
     they placed; the final standings are on the board (see The board).
   - `running`, with `day` and `days`, to a character coming into the town (below).
   `began`, `running` and `ended` wake whoever is told, whatever they are doing; `lastDay` scores as being hungry does.
@@ -1894,7 +1914,8 @@ With none running, the town works as it does otherwise and says nothing of a cha
 - **Older CLIs** (contract below 0.4.10) are told nothing of chapters, and their players' coins go to 0 as
   everyone's. One who updates during a chapter is told of it as on coming in (input `tellChapter`), with `beganAway`
   if it began before this visit and after an earlier one (`beganWhileAway`).
-- For a host, `npx convex run testing:startChapter`, `testing:endChapter`, and for trials
+- For a host, `npx convex run testing:startChapter`, which starts one won by good days, or with `'{"score":"coins"}'` by coins, as does a new
+  edition of the town (`USUAL_SCORE`); `testing:endChapter`, and for trials
   `testing:setChapterDay '{"day":167}'`, which makes today that day and tells nobody. For a whole first day,
   start the chapter right after `testing:startDay`. `testing:startOver` and `testing:startAgain`
   leave the town with no chapter.

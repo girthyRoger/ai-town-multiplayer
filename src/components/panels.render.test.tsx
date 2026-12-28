@@ -5,6 +5,7 @@ import { BUILDS } from '../../convex/aiTown/builds';
 import { FIRES } from '../../convex/aiTown/fires';
 import { FITTINGS } from '../../convex/aiTown/fittings';
 import type { Placed } from '../../convex/aiTown/placed';
+import { DAY_MS } from '../../convex/aiTown/clock';
 import { STACK_KINDS, STALE_FROM } from '../../convex/aiTown/stacks';
 import { BRAM, person, placedTown, standing } from '../../convex/aiTown/placedTown.forTests';
 import type { ServerGame } from '../hooks/serverGame';
@@ -241,6 +242,17 @@ const onMap = (kind: string) => {
   const thing = { id: `${kind}:1`, kind, cells: [[1, 1]] };
   return renderToStaticMarkup(<ThingPanel thing={thing} worldId={worldId} game={game} />);
 };
+
+test('good days are in place of coins on the board, and beside them on the sheet, where they count (town-3fb.17)', async () => {
+  const { CharacterTop } = await import('./PlayerDetails');
+  answers.market = { board: [{ kind: 'standings', byGoodDays: true, day: 40, days: 168, asOf: 'morning', standings: [{ place: 1, name: 'Rosa', goodDays: 34 }, { place: 2, name: 'Bram', goodDays: 7 }] }], notices: [] };
+  const board = onMap('board');
+  expect(read(board)).toMatch(/Day 40 of 168.*Good days.*Rosa.*34.*Bram.*7.*as of this morning/);
+  expect(board).not.toContain('coin');
+  const sheet = (own: object) => renderToStaticMarkup(<CharacterTop game={gameOf([person('p:1', 5, 5, { coins: 12, ...own })])} playerId={'p:1' as any} />);
+  expect(read(sheet({ goodTime: 34.5 * DAY_MS }))).toMatch(/34.*good days.*12/);
+  expect(read(sheet({}))).not.toContain('good day');
+});
 
 test('the notices are on the board after the standings, each with its writer, as the plain text that it is', () => {
   const board = [{ kind: 'standings', standings: [{ place: 1, name: 'Rosa', coins: 12 }], asOf: 'morning' }];
