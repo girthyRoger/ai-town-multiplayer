@@ -20,7 +20,7 @@ import type { Actor } from './actor';
 import { takeTool, toolFor, toolSpeed } from './belt';
 import { heldIn, setHeld, thingsInReach, usable } from './containers';
 import type { CraftEndReason, Crafting, Making, Raw } from './crafting';
-import { hasFire, isLit, worksAs } from './fires';
+import { burnsLogs, isLit, stoke, worksAs } from './fires';
 import { lying } from './putBy';
 import { FIRST_MADE, RECIPES, Recipe, outOfArms } from './recipeTable';
 import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } from './stacks';
@@ -64,7 +64,7 @@ function useUp(recipe: Recipe, states: States, id: string) {
 const lacksTool = ({ needs }: Recipe, who: Actor) => !!needs && !toolFor(who, needs);
 /** How fast they do it: as fast as the tool for it is. */
 const speedAt = ({ needs }: Recipe, who: Actor) => (needs ? toolSpeed(who, needs) : 1);
-const isOut = (states: States, thing: Pick<ThingDef, 'id' | 'kind'>) => hasFire(thing.kind) && !isLit(states, thing);
+const isOut = (states: States, thing: Pick<ThingDef, 'id' | 'kind'>) => burnsLogs(thing.kind) && !isLit(states, thing);
 
 /** Why the arms can't take another. A tool that finds no place on the belt or in them goes on the ground (town-p59.8). */
 const noRoom = (makes: string, carrying: Carrying | undefined) =>
@@ -224,7 +224,10 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
       work.went = [...(work.went ?? []), to ?? 'ground'];
     } else who.carrying = together(makes, who.carrying, { count: gives });
     work.done += gives;
-    if (thing) wearByMaking(states, thing);
+    if (thing) {
+      wearByMaking(states, thing);
+      stoke(states, thing);
+    }
     work.left = workTime(recipe.ms, { ...work, speed: speedAt(recipe, who) });
   }
 }

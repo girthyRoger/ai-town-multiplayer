@@ -38,7 +38,7 @@ import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
-import { dayOf, loadChapter } from './aiTown/chapter';
+import { USUAL_SCORE, dayOf, loadChapter, scoreValidator } from './aiTown/chapter';
 import { HOST_KEEPS, isOldEdition } from './aiTown/edition';
 import { humansOf, startTownAgain } from './startAgain';
 import { deleteBatch } from './util/deleteBatch';
@@ -756,6 +756,7 @@ export const startOver = internalMutation({
         health: undefined,
         mood: undefined,
         coins: undefined,
+        goodTime: undefined,
         books: undefined,
         chapter: undefined,
         startedAt: Date.now(),
@@ -839,17 +840,18 @@ async function chapterNow(ctx: MutationCtx) {
 }
 
 // For a host: starts a chapter of 168 town days, today being its day 1: `npx convex run
-// testing:startChapter`. Everyone's coins go to 0, those away included. For a whole first day, start it
+// testing:startChapter`. What counts in it is good days, or with '{"score":"coins"}' the coins held as it ends
+// (town-3fb.17). Everyone's coins go to 0, those away included. For a whole first day, start it
 // right after `testing:startDay`. Refused while one is running.
 export const startChapter = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { score: v.optional(scoreValidator) },
+  handler: async (ctx, { score = USUAL_SCORE }) => {
     const { worldId, chapter, clock } = await chapterNow(ctx);
     if (chapter.state === 'running') {
       const { day, days } = dayOf(chapter, clock);
       throw new Error(`A chapter is running: day ${day} of ${days}. testing:endChapter ends it`);
     }
-    await insertInput(ctx, worldId, 'startChapter', {});
+    await insertInput(ctx, worldId, 'startChapter', { score });
   },
 });
 

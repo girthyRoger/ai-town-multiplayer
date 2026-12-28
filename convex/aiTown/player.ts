@@ -59,7 +59,8 @@ import {
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
-import { hasFire, litFireNear, setLogs } from './fires';
+import { HOME_FEELS, homeWordOf } from './comfort';
+import { burnsLogs, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
 import { payerGone } from './paidFor';
 import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
@@ -129,7 +130,7 @@ import { wearStraw } from './shelter';
 import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { notePurse } from './jobPosts';
@@ -263,6 +264,8 @@ export const serializedPlayer = {
   belt: v.optional(v.array(carryingValidator)),
   // CLI players only (town-3fb.2): a whole number, never below 0.
   coins: v.optional(v.number()),
+  // The game time in good spirits they have had in the chapter, where good days are what counts (town-3fb.17, chapter.ts).
+  goodTime: v.optional(v.number()),
   // The books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
   books: v.optional(v.array(v.string())),
   // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
@@ -321,6 +324,7 @@ export class Player {
   eating?: Eating;
   carrying?: Carrying;
   coins?: number;
+  goodTime?: number;
   books?: string[];
   belt?: Carrying[];
   knowsDebts?: boolean;
@@ -351,6 +355,7 @@ export class Player {
     this.carrying = serialized.carrying;
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
+    this.goodTime = serialized.goodTime;
     this.books = serialized.books;
     this.belt = serialized.belt;
     this.knowsDebts = serialized.knowsDebts;
@@ -551,9 +556,12 @@ export class Player {
     this.feltBefore = [...this.mood.feelings];
   }
 
-  // Game time passes for their feelings, whatever they are doing.
-  tickFeelings(dt: number) {
-    if (this.mood && dt > 0) ageFeelings(this.mood, dt);
+  // Game time passes for their feelings, whatever they are doing; and it was good time, by the mood they were in (town-3fb.17).
+  tickFeelings(game: Game, dt: number) {
+    if (!this.mood || dt <= 0) return;
+    const good = goodTimeIn(game.world.chapterNow, moodWord(this.mood), dt);
+    if (good) this.goodTime = (this.goodTime ?? 0) + good;
+    ageFeelings(this.mood, dt);
   }
 
   // The end of a step: the feelings held under a condition start and end with it, and any that started and that
@@ -605,14 +613,16 @@ export class Player {
       since: now,
       ...(bed ? { thingId: bed.id, from: { ...this.position } } : {}),
       ...(opts.collapsed ? { collapsed: true } : {}),
-      ...spiritsOf(this),
+      ...spiritsOf(this, game.world.chapterNow),
     };
     if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
     if (bed) {
       usePlaced(game.world, bed.id);
       wearStraw(game.world, bed.id);
     }
-    if (litFireNear(game.worldMap.things, game.world.things, game.world.players.values(), this)) this.sleep.byFire = true;
+    if (litFireNear(game.worldMap.things, game.world.things, this)) this.sleep.byFire = true;
+    const home = opts.on === 'bed' ? homeWordOf(game.world.placed, game.world.things, bed?.area) : undefined;
+    if (home) this.sleep.home = home;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -639,8 +649,10 @@ export class Player {
     // there. Woken by hunger, or up by choice, leaves none.
     const feeling = on === 'ground' || on === 'bed' ? SLEPT[on] : undefined;
     const felt = reason === 'rested' && feeling && this.feel(feeling);
-    // That of a fire is one more, and told by an event of its own (settleMood).
+    // That of a fire is one more, and so is that of the home; each is told by an event of its own (settleMood).
     if (reason === 'rested' && this.sleep.byFire) this.feel('sleptByFire');
+    const homely = this.sleep.home && HOME_FEELS[this.sleep.home];
+    if (reason === 'rested' && homely) this.feel(homely);
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
     if (reason === 'rested') guestHasSlept(game.world.placed, this.sleep.thingId, this.human);
@@ -1439,6 +1451,8 @@ export class Player {
     belt?: Carrying[],
     // Their CLI is told of what became of what is theirs.
     takings?: boolean,
+    // The good time they left with, of a chapter that is won by good days.
+    goodTime?: number,
   ) {
     // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
@@ -1446,6 +1460,7 @@ export class Player {
     if (alike) coins = (coins ?? 0) + waiting.count;
     const since = waiting && !alike && waiting.chapter === chapterId(game.world.chapterNow) ? waiting.count : 0;
     const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter }) + since;
+    const goodNow = goodTimeAway(game.world.chapterNow, { goodTime, chapter: was.chapter });
     const fresh = newcomerStats(game.world.clock);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;
@@ -1485,7 +1500,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
+          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(goodNow === undefined ? {} : { goodTime: goodNow }), ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -1512,7 +1527,7 @@ export class Player {
       // Coins of a chapter that is over are not among those they hold now.
       const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
       const learned = deals ? player.learnDebts(game, takings, ofNow) : undefined;
-      for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) {
+      for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, goodTime, isNew: was.isNew, unaware: was.unaware })) {
         if (told.what === 'running') learned?.tellUnpaid();
         tellChapter(game, playerId, told);
       }
@@ -1537,7 +1552,7 @@ export class Player {
     // Who died in the step they leave in: their needs and mood as they were before it are not theirs any more.
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.goodTime === undefined ? {} : { goodTime: this.goodTime }), ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
     if (this.human) notePurse(game.world, this.human, this.coins ?? 0);
     game.world.players.delete(this.id);
   }
@@ -1566,6 +1581,7 @@ export class Player {
       ...(this.carrying ? { carrying: this.carrying } : {}),
       ...(this.belt?.length ? { belt: this.belt } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
+      ...(this.goodTime !== undefined ? { goodTime: this.goodTime } : {}),
       ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),
       ...(this.knowsTakings ? { knowsTakings: true } : {}),
@@ -1721,6 +1737,7 @@ export const playerInputs = {
       moods: v.optional(v.boolean()),
       // And their coins (town-3fb.2), whatever their CLI knows.
       coins: v.optional(v.number()),
+      goodTime: v.optional(v.number()),
       // The chapter they left in; whether this is their first visit, and whether the CLI they come
       // in with is told nothing of chapters (town-3fb.1).
       chapter: v.optional(chapterMarkValidator),
@@ -1758,6 +1775,7 @@ export const playerInputs = {
         args.books,
         args.belt,
         args.takings,
+        args.goodTime,
       );
       return null;
     },
@@ -2137,7 +2155,7 @@ export const playerInputs = {
   setContents: inputHandler({
     args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()), goods: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))) },
     handler: (game, now, { thingId, wood, goods = [], ...held }) => {
-      const fire = game.worldMap.things.find((t) => t.id === thingId && hasFire(t.kind));
+      const fire = game.worldMap.things.find((t) => t.id === thingId && burnsLogs(t.kind));
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
       for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;

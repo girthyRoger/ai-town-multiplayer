@@ -64,6 +64,7 @@ export const COLLAPSE_WAKE_AT = 11;
 // `on`: where (SLEEP_SPOTS); `thingId`: the bed; `since`: game time it started; `collapsed`: they
 // fell asleep where they stood, with their energy at 0; `from`: in a bed, the cell they got in
 // from, where they stand again on waking; `byFire`: a fire burned near them as they fell asleep (fires.ts, town-b4k.12);
+// `home`: the word for the home that the bed is in, as they fell asleep (comfort.ts, town-eno.27);
 // `spirits`: the mood they fell asleep in, which says how fast energy fills (workSpeed.ts).
 export const sleepValidator = v.object({
   on: v.union(v.literal('ground'), v.literal('bed'), v.literal('straw bed'), v.literal('lean-to')),
@@ -72,6 +73,7 @@ export const sleepValidator = v.object({
   since: v.number(),
   collapsed: v.optional(v.boolean()),
   byFire: v.optional(v.boolean()),
+  home: v.optional(v.union(v.literal('bare'), v.literal('plain'), v.literal('comfortable'), v.literal('fine'))),
   ...inSpirits,
 });
 export type Sleep = Infer<typeof sleepValidator>;

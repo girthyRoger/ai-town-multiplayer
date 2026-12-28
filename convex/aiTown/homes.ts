@@ -7,7 +7,8 @@ import type { Actor } from './actor';
 import { coinsText } from './chapter';
 import { capital } from './names';
 import type { Placed } from './placed';
-import type { ThingDef } from './things';
+import type { ThingDef, ThingState } from './things';
+import { HomeWord, homeText, homeWordOf } from './comfort';
 import { LEAN_TO, spotsOf } from './builds';
 import { slotCorner } from './rooms';
 import { LettingOf, lettingTo, ownerOf as rowOwner } from './rents';
@@ -77,12 +78,18 @@ export const bedsToLet = (placed: AllPlaced, lettingOf: LettingOf, sleeperIn: Sl
     .sort((a, b) => a.price - b.price);
 
 /** Those that the board tells of, to anyone. */
-export const bedsOnBoard = (placed: AllPlaced, clock: Clock | undefined, sleeperIn: SleeperIn): BedToLet[] =>
-  bedsToLet(placed, lettingTo({ placed, clock }, undefined), sleeperIn).flatMap(({ house, price }) => {
+export function bedsOnBoard({ placed, states: all }: { placed: AllPlaced; states: ThingState[] }, clock: Clock | undefined, sleeperIn: SleeperIn): BedToLet[] {
+  const states = new Map(all.map((s) => [s.id, s]));
+  return bedsToLet(placed, lettingTo({ placed, clock }, undefined), sleeperIn).flatMap(({ house, price }) => {
     const isLeanTo = house.kind === LEAN_TO;
     const [[x, y]] = isLeanTo ? [[house.x, house.y]] : doorstep(house)?.door ?? [[]];
-    return house.owner && x !== undefined ? [{ owner: house.owner.name, price, x, y, ...(isLeanTo ? { what: LEAN_TO } : {}) }] : [];
+    const home = homeWordOf(placed, states, house.id);
+    return house.owner && x !== undefined ? [{ owner: house.owner.name, price, x, y, ...(isLeanTo ? { what: LEAN_TO } : {}), ...(home ? { home } : {}) }] : [];
   });
+}
 
-/** "a bed to let, 5 coins a night"; "2 beds to let, from 5 coins a night" */
-export const toLetText = (beds: ToLet[]) => (beds.length > 1 ? `${beds.length} beds to let, ${beds[0].price < beds[beds.length - 1].price ? 'from ' : ''}${coinsText(beds[0].price)} a night` : `a bed to let, ${coinsText(beds[0].price)} a night`);
+/** "a bed to let in a plain home, 5 coins a night"; "2 beds to let in a comfortable home, from 5 coins a night". Beds of one building; `home`: its word. */
+export function toLetText(beds: ToLet[], home: HomeWord | undefined): string {
+  const isFrom = beds[0].price < beds[beds.length - 1].price;
+  return `${beds.length > 1 ? `${beds.length} beds` : 'a bed'} to let${home ? ` in ${homeText(home)}` : ''}, ${isFrom ? 'from ' : ''}${coinsText(beds[0].price)} a night`;
+}

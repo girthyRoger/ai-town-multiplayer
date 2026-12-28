@@ -21,7 +21,7 @@ import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { Sky } from './Sky.tsx';
 import { panelAt, stairsIn } from '../panels.ts';
-import { isBurning } from '../fires.ts';
+import { isLit } from '../../convex/aiTown/fires.ts';
 import { Region, felledTrees } from '../ground.ts';
 import { DOOR, type ThingDef } from '../../convex/aiTown/things.ts';
 import { plotId } from '../../convex/aiTown/soil.ts';
@@ -66,7 +66,7 @@ export const PixiGame = (props: {
   );
   // The map is put together again as a tree is felled or has grown back (serverGame.ts).
   const felled = useMemo(() => felledTrees(map, states), [map]);
-  const burns = (thing: ThingDef) => isBurning(props.game.world, thing);
+  const burns = (thing: ThingDef) => isLit(props.game.world.things, thing);
   const firelight = <Firelight things={map.things} burns={burns} area={room?.id} tileDim={tileDim} />;
 
   const onTap = useCallback(

@@ -8,6 +8,7 @@ import { BUILDING_SITE, LEAN_TO, STRAW_BED, WORKBENCH } from './builds';
 import { planMill } from './crafting';
 import { tellCounter } from './counterWords';
 import type { Shelves } from './shelves';
+import { fireShown, isLit } from './fires';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './fittings';
 import { whoseText } from './furnishing';
 import { newPieces } from './furniture';
@@ -46,6 +47,8 @@ export type LookOn = {
 };
 export type ThingTold = {
   state?: string;
+  /** How long a fire that is lit will burn. */
+  burns?: string;
   /** All that `look` says of it besides where it is, as a sentence. */
   text?: string;
   /** What its owner asks for the use of it, in coins. */
@@ -71,6 +74,8 @@ const tellSmithy =
     const canPut = hands && planPut([thing], states, viewer, undefined, undefined, (container, kind) => knowsTaken(contract, container, kind), undefined, feeDue).ok;
     const can = free ? foodsMade(doing, (kind) => knowsStack(contract, kind)).filter((makes) => planMake(makes, [thing], states, viewer, () => undefined, feeDue).ok) : [];
     return {
+      // Whether a furnace is still hot; that it is not says nothing, as smelting lights it.
+      ...(isLit(states, thing) ? { state: 'lit', burns: fireShown(states, thing).burns } : {}),
       holds: goodsIn(states, thing, contract),
       ...upkeep,
       actions: [...(canPut ? [`put ${thing.kind}`] : []), ...can.map((makes) => `${verb} ${makes}`), ...actions],
