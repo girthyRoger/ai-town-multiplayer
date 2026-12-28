@@ -2,11 +2,13 @@
 // one would fit is in ground.ts, and how it is joined to the map in mapNow.ts. What is fitted into a building is in
 // fittings.ts.
 
+import { upstairsOf } from './areas';
 import type { Cells } from './cells';
 import { FITTINGS, COUNTER, SAW_BENCH, Spot } from './fittings';
 import { FIRE_PIT } from './fires';
 import { aThing } from './names';
-import { LAYOUTS, LayoutId } from './rooms';
+import type { Placed } from './placed';
+import { LAYOUTS, Layout, LayoutId, slotCorner } from './rooms';
 import { WOOD } from './stacks';
 
 export type Build = {
@@ -67,6 +69,7 @@ export const isBuild = (kind: string) => Object.hasOwn(BUILDS, kind);
 /** What someone is told who was moved off its ground as it was put up, or put out of it as it was taken down. */
 export const MOVED_ASIDE = {
   putUp: 'Something was put up where you were, and you were moved to the nearest free ground.',
+  merchantStops: 'Gideon the merchant and the horse stopped where you were, and you were moved to the nearest free ground.',
   takenDown: 'The building you were in was taken down. You are in front of where it stood.',
 };
 
@@ -103,8 +106,33 @@ export function closedBy(thing: At): Cells {
   return closes ? footprint(thing).filter(([x, y]) => closes[y - thing.y][x - thing.x] === '#') : footprint(thing);
 }
 
-/** The places for fittings of a kind of building. */
+/** The places for the fittings that come with a kind of building; in a house, those for furniture too. */
 export function spotsOf(kind: string): Spot[] {
   const { room, spots = [] } = BUILDS[kind];
   return room ? LAYOUTS[room].spots : spots;
 }
+
+/** The places in the home of a kind of building: on the floor above, of one that has it (town-1cf.2). None: it is no home. */
+export function homeSpotsOf(kind: string): Spot[] {
+  const { upper } = BUILDS[kind];
+  const spots = upper ? LAYOUTS[upper].spots : spotsOf(kind);
+  return spots.some((spot) => spot.kind === 'bed') ? spots : [];
+}
+
+/** A floor of a building that stands: its area, and the slot of its room. */
+export type Floor = { area: string; slot: number; layout: Layout };
+/** Its floors, the ground floor first; none, of what has no room. */
+export function floorsOf({ id, kind, room, upper }: Pick<Placed, 'id' | 'kind' | 'room' | 'upper'>): Floor[] {
+  const { room: below, upper: above } = BUILDS[kind] ?? {};
+  if (!below || room === undefined) return [];
+  return [{ area: id, slot: room, layout: LAYOUTS[below] }, ...(above && upper !== undefined ? [{ area: upstairsOf(id), slot: upper, layout: LAYOUTS[above] }] : [])];
+}
+/** The floor of a building that a cell of the grid is on. */
+export const floorAt = (building: Placed, { x, y }: { x: number; y: number }): Floor | undefined =>
+  floorsOf(building).find(({ slot, layout: { w, h } }) => {
+    const corner = slotCorner(slot);
+    return x >= corner.x && x < corner.x + w && y >= corner.y && y < corner.y + h;
+  });
+
+/** Where one places furniture, as players are told it. */
+export const IN_YOUR_HOME = 'in a house of yours, or upstairs in a smithy, bakery or mill of yours,';

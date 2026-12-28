@@ -21,6 +21,8 @@ import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
 import { mapNow } from './aiTown/mapNow';
+import { Visit, waresFor } from './aiTown/merchant';
+import { TREAT_KINDS } from './aiTown/treats';
 import { isFelled } from './aiTown/trees';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
@@ -166,9 +168,9 @@ const whatIsKept = (kept: Iterable<Kept>) => [...kept].filter((k) => k.items.len
 const mapSeen = ({ width, things, places = [], areas = [], bgTiles, objectTiles }: SerializedWorldMap) => ({ width, things, places, areas, bgTiles, objectTiles });
 
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. Who laid what on the ground is the engine's own. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed, counters, putBy, allowed, jobs, posts }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy' | 'allowed' | 'jobs' | 'posts'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
+const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter' | 'merchant'>, { soil, placed, counters, putBy, allowed, jobs, posts }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy' | 'allowed' | 'jobs' | 'posts'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, allowed, jobs, posts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
+  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, allowed, jobs, posts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, merchant: w.merchant, chapter: loadChapter(w.chapter) }));
 
 const both = (start: Start, queue: Input[]) => bothFrom(startWorld(start), meadow(start), queue);
 /** `later`: the world as the engine saves it once so much more time has passed. */
@@ -203,7 +205,7 @@ async function bothFrom({ saved, rows }: ReturnType<typeof startWorld>, map: Ser
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
-  const replayed = seen({ bought: carry.bought, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, carry.town.world, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
+  const replayed = seen({ bought: carry.bought, merchant: carry.town.world.merchant, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, carry.town.world, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
   const maps = { engine: mapSeen(game.worldMap), replayed: carry.town.map && mapSeen(carry.town.map) };
   const later = (ms: number) => {
     for (let now = 1000; now <= 1000 + ms; now += 100) game.tick(now);
@@ -238,11 +240,11 @@ const FLOUR_OF_CY = { things: [{ id: 'oven:1', flour: 9 }], putBy: [{ id: 'oven:
 const withPlanks = (count: number, who: object = {}): Start => ({ placed: [WORKBENCH], players: { 'p:1': { belt: [{ kind: 'mallet', count: 1 }], ...who } }, world: { things: [{ id: WORKBENCH.id, holds: [{ kind: 'plank', count }] }] } });
 const CHAIR = { carrying: { kind: 'chair', count: 1 } };
 /** Rosa and Bo in her house, by the first place for a chair, where one stands or not. */
-function rosasHouse(who: object, chair = false): Start {
+function rosasHouse(who: object, chair: boolean | 'of Bo' = false): Start {
   const placed = standing({ kind: 'house', x: 2, y: 9, owner: { character: 'human p:1', name: 'Rosa' } });
   const [x0, y0] = roomRect(0, LAYOUTS.houseRoom);
   const [dx, dy] = LAYOUTS.houseRoom.spots.find((s) => s.kind === 'chair')!.at;
-  if (chair) addPlaced({ placed }, { kind: 'chair', x: x0 + dx, y: y0 + dy, area: 'house:2,9' });
+  if (chair) addPlaced({ placed }, { kind: 'chair', x: x0 + dx, y: y0 + dy, area: 'house:2,9', ...(chair === 'of Bo' ? { owner: { character: 'human p:2', name: 'Bo' } } : {}) });
   const inIt = { inside: 'house:2,9', position: { x: x0 + dx, y: y0 + dy - 1 } };
   return { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), players: { 'p:1': { ...inIt, ...who }, 'p:2': { ...inIt, position: { x: x0 + dx - 1, y: y0 + dy }, ...CHAIR } } };
 }
@@ -252,6 +254,15 @@ const ASLEEP = { sleep: { on: 'ground' as const, since: 0 } };
 const owes = (bo: object = {}, rosa: object = {}) => ({ 'p:1': rosa, 'p:2': { carrying: { kind: 'flour', count: 9 }, ...bo } });
 /** Bo pays: all of it, in the first debt, unless told otherwise. */
 const paying = (more: object = {}): Input => ['pay', { playerId: 'p:2', character: 'human p:2', chapter: 5, debt: 1, count: 5, told: { to: 'Rosa', what: 'flour', left: 0, state: 'paid' }, ...more }];
+
+/** The merchant sells south of the board: Rosa has had her chocolate, and there is no more rock candy. */
+const visitOf = (more: Partial<Visit> = {}): Visit => ({
+  state: 'selling', way: [[20, 6], [19, 6], [18, 6], [17, 6]], walked: 3, walkedFor: 9, at: { x: 17, y: 6 }, flute: { left: 9e5, seed: 7 },
+  wares: waresFor(3, []).map((w) => ({ ...w, ...(w.kind === 'rock candy' ? { left: 0 } : {}), buyers: w.kind === 'chocolate' ? ['human p:1'] : [] })), ...more,
+});
+const AT_MERCHANT = (who: Partial<SerializedPlayer> = {}, more: Partial<Visit> = {}): Start => ({ players: { 'p:1': { ...AT_BOARD, coins: 25, ...who } }, world: { chapter: RUNNING, merchant: { chapter: 5, been: [], prices: [], visit: visitOf(more) } } });
+const TEA = { carrying: { kind: 'pot of tea', count: 1 } };
+const GIFT = { carrying: { kind: 'wrapped gift', count: 2 } };
 
 // For every declared command (the type checker asks for a new one here): from a start, what the engine answers.
 type Case = [what: string, start: Start, input: Input, answer: string];
@@ -350,6 +361,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   takeUp: [
     ['a chair of theirs', rosasHouse({}, true), ['takeUp', { playerId: 'p:1', piece: 'chair' }], 'done'],
     ['the arms are full', rosasHouse(wood(1), true), ['takeUp', { playerId: 'p:1', piece: 'chair' }], "Can't takeUp: otherKind"],
+    ['a chair of another\'s, let there no longer, with full arms', rosasHouse(wood(1), 'of Bo'), ['takeUp', { playerId: 'p:1', piece: 'chair' }], 'done'],
     ['none there', {}, ['takeUp', { playerId: 'p:1', piece: 'chair' }], "Can't takeUp: none"],
   ],
   mine: [
@@ -598,6 +610,18 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['only the hirer accepts', { world: { chapter: RUNNING, jobs: [jobOf()] } }, doing('p:2', 'accept'), "Can't doJob: role"],
     ['the chapter has ended', { world: { chapter: { ...RUNNING, ended: true }, jobs: [jobOf({ state: 'unfinished' })] } }, doing('p:1', 'accept'), "Can't doJob: closed"],
   ],
+  changeTerms: [
+    ['more of a job, by a later day', { world: { chapter: RUNNING, jobs: [jobOf()] } }, ['changeTerms', { playerId: 'p:2', chapter: 5, number: 1, asked: { words: 'mend the gate', by: 4 } }], 'done'],
+    ['in place of what the other asks', { world: { chapter: RUNNING, debts: [debt({ change: { from: 'owes', left: 5, by: 9 } })] } }, ['changeTerms', { playerId: 'p:1', chapter: 5, number: 1, asked: { by: 6 } }], 'done'],
+    ['a debt that is let go', { world: { chapter: RUNNING, debts: [debt()] } }, ['changeTerms', { playerId: 'p:1', chapter: 5, number: 1, asked: { count: 0 } }], 'done'],
+    ["another's", { world: { chapter: RUNNING, jobs: [jobOf()] } }, ['changeTerms', { playerId: 'p:3', chapter: 5, number: 1, asked: { by: 4 } }], "Can't changeTerms: none"],
+  ],
+  answerTerms: [
+    ['a job is changed', { world: { chapter: RUNNING, jobs: [jobOf({ change: { from: 'worker', terms: { work: { doing: 'own', words: 'sweep' }, by: 4, access: true } } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'agree' }], 'done'],
+    ['an overdue debt gets a later day', { world: { chapter: { ...RUNNING, firstDay: -8 }, debts: [debt({ state: 'overdue', change: { from: 'owes', left: 3, by: 12 } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'agree' }], 'done'],
+    ['left as it is', { world: { chapter: RUNNING, debts: [debt({ change: { from: 'owes', left: 3, by: 9 } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'keep' }], 'done'],
+    ['they asked themselves', { world: { chapter: RUNNING, debts: [debt({ change: { from: 'owed', left: 3, by: 9 } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'agree' }], "Can't answerTerms: yours"],
+  ],
   postJob: [
     ['one for anyone, next to the board', { players: { 'p:1': { ...AT_BOARD, coins: 4 } }, world: { chapter: RUNNING, posts: [postOf()] } }, posting('p:1', { now: { what: 'coins', count: 4 } }), 'done'],
     ['away from the board', { world: { chapter: RUNNING } }, posting('p:1'), "Can't postJob: noBoard"],
@@ -764,6 +788,31 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['another: what was owed in the one before is over', { world: { chapter: { ...RUNNING, ended: true }, debts: [debt()] } }, ['startChapter', {}], 'done'],
     ['one is running: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['startChapter', {}], 'A chapter is running'],
   ],
+  buyTreat: [
+    ['a candy', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], 'done'],
+    ['the last one', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'pot of tea', price: 20 }], 'done'],
+    ['one of each a visit', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'chocolate', price: 10 }], "Can't buyTreat: had"],
+    ['none left', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'rock candy', price: 10 }], "Can't buyTreat: soldOut"],
+    ['too few coins', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'wrapped gift', price: 30 }], "Can't buyTreat: coins"],
+    ['dearer than they were told', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 9 }], "Can't buyTreat: dearer"],
+    ['another kind in the arms', AT_MERCHANT({ carrying: bread(1) }), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't buyTreat: otherKind"],
+    ['out of reach', AT_MERCHANT(), ['buyTreat', { playerId: 'p:2', kind: 'lollipop', price: 10 }], "Can't buyTreat: notNear"],
+    ['they are on their way', AT_MERCHANT({}, { state: 'leaving' }), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't buyTreat: walking"],
+    ['they are not in the town', {}, ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't buyTreat: notHere"],
+    ['asleep', AT_MERCHANT(ASLEEP), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't carry while asleep"],
+  ],
+  pourTea: [
+    ['for those in the conversation', { players: { 'p:1': TEA }, world: { conversations: [talk('p:1', 'p:2')] } }, ['pourTea', { playerId: 'p:1' }], 'done'],
+    ['alone', { players: { 'p:1': TEA } }, ['pourTea', { playerId: 'p:1' }], "Can't pourTea: alone"],
+    ['no tea', { world: { conversations: [talk('p:1', 'p:2')] } }, ['pourTea', { playerId: 'p:1' }], "Can't pourTea: noTea"],
+  ],
+  giveGift: [
+    ['to one beside them', { players: { 'p:1': GIFT } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], 'done'],
+    ['no gift', { players: { 'p:1': { carrying: bread(1) } } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], "Can't giveGift: noGift"],
+    ['to themselves', { players: { 'p:1': GIFT } }, ['giveGift', { playerId: 'p:1', to: 'p:1' }], "Can't giveGift: cannot"],
+    ['to one asleep', { players: { 'p:1': GIFT, 'p:2': ASLEEP } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], "Can't giveGift: theyAreOut"],
+    ['to one far off', { players: { 'p:1': GIFT, 'p:2': { position: { x: 18, y: 15 } } } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], "Can't giveGift: apart"],
+  ],
   endChapter: [
     ['now: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['endChapter', {}], 'done'],
     ['now: an offer with a day is over, and another is not', { players: ROSA_BO, world: { chapter: RUNNING, offers: [offerFrom('p:1', 'p:2', { want: [owed(9, 'flour', 1)] }), offerFrom('p:3', 'p:2')] } }, ['endChapter', {}], 'done'],
@@ -828,6 +877,16 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(down(towns.replayed)).toEqual(after);
     expect(after.placed).toHaveLength(1);
     expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
+  });
+
+  test('furniture is brought into another\'s building by leave, and taken out for them after, in one queue (town-eno.31)', async () => {
+    const p = { piece: 'chair' };
+    const bo = { playerId: 'p:1', who: { character: 'human p:2', name: 'Bo' }, permits: 'furniture' };
+    const { answers, engine, replayed, maps } = await both(rosasHouse({}), [['allow', bo], ['place', { playerId: 'p:2', ...p }], ['takeUp', { playerId: 'p:1', ...p }], ['disallow', bo], ['takeUp', { playerId: 'p:1', ...p }]]);
+    expect(answers).toEqual(['done', 'done', "Can't takeUp: notYours", 'done', 'done']);
+    expect(replayed).toEqual(engine);
+    expect(maps.replayed).toEqual(maps.engine);
+    expect(engine.placed.filter((t: { kind: string }) => t.kind === 'chair')).toEqual([]);
   });
 
   test('furniture is placed and taken up in one queue, by its owner alone (town-eno.24)', async () => {
@@ -916,7 +975,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const debts = [1, 2, 3].map((number) => {
         const [a, b] = random(2) ? [pick(CLI), 'p:1'] : ['p:2', 'p:3'];
         const count = 1 + random(4);
-        return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count });
+        return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count, ...(random(2) ? { change: { from: pick(['owes', 'owed'] as const), left: count, by: 4 } } : {}) });
       });
       const jobs = [4, 5].map((number) => {
         const [hirer, worker] = pick([['p:1', 'p:2'], ['p:2', 'p:3'], ['p:3', 'p:1']]).map((id) => ({ character: `human ${id}`, name: id }));
@@ -924,6 +983,12 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       });
       const posts = CLI.map((id, i) => postOf({ number: 6 + i, hirer: { character: `human ${id}`, name: id }, now: { what: pick([...KINDS, 'coins', 'coins']), count: 1 + random(3) } }));
       const putBy = PUT_IN.map(({ kind: what, from: id }) => ({ id, what, shares: CLI.map((c) => ({ character: `human ${c}`, count: 1 + random(3) })) }));
+      // Now and then the merchant is there, and what they sell is in some arms.
+      const visited = round % 5 === 0;
+      const holder = visited && random(2) ? 'p:1' : undefined;
+      if (visited) Object.assign(players['p:1'], holder ? pick([TEA, GIFT]) : { ...AT_BOARD, coins: 60 });
+      // Now and then one has what a repair takes.
+      if (round % 5 === 1) Object.assign(players['p:2'], { carrying: { kind: 'wood', count: 5 }, belt: [{ kind: 'mallet', count: 1, wear: 1 }] });
       // The last offer made, for its answers.
       let last = { offer: '', to: 'p:1' };
       const queueOf = (length: number) => Array.from({ length }, (_, n): Input => {
@@ -946,7 +1011,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           unstock: () => ({}),
           want: () => ({ kind: pick(KINDS), count: 1 + random(3), price: 1 + random(3) }),
           unwant: () => ({}),
-          buyWare: () => ({ kind: pick(KINDS), count: 1 + random(3), price: 1 + random(3) }),
+          buyWare: () => ({ kind: carried(), count: 1 + random(2), price: 1 + random(3) }),
           fill: () => ({ kind: carried(), count: 1 + random(3), price: 1 + random(3) }),
           fetch: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
           mine: () => ({ ...count, ...mood }),
@@ -979,20 +1044,25 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           answerTrade: () => ({ playerId: last.to, offer: last.offer, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
           doJob: () => ({ chapter: 5, job: pick([4, 4, 5]), what: pick(['started', 'done', 'accept', 'callOff', 'keep']) }),
+          changeTerms: () => ({ chapter: 5, number: 1 + random(5), asked: pick([{ by: 2 + random(3) }, { count: random(4) }, { words: 'dig', after: { what: 'coins', count: random(3) } }]) }),
+          answerTerms: () => ({ chapter: 5, number: 1 + random(5), answer: pick(['agree', 'agree', 'keep']) }),
           postJob: () => ({ chapter: 5, job: { work: { doing: 'own', words: 'sweep' }, by: 2, access: false }, ...(random(2) ? { now: { what: 'coins', count: 1 + random(4) } } : {}) }),
           cancelPost: () => ({ chapter: 5, job: 6 + random(3) }),
           takePost: () => ({ chapter: 5, job: 6 + random(4) }),
           allow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
           disallow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
           collect: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
+          buyTreat: () => ({ kind: pick(TREAT_KINDS), price: 30 }),
+          pourTea: () => ({}),
+          giveGift: () => ({ to: pick(CLI) }),
           startChapter: () => ({}),
           endChapter: () => ({}),
         };
         // A host's now and then, so that coins are there to trade with.
         const hosts = ['startChapter', 'endChapter'] as const;
         const { position } = players[playerId] as { position?: Point };
-        // One by a rock, in a smithy, or by the grove, does mostly what is done there.
-        const there = position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : position === BY_GROVE ? ['placeSite' as const] : [];
+        // One by a rock, in a smithy, by the grove, or with a treat to share, does mostly what is done there.
+        const there = position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : position === BY_GROVE ? ['placeSite' as const] : playerId === holder ? ['giveGift' as const, 'pourTea' as const] : [];
         if (there.length && random(2)) {
           const name = pick(there);
           return [name, { playerId, ...make[name]() }];
@@ -1021,6 +1091,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const cut = stumps(TIME_BETWEEN / 2).filter(() => random(8));
       things.push(...(cut as typeof things));
       const start: Start = { grove: true, players, placed: [bench, ...smithyThings(random(3) ? undefined : { character: `human ${pick(CLI)}`, name: 'Rosa' }), ...theirs], soil: field, counters: shelves, world: { putBy, rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts, jobs, posts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } };
+      if (visited) Object.assign(start.world!, { merchant: { chapter: 5, been: [], prices: [], visit: visitOf() } }, random(2) ? { conversations: [talk('p:1', 'p:2')] } : {});
       const { answers, engine, replayed, maps, later } = await both(start, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));

@@ -7,6 +7,7 @@ import { boardNow, heldNow, standings, withWaiting, writtenUp } from './aiTown/b
 import type { EventData } from './aiTown/eventLog';
 import { isOpen } from './aiTown/debts';
 import { timeOfDay } from './aiTown/clock';
+import { merchantShown } from './aiTown/merchant';
 import { coinsWaiting } from './aiTown/kept';
 import { rowsNow } from './aiTown/asOf';
 import { Carrying, Shown, shown } from './aiTown/stacks';
@@ -121,7 +122,7 @@ const storesShown = async (db: DatabaseReader, world: Doc<'worlds'>, stores: Sto
 };
 
 type OnPage = Omit<Shown, 'wear'> & { wear?: number };
-/** Goods as the page is sent them. `wear`: of a tool, in whole percent, for the bar that says how much of it is left (town-p59.10). */
+/** Goods as the page is sent them. `wear`: of a tool or furniture, in whole percent, for the bar that says how much of it is left (town-p59.10). */
 function onPage(item: Carrying): OnPage {
   const { wear: _, ...looks } = shown(item);
   const wear = Math.floor(item.wear ?? 0);
@@ -159,9 +160,9 @@ export const worldState = query({
     }
     const chapter = loadChapter(world.chapter);
     // Who put down what is for the town's own log only (town-3fb.10); who has paid a day's fee, for them alone (town-0jt.3).
-    const { putBy: _, debts: __, rents: _rents, allowed: _allowed, jobs: _jobs, posts: _posts, kept, ...rest } = world;
+    const { putBy: _, debts: __, rents: _rents, allowed: _allowed, jobs: _jobs, posts: _posts, kept, merchant, ...rest } = world;
     // What each saw a moment ago is for them alone (town-9uw), and so are the books they have bought (town-0jt.2).
-    const shownWorld = { ...rest, players: world.players.map(({ lately: ___, books: _books, ...p }) => p) };
+    const shownWorld = { ...rest, ...(merchant ? { merchant: merchantShown(merchant) } : {}), players: world.players.map(({ lately: ___, books: _books, ...p }) => p) };
     return {
       world: shownWorld,
       engine,

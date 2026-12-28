@@ -8,6 +8,7 @@ import { Id } from '../../convex/_generated/dataModel';
 import { useMemo } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
+import { standsAt } from '../../convex/aiTown/merchant.ts';
 import { parseMap } from '../../convex/util/object.ts';
 
 export type ServerGame = {
@@ -29,14 +30,16 @@ export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | u
   // Of the states of things, which are sent every second, only these are seen on it.
   const felled = worldState?.world.things?.filter((t) => t.felledFor !== undefined);
   const which = felled?.map((t) => t.id).join(' ');
+  // While the visiting merchant stands, the map has them.
+  const visitor = worldState && standsAt(worldState.world);
   const worldMap = useMemo(() => {
     if (!saved || !placed) {
       return undefined;
     }
     const map = new WorldMap(saved);
-    map.rejoin(unpack(placed).placed, new Map(felled?.map((t) => [t.id, t])));
+    map.rejoin(unpack(placed).placed, new Map(felled?.map((t) => [t.id, t])), visitor);
     return map;
-  }, [saved, placed, which]);
+  }, [saved, placed, which, visitor?.x, visitor?.y]);
   const game = useMemo(() => {
     if (!worldState || !descriptions || !placed || !soil || !worldMap) {
       return undefined;

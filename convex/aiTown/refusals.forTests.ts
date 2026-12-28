@@ -17,12 +17,13 @@ const IN_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', '
  */
 export function recipeAmountsIn(text: string, { held }: { held?: number } = {}): string[] {
   const costs = [RECIPES, BUILDS, FITTINGS].flatMap((table) => Object.entries(table as Record<string, { takes?: Record<string, number> }>));
-  // What rough shelter takes is told for nothing (town-4rn.22).
+  // What rough shelter takes is told for nothing (town-4rn.22), also where something else takes as much.
+  const isTold = (kind: string, count: number) => costs.some(([makes, { takes = {} }]) => isShelter(makes) && takes[kind] === count);
   return costs.filter(([makes]) => !isShelter(makes)).flatMap(([makes, { takes = {} }]) =>
     Object.entries(takes).flatMap(([kind, count]) => {
       const number = [`${count}`, ...(IN_WORDS[count] ? [IN_WORDS[count]] : [])].join('|');
       const amount = new RegExp(`(?<![\\w.])(${number}) (more |of the )?(${kind}|${some(kind)})\\b`, 'i');
-      return count !== held && amount.test(text) ? [`${count} ${kind}, of ${makes}`] : [];
+      return count !== held && !isTold(kind, count) && amount.test(text) ? [`${count} ${kind}, of ${makes}`] : [];
     }),
   );
 }

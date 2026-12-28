@@ -90,14 +90,17 @@ export function summarise(reasons: WakeReason[], items: Scored[]): WakeSummary {
   const named = (i: Scored, n: number) => n < WHY_LIMIT || (i.data.kind === 'seen' && !!i.data.board);
   const why = ranked.filter(named).sort((a, b) => a.told.seq - b.told.seq);
   const byKind = new Map<string, { names: string[]; others: number }>();
+  const counted = new Set<string>();
   for (const i of ranked.filter((i, n) => !named(i, n))) {
     const k = byKind.get(i.told.kind) ?? { names: [], others: 0 };
-    // A game of draughts is about both who played it (town-7lw.2); told of twice, they are named once.
+    // A game of draughts is about both who played it (town-7lw.2).
     const both = i.told.kind === 'draughtsNews' ? (i.told as any).members.map((m: { name: string }) => m.name) : undefined;
     for (const name of both ?? [nameIn(i.told)]) {
-      if (both && k.names.includes(name)) continue;
       // About nobody but the player themselves (their mood, their work): there is no other to count.
       if (!name) continue;
+      // Told of twice, someone is named once; two things of a name are two.
+      if ((both || i.told.with) && counted.has(`${i.told.kind}|${name}`)) continue;
+      counted.add(`${i.told.kind}|${name}`);
       if (!k.names.includes(name) && k.names.length < NAMES_LIMIT) k.names.push(name);
       else k.others += 1;
     }

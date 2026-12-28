@@ -6,6 +6,7 @@ import { dayComes } from './debts';
 import { DAY_MS, PHASES, PhaseId, newClock, phaseStart, timeOfDay } from './clock';
 import { freshEnergy } from './energy';
 import { townOf } from './command';
+import { permissionsOver } from './permissions';
 import { newDay } from './morning';
 import type { NewDay } from './world';
 
@@ -31,10 +32,13 @@ export const clockInputs = {
         game.world.debts = [];
         game.world.jobs = [];
         game.world.posts = [];
-        game.world.allowed = [];
+        permissionsOver(game.world);
         game.world.kept.clear();
         game.world.counters.clear();
         game.world.chapterNow = NO_CHAPTER;
+        // Nor is the merchant there.
+        delete game.world.merchant;
+        game.rejoin('opened');
         newDayCome = { ended: before.day, chapter: [] };
       } else if (before.dayProgress > 0) {
         // Else it is already the first moment of a day: the clock stays.
@@ -46,7 +50,7 @@ export const clockInputs = {
         const awake = [...game.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
         if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
       }
-      if (newDayCome) newDay(game, newDayCome);
+      if (newDayCome) newDay(game, newDayCome, now);
       return { day: timeOfDay(game.world.clock).day, rested: rested.length };
     },
   }),
@@ -71,7 +75,7 @@ export const clockInputs = {
         if (awake.length)
           game.recordEvent({ kind: 'timeOfDay', phase }, awake);
       }
-      if (dayCome) newDay(game, dayCome);
+      if (dayCome) newDay(game, dayCome, now);
       return null;
     },
   }),

@@ -179,7 +179,7 @@
       "exit": [6, 9]
     },
     "upperRoom": {
-      "_comment": "The floor above a smithy, a bakery and a mill (town-1cf.1): the same shell, with no way out in its wall.",
+      "_comment": "The floor above a smithy, a bakery and a mill (town-1cf.1): the same shell, with no way out in its wall, and places for a home (town-1cf.2): a bed, a chest, a table with two chairs, a light and a decoration.",
       "rows": [
         ".............",
         ".............",
@@ -194,6 +194,8 @@
         ".............",
         "............."
       ],
+      "spots": { "bed": [[[3, 4], [3, 5]]], "chest": [[[4, 4]]], "table": [[[5, 7], [6, 7]]], "chair": [[[4, 7]], [[7, 7]]], "light": [[[5, 4]]], "decoration": [[[3, 8]]] },
+      "faces": { "chair": ["right", "left"] },
       "stairs": { "cells": [[9, 6], [9, 7]], "end": [9, 5] }
     }
   }

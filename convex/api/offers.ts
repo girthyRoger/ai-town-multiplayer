@@ -277,14 +277,16 @@ const hireArgs = {
   after: v.optional(pay),
   access: v.optional(v.boolean()),
 };
+/** What a job is in someone's own words, checked. */
+export function ownWords(words: string): string {
+  // In quotes wherever it is told, so with none of its own that could seem to end them.
+  const own = inOneLine(words).replace(/["“”]/g, "'");
+  checkMessage(own, JOB_WORDS, 'What the job is');
+  return own;
+}
 /** What is to be done, checked. */
 function workOf({ doing, crop, count, words, contract }: ObjectType<typeof hireArgs>): JobWork {
-  if (words !== undefined) {
-    // In quotes wherever it is told, so with none of its own that could seem to end them.
-    const own = inOneLine(words).replace(/["“”]/g, "'");
-    checkMessage(own, JOB_WORDS, 'What the job is');
-    return { doing: 'own', words: own };
-  }
+  if (words !== undefined) return { doing: 'own', words: ownWords(words) };
   if (!doing) throw new ConvexError('Say what the job is.');
   if (count === undefined || !Number.isInteger(count) || count < 1) throw new ConvexError(`Say how many ${doing === 'harvest' ? 'to harvest' : `cells to ${doing}`}, as a whole number of at least 1.`);
   if (doing === 'water') return { doing: 'watering', count };

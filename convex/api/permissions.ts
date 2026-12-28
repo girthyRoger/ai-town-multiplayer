@@ -2,7 +2,7 @@
 // town.ts registers them. Each runs the plan of the very command it sends (aiTown/permissions.ts).
 import { ConvexError, ObjectType, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
-import { ALLOWED, AllowedWhat, allowedText, allowedWhatOf, forJobText, jobAllowing, notAllowedText, permissionCommands } from '../aiTown/permissions';
+import { ALLOWED, AllowedWhat, allowedText, disallowedText, allowedWhatOf, forJobText, jobAllowing, notAllowedText, permissionCommands } from '../aiTown/permissions';
 import { playerName } from '../aiTown/names';
 import { JOBS_CONTRACT, knows } from '../contract';
 import { carryState, loadPlayer, loadPlayerInfo, meAfter, playerNamed, refuseIfFainted, sendInput, withHands } from '../playerApi';
@@ -23,7 +23,7 @@ async function permitting(ctx: MutationCtx, args: ObjectType<typeof permitArgs>,
   return { worldStatus, world, me, mine, town: carry.town, permits, name: args.name.trim() };
 }
 
-/** Let someone I see work my fields as I do, those I till later too, until I take it back. It takes no time, and they are told. */
+/** Let someone I see work my fields as I do, those I till later too, or place furniture in my buildings, until I take it back. It takes no time, and they are told. */
 export const allowDef = {
   args: permitArgs,
   handler: async (ctx: MutationCtx, args: ObjectType<typeof permitArgs>) => {
@@ -33,7 +33,7 @@ export const allowDef = {
     const to = playerNamed(world, me, nameOf, name)!;
     const them = nameOf(to);
     const character = town.playerOf(to)?.human;
-    if (!character) throw new ConvexError(`${them} can't work a field.`);
+    if (!character) throw new ConvexError(`${them} can't be allowed anything.`);
     const input = { playerId: me.id, who: { character, name: them }, permits, answered: { character: mine.human! } };
     const plan = withHands(permissionCommands.allow.plan(town, input));
     if (!plan.ok) throw new ConvexError(permissionCommands.allow.refusal(input, plan, town));
@@ -58,6 +58,6 @@ export const disallowDef = {
     if (!plan.ok) throw new ConvexError(permissionCommands.disallow.refusal(input, plan, town));
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'disallow', input);
-    return { did: 'disallowed' as const, with: who.name, what: permits, ...(hired ? { job: hired.job } : {}), text: goesOn ? `You took back what you had allowed. ${goesOn}` : `${who.name} may no longer ${ALLOWED[permits].may} your ${permits}.` };
+    return { did: 'disallowed' as const, with: who.name, what: permits, ...(hired ? { job: hired.job } : {}), text: goesOn ? `You took back what you had allowed. ${goesOn}` : disallowedText(who.name, permits) };
   },
 };

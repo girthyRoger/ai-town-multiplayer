@@ -180,7 +180,7 @@ function Deals({ worldId, playerId }: SheetProps & { worldId: Id<'worlds'> }) {
     { label: 'Is owed', debts: market.debts.filter((d) => d.owed.playerId === playerId), side: 'owes' as const },
   ].filter(({ debts }) => debts.length > 0);
   if (!sides.length && !trades.length) return <p className="text-brown-200">No deals yet.</p>;
-  const when = { outstanding: (by?: number) => (by === undefined ? '' : ` by day ${by}`), overdue: (by?: number) => `, due day ${by}, overdue`, unpaid: () => ", unpaid at the chapter's end", paid: () => '', paidLate: () => '' };
+  const when = { outstanding: (by?: number) => (by === undefined ? '' : ` by day ${by}`), overdue: (by?: number) => `, due day ${by}, overdue`, unpaid: () => ", unpaid at the chapter's end", paid: () => '', paidLate: () => '', letGo: () => '' };
   return (
     <div className="flex flex-col gap-4">
       {sides.map(({ label, debts, side }) => (

@@ -170,6 +170,14 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
       ['lostAtDraughts', 'lost to {who} at draughts', -5, 1],
       // town-eno.25.
       ['sharedMeal', 'shared a meal with {with}', 5, 1],
+      // town-3fb.20.
+      ['ateRockCandy', 'ate a rock candy', 5, 1],
+      ['ateLollipop', 'ate a lollipop', 5, 1],
+      ['ateChocolate', 'ate a chocolate', 5, 1],
+      ['ateCandyCane', 'ate a candy cane', 5, 1],
+      ['sharedTea', 'shared a pot of tea with {with}', 10, 1],
+      ['gaveGift', 'gave {with} a gift', 10, 1],
+      ['gotGift', 'got a gift from {with}', 10, 1],
     ]);
   });
 
@@ -615,7 +623,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
   test('its contract is still served, on the line of the newest (criterion 16; town-eno.5 criterion 17)', () => {
     expect(verdictFor(MOOD_CONTRACT)).toEqual({ compatible: true });
     expect(MOOD_CONTRACT).toBe('0.4.6');
-    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.27', '0.3.0', '0.2.1'], '0.4.7', '0.31.0']);
+    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.31', '0.3.0', '0.2.1'], '0.4.7', '0.36.0']);
   });
 });
 
@@ -697,7 +705,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
 
   test('each of them in words: cause, effect, how long, and the whole (criteria 1 to 4, 6)', () => {
     // Those of the other foods are worded as these are (town-eno.9).
-    const worded = KINDS.filter((kind) => !['ateBakedPotato', 'atePumpkinSoup', 'ateFishTacos', 'ateFishStew', 'ateBlueberryMuffin', 'atePumpkinPie'].includes(kind));
+    const worded = KINDS.filter((kind) => !['ateBakedPotato', 'atePumpkinSoup', 'ateFishTacos', 'ateFishStew', 'ateBlueberryMuffin', 'atePumpkinPie', 'ateRockCandy', 'ateLollipop', 'ateChocolate', 'ateCandyCane', 'sharedTea', 'gaveGift', 'gotGift'].includes(kind));
     expect(worded.map((kind) => feelingView({ kind, who: { key: 'c:2', name: 'Sorrel' }, with: ['Clover', 'Rowan'] }))).toEqual([
       { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood somewhat', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood somewhat, for about a day.' },
       { id: 'malnourished', cause: 'malnourished', effect: 'lowers your mood a lot', lasts: 'while you are starving', text: 'Malnourished: lowers your mood a lot, while you are starving.' },
@@ -753,6 +761,13 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       'You beat Sorrel at draughts: it lifts your mood a little.',
       'You lost to Sorrel at draughts: it lowers your mood a little.',
       'You shared a meal with Clover and Rowan: it lifts your mood a little.',
+      'You ate a rock candy: it lifts your mood a little.',
+      'You ate a lollipop: it lifts your mood a little.',
+      'You ate a chocolate: it lifts your mood a little.',
+      'You ate a candy cane: it lifts your mood a little.',
+      'You shared a pot of tea with Clover and Rowan: it lifts your mood somewhat.',
+      'You gave Clover and Rowan a gift: it lifts your mood somewhat.',
+      'You got a gift from Clover and Rowan: it lifts your mood somewhat.',
     ]);
   });
 

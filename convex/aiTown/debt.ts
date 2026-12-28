@@ -11,18 +11,26 @@ import { Infer, v } from 'convex/values';
 // when the debt was made, for when they are away. `gone`: the character has been deleted (town-gko.5).
 export const partyValidator = v.object({ character: v.string(), name: v.string(), gone: v.optional(v.boolean()) });
 
-/** What a debt is now. The last three are final; the moves between them are in debts.ts. */
+/** What a debt is now. The last four are final; the moves between them are in debts.ts. */
 export const debtStateValidator = v.union(
   v.literal('outstanding'),
   v.literal('overdue'),
   v.literal('paid'),
   v.literal('paidLate'),
   v.literal('unpaid'),
+  // By who it is owed to (terms.ts): `left` is what they let go.
+  v.literal('letGo'),
 );
 export type DebtState = Infer<typeof debtStateValidator>;
 
+const changeFields = { left: v.number(), by: v.optional(v.number()) };
+/** What one of the two did about a change to one. `letGo`: who it is owed to, alone or as the other asked. */
+export type DebtChange = 'changeAsked' | 'changed' | 'changeKept' | 'changeWithdrawn' | 'letGo';
+export type DebtTerms = { left: number; by?: number };
+
 // `number`: of its own in the chapter, from 1. `count`: how much was owed; `left`: how much still is. `by` and
-// `made`: days of the chapter; without a `by`, it is owed for the job of that number (jobs.ts), by no day. `offer`: the one it came from.
+// `made`: days of the chapter; without a `by`, it is owed for the job of that number (jobs.ts), by no day;
+// `forJob`: it is so too, and the two have agreed on a day (terms.ts). `offer`: the one it came from.
 export const debtValidator = v.object({
   number: v.number(),
   owes: partyValidator,
@@ -31,11 +39,14 @@ export const debtValidator = v.object({
   count: v.number(),
   left: v.number(),
   by: v.optional(v.number()),
+  forJob: v.optional(v.boolean()),
   made: v.number(),
   offer: v.string(),
   state: debtStateValidator,
   // The day the last of it was paid; absent while anything is owed.
   paidOn: v.optional(v.number()),
+  // What one of its two asks to change it to, until the other answers (terms.ts): how much is still owed, 0 being none, and by when.
+  change: v.optional(v.object({ from: v.union(v.literal('owes'), v.literal('owed')), ...changeFields })),
 });
 export type Debt = Infer<typeof debtValidator>;
 
@@ -73,7 +84,7 @@ const cantPayValidator = v.object({
     // Of what the one who owes has.
     v.literal('lacks'),
     v.literal('stale'),
-    // Of a tool (town-p59.6): it is nearly worn out.
+    // Of a tool (town-p59.6) or furniture: it is nearly worn out, or worn out.
     v.literal('worn'),
     // Of the other: not within reach, out cold beside them, or with arms that can't take it.
     v.literal('apart'),
@@ -99,6 +110,12 @@ export const debtToldValidator = v.union(
   v.object({ news: v.literal('paid'), ...paymentFields, owed: v.number() }),
   // To each of the two (`mine`: they owe it): its day has passed, or the chapter has ended, with `count` still owed.
   v.object({ news: v.union(v.literal('overdue'), v.literal('unpaid')), number: v.number(), with: v.string(), mine: v.boolean(), what: v.string(), count: v.number(), by: v.optional(v.number()) }),
+  // The other asks to change it (terms.ts), agrees to, does not, or no longer asks; or has let it go. `count`: what is still owed, or was; `to`: what they ask for, or
+  // it is now; `instead`: it takes the place of what the one told had asked for.
+  v.object({
+    news: v.union(v.literal('changeAsked'), v.literal('changed'), v.literal('changeKept'), v.literal('changeWithdrawn'), v.literal('letGo')),
+    number: v.number(), with: v.string(), mine: v.boolean(), what: v.string(), count: v.number(), by: v.optional(v.number()), forJob: v.optional(v.boolean()), to: v.optional(v.object(changeFields)), instead: v.optional(v.boolean()),
+  }),
   youPaidValidator,
   v.object({ news: v.literal('notPaid'), number: v.number(), with: v.string(), what: v.string(), count: v.number(), left: v.number(), why: cantPayValidator }),
 );

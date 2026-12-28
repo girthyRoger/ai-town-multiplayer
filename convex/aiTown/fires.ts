@@ -12,6 +12,7 @@
 // Players are told whether it is lit, and how long it will burn in words; the spectator's page is told hours.
 import { distance } from '../util/geometry';
 import type { Actor } from './actor';
+import { buildingOf, isUpstairs } from './areas';
 import { DAY_MS } from './clock';
 import type { ThingDef, ThingState } from './things';
 
@@ -75,9 +76,13 @@ export const setLogs = (states: States, fire: Fire, count: number) => setBurning
 
 /** How near a fire has to be to someone who sleeps by it, in cells: trial number (town-b4k.12). */
 export const BY_FIRE_CELLS = 5;
-/** Whether a fire burns near someone, in their room, or out in the town as they are. */
+/** Whether a fire burns near someone, in their room, or out in the town as they are; or anywhere on the floor below them, which warms the one above (town-1cf.2). */
 export const litFireNear = (things: ThingDef[], states: States, { position, inside }: Pick<Actor, 'position' | 'inside'>): boolean =>
-  things.some((t) => t.area === inside && hasFire(t.kind) && isLit(states, t) && t.cells.some(([x, y]) => distance(position, { x, y }) <= BY_FIRE_CELLS));
+  things.some(
+    (t) =>
+      hasFire(t.kind) && isLit(states, t) &&
+      (t.area === inside ? t.cells.some(([x, y]) => distance(position, { x, y }) <= BY_FIRE_CELLS) : isUpstairs(inside) && t.area === buildingOf(inside)),
+  );
 
 /** `dt` of game time passes: every fire burns down, and goes out with its last log. */
 export function tickFires(states: States, dt: number) {

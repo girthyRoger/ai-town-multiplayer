@@ -1,4 +1,5 @@
 import { Infer, ObjectType, v } from 'convex/values';
+import type { Point } from '../util/types';
 import { ThingDef, ThingState, thingDef } from './things';
 import { treesInTheWay } from './gap';
 import { mapNow } from './mapNow';
@@ -110,9 +111,9 @@ export class WorldMap {
     this.townWidth = serialized.townWidth ?? serialized.width;
   }
 
-  /** As what is placed and the states of things are now. Whoever stands in the way is another matter: `Game.rejoin`. */
-  rejoin(placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>) {
-    const { width, bgTiles, objectTiles, places = [], things = [], areas = [] } = mapNow(this.committed, placed, states);
+  /** As what is placed and the states of things are now, and with the merchant standing at `visitor`. Whoever stands in the way is another matter: `Game.rejoin`. */
+  rejoin(placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>, visitor?: Point) {
+    const { width, bgTiles, objectTiles, places = [], things = [], areas = [] } = mapNow(this.committed, placed, states, visitor);
     Object.assign(this, { width, bgTiles, objectTiles, places, things, areas });
     this.heldTrees = treesInTheWay(this.committed.things ?? [], placed);
     this.inRooms = new Set(things.filter((t) => t.area !== undefined).map((t) => t.id));

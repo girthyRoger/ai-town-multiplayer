@@ -14,6 +14,8 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { isUpstairs } from './areas';
 import type { Town } from './command';
+import type { Merchant, TreatOffer } from './merchant';
+import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
 import { aThing, capital } from './names';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
@@ -28,10 +30,10 @@ import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
-import { mayTakeUp, whoseText } from './furnishing';
-import { TABLE, isFurniture } from './furniture';
+import { mayTakeOutText, takesUp, whoseText } from './furnishing';
+import { FURNITURE, TABLE, isBed, isFurniture } from './furniture';
 import { foodText, tableFood } from './tableFood';
-import { mayEmpty, mayUse, ownedText } from './homes';
+import { mayEmpty, mayUse, ownedText, ownerOf } from './homes';
 import { LEAN_TO, STRAW_BED } from './builds';
 import { canBeSleptIn } from './shelter';
 import type { Placed } from './placed';
@@ -53,7 +55,7 @@ import { askedAs, foodsMade, planMake } from './recipes';
 import { LettingOf, RentView, dueOf, isByNight, lettingTo, lettingView, maySleepBy, maySleepIn, planPrice, planRent } from './rents';
 import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
-import type { MayWork } from './permissions';
+import type { Allowing, MayWork } from './permissions';
 import { MAY_WORK, Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, chairAt, chairsAt, freeChairs, isSeating } from './seating';
@@ -66,7 +68,7 @@ export const BERRY_BUSH = 'berry bush';
 // player through it, into a building's room or back out to its doorstep.
 export const BED = 'bed';
 /** All that is slept in, the most restful first (rest.ts). */
-const BEDS = [BED, LEAN_TO, STRAW_BED];
+const BEDS = [...Object.keys(FURNITURE).filter(isBed), LEAN_TO, STRAW_BED];
 export const DOOR = 'door';
 // Between the two floors of a building (town-1cf.1): beside them, `stairs` takes the player up or down.
 export const STAIRS = 'stairs';
@@ -82,8 +84,8 @@ export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isS
 
 // The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
 // (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of, but for furniture that does nothing yet.
-const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE, FIREPLACE];
-export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || ((isSeating(kind) || Object.hasOwn(TELLERS, kind)) && !isFurniture(kind));
+const NOTABLE = [BERRY_BUSH, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE, FIREPLACE];
+export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isBed(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || ((isSeating(kind) || Object.hasOwn(TELLERS, kind)) && !isFurniture(kind) && kind !== MERCHANT_HORSE);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, or in BUILDS or FITTINGS if players build it; one
@@ -126,6 +128,9 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   // Among them open water (town-ryd.4, water.ts), which is no stack but is carried as one.
   // A bed is as tall there as where it stands: a fitting's row is its.
   ...Object.fromEntries(Object.entries(STACK_KINDS).filter(([kind]) => !isFurniture(kind)).map(([kind, { names }]) => [kind, { names, height: 0 }])),
+  // The visiting merchant (merchant.ts), and the horse.
+  [MERCHANT]: { names: [MERCHANT, 'gideon', 'visiting merchant', 'trader'], height: 2 },
+  [MERCHANT_HORSE]: { names: [MERCHANT_HORSE, 'horse'], height: 2 },
   [SOIL]: { names: ['tilled soil', 'soil', 'field', 'fields'], height: 0 },
 };
 /** Whether there is such a kind; one a map has and the game does not is told of to nobody. */
@@ -176,7 +181,7 @@ export const thingState = v.object({
   minedFor: v.optional(v.number()),
   // How much of it is used up, in percent (town-beo.5); absent: nothing.
   wear: v.optional(v.number()),
-  // Of a building that takes goods of more than one kind: how worn it is in those of a kind that are less worn than `wear` says, as they
+  // Of what takes goods of more than one kind: how worn it is in those of a kind that are less worn than `wear` says, as they
   // were repaired by themselves (upkeep.ts).
   mended: v.optional(v.array(v.object({ kind: v.string(), wear: v.number() }))),
 });
@@ -285,6 +290,8 @@ export type ThingInView = {
   wear?: WearWord;
   // A counter in reach: what is for sale, wanted and waiting there (counterWords.ts).
   counter?: CounterView;
+  // What the merchant sells, to whoever is next to them.
+  wares?: TreatOffer[];
   // What `look <thing>` alone says of it (about.ts); only when asked for (`closer`).
   detail?: string;
   // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
@@ -403,6 +410,8 @@ export function thingsInView(opts: {
   water?: { inView?: Point; inReach?: Point };
   // Who is making something of what is in an oven or a fire pit (town-ryd.6, town-eno.9).
   makerOf?: (thingId: string) => string | undefined;
+  // Who lets whom do what with what is theirs (permissions.ts); absent: no furniture is taken up.
+  allowing?: Allowing;
   // Who is fishing at a spot (town-8lk.1).
   fisherOf?: (thingId: string) => string | undefined;
   // Who is cutting a tree down (town-8lk.2).
@@ -411,6 +420,8 @@ export function thingsInView(opts: {
   bought?: Bought;
   // What characters have on counters (counters.ts); absent: nothing.
   counters?: Shelves;
+  // The visiting merchant (merchant.ts); absent: they are not there.
+  merchant?: Merchant;
   // Whose what is let is, and what they pay to use it (rents.ts; absent: the town's, unpaid), and the coins they have for it.
   lettingOf?: LettingOf;
   coins?: number;
@@ -465,10 +476,12 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
     const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
-    const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, sleeperOf: opts.sleeperOf, counters: opts.counters ?? NO_SHELVES, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, feeDue, who: told });
+    const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, sleeperOf: opts.sleeperOf, counters: opts.counters ?? NO_SHELVES, merchant: opts.merchant, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, feeDue, who: told });
     // How it has worn, and to repair it (town-beo.5, town-b4k.10): for a CLI that can, which is one that is told of the stove as such.
+    // A better bed or chest is one like any other to an older CLI (toldKinds.ts).
+    const asTold = (it: ThingDef): ThingDef => (isFurniture(it.kind) ? { ...it, kind: kindName(opts.contract, it.kind) } : it);
     const upkeepOf = (it: ThingDef): ReturnType<typeof tellUpkeep> => (kindFor(opts.contract, STOVE) === STOVE ? tellUpkeep(it, tellingOf(it)) : { actions: [] });
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'counter' | 'detail' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wares' | 'wear' | 'counter' | 'detail' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -520,7 +533,7 @@ export function thingsInView(opts: {
       // Never what is in it, nor that it is full or empty: that is told by looking into it, next to it.
       const { carrying } = viewer;
       own = {
-        ...ownedText(placed, thing, viewer, opts.contract),
+        ...ownedText(placed, asTold(thing), viewer, opts.contract),
         actions: hands && withinReach(opts.from, thing) && mayUse(placed, thing, viewer) ? ['store', ...(carrying && storeHolds(thing.kind, carrying.kind) ? ['deposit'] : []), 'withdraw'] : [],
       };
     } else if (thing.kind === BOOKSHELF) {
@@ -530,12 +543,12 @@ export function thingsInView(opts: {
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(thing.kind === BOARD && knows(opts.contract, NOTICES_CONTRACT) ? ['notice'] : []), ...(opts.debtActions ?? [])] : [] };
-    } else if (thing.kind === BED) {
+    } else if (isBed(thing.kind)) {
       const sleeper = opts.sleeperOf?.(thing.id);
       const letting = lettingOf(thing);
       // A CLI from before houses is not told whose it is: one that is no use to them, slept in or paid for, is taken to it.
       const shut = !knows(opts.contract, HOMES_CONTRACT) && !maySleepBy(letting) && (letting?.price === undefined || letting.taken);
-      own = { state: sleeper || shut ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), ...(letting ? {} : ownedText(placed, thing, viewer, opts.contract)), actions: sleeper || !maySleepBy(letting) ? [] : ['sleep'] };
+      own = { state: sleeper || shut ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), ...(letting ? {} : ownedText(placed, asTold(thing), viewer, opts.contract)), actions: sleeper || !maySleepBy(letting) ? [] : ['sleep'] };
     } else if (isSeating(thing.kind)) {
       const row = SEATING_KINDS[thing.kind];
       const chairs = opts.sittersOf?.(thing) ?? row.chairs(thing).map(() => undefined);
@@ -585,14 +598,21 @@ export function thingsInView(opts: {
       const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind, undefined, (t) => mayEmpty(placed, t, viewer)).ok);
       own = { ...own, actions: [...own.actions, ...back.map((kind) => `grab ${kind}`)] };
     }
-    // A chest and a table are taken up empty, and what is in it is not told here.
-    if (!stack && hands && knows(opts.contract, FURNITURE_CONTRACT) && !isStore(thing.kind) && mayTakeUp(placed, thing, viewer) && withinReach(opts.from, thing) && !viewer.carrying && !opts.sleeperOf?.(thing.id) && !lettingOf(thing)?.taken && !isSatOn(thing) && !tableFood(opts.states, thing).length) {
-      own = { ...own, actions: [...own.actions, `grab ${thing.kind}`] };
+    // Furniture that has worn. The town's own never does.
+    if (!stack && isFurniture(thing.kind) && placed.has(thing.id)) {
+      const { actions, wear } = upkeepOf(thing);
+      own = { ...own, ...(wear ? { wear } : {}), actions: [...own.actions, ...actions] };
+    }
+    // A chest and a table are taken up empty, and what is in it is not told here. What another brought is taken out as it is.
+    const takes = opts.allowing && takesUp({ ...opts.allowing, placed }, thing, viewer);
+    if (!stack && hands && knows(opts.contract, FURNITURE_CONTRACT) && knowsStack(opts.contract, thing.kind) && takes && (takes === 'board' || (!isStore(thing.kind) && !viewer.carrying)) && withinReach(opts.from, thing) && !opts.sleeperOf?.(thing.id) && !lettingOf(thing)?.taken && !isSatOn(thing) && !tableFood(opts.states, thing).length) {
+      const keptFor = takes === 'board' ? ownerOf(placed, thing)!.name : undefined;
+      own = { ...own, ...(keptFor === undefined ? {} : { keptFor, text: [own.text, mayTakeOutText(thing.kind, keptFor)].filter(Boolean).join(' ') }), actions: [...own.actions, `grab ${thing.kind}`] };
     }
     const letting = lettingOf(thing);
     if (letting) {
       // Whose it is, and what they ask, is told to a CLI that can ask it; what is to be paid, to any that can pay (town-r1r.4).
-      const { rent, ...whose } = lettingView(thing.kind, letting);
+      const { rent, ...whose } = lettingView(asTold(thing).kind, letting);
       const asks = knows(opts.contract, SAWMILL_CONTRACT);
       const does = [...(hands && planRent([thing], lettingOf, { ...viewer, coins: opts.coins }, opts.sleeperOf).ok ? ['rent'] : []), ...(asks && hands && planPrice([thing], lettingOf, viewer).ok ? ['price'] : [])];
       own = { ...own, ...(rent ? { rent } : {}), ...(asks ? { ...whose, ...(whose.text ? { text: (isByNight(thing.kind) ? [whose.text, own.text] : [own.text, whose.text]).filter(Boolean).join(' ') } : {}) } : {}), actions: [...own.actions, ...does] };

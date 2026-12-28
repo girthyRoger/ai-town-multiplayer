@@ -30,7 +30,7 @@ test('the stairs take one up and down again, told to those who see it, and no fl
   expect(await t.me('Bram')).toMatchObject({ inside: UPSTAIRS, position: above(UP_END[0], UP_END[1]) });
   expect((await t.heard('Rosa')).filter((e) => e.kind === 'door')).toMatchObject([{ way: 'up', text: 'Bram goes upstairs.' }]);
   const { me, players, things, room } = await t.as('Bram', look);
-  expect(me.inside).toEqual({ id: UPSTAIRS, name: "the upstairs of Bram's smithy", floor: 'upstairs', building: "Bram's smithy" });
+  expect(me.inside).toEqual({ id: UPSTAIRS, name: "the upstairs of Bram's smithy", floor: 'upstairs', building: "Bram's smithy", home: 'bare' });
   expect([players, things.map((x: any) => [x.kind, x.state, x.leadsTo])]).toEqual([[], [['stairs', 'down', "Bram's smithy"]]]);
   expect(room).toBe("You are upstairs in Bram's smithy; its stairs lead down.");
   expect(await t.refused('Bram', invite, { name: 'Rosa' })).toMatch(/see|view/);

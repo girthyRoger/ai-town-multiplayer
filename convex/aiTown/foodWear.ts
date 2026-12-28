@@ -10,6 +10,8 @@
 import { Infer, v } from 'convex/values';
 import { DAY_MS } from './clock';
 import { FOODS } from './foods';
+import { some } from './stacks';
+import { isTreat } from './treats';
 
 /** What is left of its feeling, by its level. */
 const LEFT = [1, 2 / 3, 1 / 3, 0] as const;
@@ -48,6 +50,7 @@ export const rest = (worn: FoodWear[], dt: number): FoodWear[] =>
 export type Worn = 'less' | 'nothing';
 /** As it is told with the meal; never which food would do more. */
 export function wornText(food: string, worn: Worn): string {
-  const [it, lifts, does] = FOODS[food]?.many ? ['they', 'lift', 'do'] : ['it', 'lifts', 'does'];
-  return `You've had a lot of ${food} lately, and ${it} ${worn === 'less' ? `${lifts} your spirits less` : `${does} nothing for your spirits`}.`;
+  // A treat is one of several: "a lot of lollipops".
+  const [it, lifts, does] = FOODS[food]?.many || isTreat(food) ? ['they', 'lift', 'do'] : ['it', 'lifts', 'does'];
+  return `You've had a lot of ${isTreat(food) ? some(food) : food} lately, and ${it} ${worn === 'less' ? `${lifts} your spirits less` : `${does} nothing for your spirits`}.`;
 }

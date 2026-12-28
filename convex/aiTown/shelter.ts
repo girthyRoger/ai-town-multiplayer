@@ -8,6 +8,7 @@
 // The rules here work on plain data, as in building.ts, so the engine and the player API decide in the same way.
 import { LEAN_TO, STRAW_BED } from './builds';
 import { Clock, timeOfDay } from './clock';
+import { isBed } from './furniture';
 import type { Placed } from './placed';
 import type { ThingDef, ThingState } from './things';
 import { WORN_OUT } from './wear';
@@ -29,7 +30,7 @@ export function strawOf(placed: AllPlaced, id: string): Placed | undefined {
   return straw?.kind === STRAW_BED && !straw.site ? straw : undefined;
 }
 /** Whether a thing can be slept in at all, whoever may: a bed, a straw bed, and a lean-to with straw in it. */
-export const canBeSleptIn = (placed: AllPlaced, { id, kind }: Thing) => kind === 'bed' || (isShelter(kind) && !!strawOf(placed, id));
+export const canBeSleptIn = (placed: AllPlaced, { id, kind }: Thing) => isBed(kind) || (isShelter(kind) && !!strawOf(placed, id));
 /** Whether it is part of what stands over it, and nothing by itself. */
 export const isUnderRoof = ({ kind, area, site }: Pick<Placed, 'kind' | 'area' | 'site'>) => kind === STRAW_BED && area !== undefined && !site;
 

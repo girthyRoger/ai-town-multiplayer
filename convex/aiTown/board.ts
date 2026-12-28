@@ -14,8 +14,8 @@
 import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, PRACTICE_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
-import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, dayOf, goodDaysOf, goodDaysText, goodTimeAway, hasVisited, loadChapter, practiceAway, wasIn } from './chapter';
+import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, MERCHANT_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, SAWMILL_CONTRACT, knows, PRACTICE_CONTRACT } from '../contract';
+import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, dayOf, goodDaysOf, goodDaysText, goodTimeAway, hasVisited, loadChapter, wasIn, practiceAway } from './chapter';
 import type { Clock } from './clock';
 import { CounterAt, CountersSection, countersSection } from './counterWords';
 import { BoardDebt, boardDebtValidator } from './debt';
@@ -26,7 +26,11 @@ import { boardJobText, boardPostText } from './jobWords';
 import { HomeWord, homeText } from './comfort';
 import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notices';
 import { cellText } from './cells';
+import { comesIn, nextVisit } from './merchant';
+import { MERCHANT_NAME } from './merchantPlace';
+import { nextText } from './merchantWords';
 import { capital } from './names';
+import { PUBLIC_HOUSE } from './publicHouse';
 import type { SerializedPlayer } from './player';
 import { BoardTrade, Practice, boardTradeValidator, tradeLines, tradeValidator } from './practice';
 
@@ -154,13 +158,16 @@ type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; 
 type JobsSection = { kind: 'jobs'; text: string; lines: string[]; asOf: AsOf; jobs: BoardJob[] };
 /**
  * Where a night in a bed can be paid for (town-mzt.3): whose house, how many beds there are and how many are free now, what the cheapest
- * costs, all of that in words, and the cell of the door; or, of a lean-to (`what`), its own first cell. `home`: the word for the home it is in.
+ * costs, all of that in words, and the cell of the door; or, of a lean-to (`what`), its own first cell. Of a home above a
+  * workshop, `what` is the workshop, and `upstairs` is set. `home`: the word for the home it is in.
  */
-export type BedToLet = { owner: string; price: number; beds: number; free: number; text: string; x: number; y: number; what?: string; home?: HomeWord };
+export type BedToLet = { owner: string; price: number; beds: number; free: number; text: string; x: number; y: number; what?: string; upstairs?: true; home?: HomeWord };
 type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: Array<Omit<BedToLet, 'text'>> };
 /** Those that anyone can take, as it is read; nothing while there are none. The words of hirers are in quotes among them, so it is marked as notices are. */
 export type JobsToTakeSection = { kind: 'jobsToTake'; text: string; lines: string[]; trust: 'untrusted'; jobs: BoardPost[] };
-export type Section = StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection;
+/** When the visiting merchant comes next, or that they are there (town-3fb.18); nothing in a chapter that they don't come in. */
+type MerchantSection = { kind: 'merchant'; text: string; lines: string[]; here?: true; next?: number };
+export type Section = MerchantSection | StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection;
 
 /** What the sections are told from. */
 export type BoardOn = WrittenOn & { counters: CounterAt[] };
@@ -172,6 +179,8 @@ type WrittenOn = {
   notices: NoticeTold[];
   /** Jobs for anyone to take. */
   posts: BoardPost[];
+  /** Whether the merchant is in the town, and the day on which they come next; absent: they never do. */
+  merchant?: { here: boolean; next?: number };
   /** As it is read, not as it was written up (`bedsOnBoard`, homes.ts: this module is loaded before that one can be). Absent: not asked for. */
   beds?: BedToLet[];
 };
@@ -182,9 +191,25 @@ export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?
     chapter: loadChapter(world.chapter),
     clock: world.clock,
     posts: postsOnBoard(world.posts ?? [], reader),
+    ...merchantOn(world),
     notices: await noticesNow(db, world._id, world.clock?.time ?? 0, reader),
   };
 }
+
+function merchantOn(world: Doc<'worlds'>): Pick<WrittenOn, 'merchant'> {
+  const chapterNow = loadChapter(world.chapter);
+  const next = nextVisit({ chapterNow, clock: world.clock });
+  const here = !!world.merchant?.visit && world.merchant.visit.state !== 'leaving';
+  return comesIn(chapterNow) || here ? { merchant: { here, ...(next === undefined ? {} : { next }) } } : {};
+}
+const merchantSection = ({ merchant }: WrittenOn): MerchantSection | undefined =>
+  merchant && {
+    kind: 'merchant',
+    text: 'The visiting merchant:',
+    lines: [...(merchant.here ? [`${MERCHANT_NAME} is in the town today, in front of ${PUBLIC_HOUSE}, and leaves in the morning.`] : []), nextText(merchant.next)],
+    ...(merchant.here ? { here: true as const } : {}),
+    ...(merchant.next === undefined ? {} : { next: merchant.next }),
+  };
 
 /** `what`: "Coins", or "Good days". */
 const AS_OF: Record<AsOf, (what: string) => string> = {
@@ -256,7 +281,7 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
     ? {
         kind: 'beds',
         text: 'Beds to let, paid with town rent next to the bed:',
-        lines: beds.map(({ owner, text, x, y, what }) => `${capital(owner)}'s ${what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${text}`),
+        lines: beds.map(({ owner, text, x, y, what, upstairs }) => `${capital(owner)}'s ${upstairs ? `${what}, its door at` : what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${text}`),
         beds: beds.map(({ text: _, ...bed }) => bed),
       }
     : undefined;
@@ -265,6 +290,7 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
 // type in Section, and what it is told from in BoardOn, which `boardNow` and `countersNow` read.
 const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefined }> = [
   { since: COINS_CONTRACT, told: standingsSection },
+  { since: MERCHANT_CONTRACT, told: merchantSection },
   { since: PRACTICE_CONTRACT, told: tradesSection },
   { since: DEALS_CONTRACT, told: debtsSection },
   { since: POSTS_CONTRACT, told: jobsToTakeSection },
@@ -276,7 +302,7 @@ const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefine
 export const boardSections = (on: BoardOn, contract: string | undefined): Section[] => SECTIONS.filter((s) => knows(contract, s.since)).flatMap((s) => s.told(on) ?? []);
 
 /** What the town itself wrote up, which is what the page's panel of the board shows: it draws each of these kinds in its own way. */
-export function writtenUp(on: WrittenOn): Array<StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection> {
-  const [trades, debts, toTake, jobs] = [tradesSection(on), debtsSection(on), jobsToTakeSection(on), jobsSection(on)];
-  return [standingsSection(on), ...(trades ? [trades] : []), ...(debts ? [debts] : []), ...(toTake ? [toTake] : []), ...(jobs ? [jobs] : [])];
+export function writtenUp(on: WrittenOn): Array<StandingsSection | MerchantSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection> {
+  const [merchant, trades, debts, toTake, jobs] = [merchantSection(on), tradesSection(on), debtsSection(on), jobsToTakeSection(on), jobsSection(on)];
+  return [standingsSection(on), ...(merchant ? [merchant] : []), ...(trades ? [trades] : []), ...(debts ? [debts] : []), ...(toTake ? [toTake] : []), ...(jobs ? [jobs] : [])];
 }

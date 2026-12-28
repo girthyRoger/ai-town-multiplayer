@@ -36,7 +36,10 @@ export type TakenDownTold = Infer<typeof takenDownToldValidator>;
 /** What they built stands, or was left for too long, and what is so of it now (builds.ts). `coins`: those that they had set aside at its counter, and have back. */
 const builtToldValidator = v.object({ news: v.literal('built'), thingId: v.string(), what: v.string() });
 const lapsedToldValidator = v.object({ news: v.literal('lapsed'), thingId: v.string(), what: v.string(), now: v.union(v.literal('gone'), v.literal('anyones'), v.literal('abandoned'), v.literal('pulledDown'), v.literal('wornOut'), v.literal('strawGone')), coins: v.optional(v.number()) });
-const newsValidator = v.union(debtToldValidator, takenDownToldValidator, builtToldValidator, lapsedToldValidator, takingsToldValidator, witheredToldValidator, allowedToldValidator, jobToldValidator);
+/** A piece of furniture of theirs was taken out of a building of another's, and is kept for them (putAway.ts). */
+const putAwayToldValidator = v.object({ news: v.literal('putAway'), piece: v.string(), by: v.optional(v.string()), full: v.optional(v.boolean()) });
+export type PutAwayTold = Infer<typeof putAwayToldValidator>;
+const newsValidator = v.union(putAwayToldValidator, debtToldValidator, takenDownToldValidator, builtToldValidator, lapsedToldValidator, takingsToldValidator, witheredToldValidator, allowedToldValidator, jobToldValidator);
 /** What waits to be told to someone away. */
 export type News = Infer<typeof newsValidator>;
 
@@ -69,7 +72,7 @@ export function changeKept(kept: KeptFor, character: string, change: Partial<Kep
 
 export const keptItems = (kept: KeptFor, character: string | undefined): Carrying[] => (character === undefined ? undefined : kept.get(character)?.items) ?? [];
 
-/** Goods are kept for a character, put together with those of the kind there; a tool by itself, as each has its own wear (tally.ts). */
+/** Goods are kept for a character, put together with those of the kind there; a tool or a piece of furniture by itself, as each has its own wear (tally.ts). */
 export const keepGoods = (kept: KeptFor, character: string, goods: Carrying) => changeKept(kept, character, { items: addTo(keptItems(kept, character), goods) });
 
 /** Coins are kept for a character who is away, of the chapter running (its `chapterId`). */
@@ -136,6 +139,8 @@ export const itemsText = (items: Carrying[]) =>
 export const keptText = (items: Carrying[]) => `Kept for you: ${itemsText(items)}.`;
 export const KEPT_SOMEWHERE = 'Something is kept for you at the board.';
 export const takenDownText = ({ name }: Omit<TakenDownTold, 'news'>) => `The town has changed, and there is no ground any more for ${name}: it was taken down. All that it was made of lies where it stood.`;
+export const putAwayText = ({ piece, by, full }: Omit<PutAwayTold, 'news'>) =>
+  `${by === undefined ? `The building that your ${piece} stood in was taken down.` : `${by} had your ${piece} taken out of their building.`} It is kept for you${full ? ', with all that was in it,' : ''} at the board: town collect.`;
 export const keptSpoiledText = (kind: string, count: number) => spoiledIn('kept for you', kind, count);
 
 // ---------------------------------------------------------------------------

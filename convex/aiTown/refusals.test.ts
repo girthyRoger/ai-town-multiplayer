@@ -15,6 +15,7 @@ import { RECIPES } from './recipeTable';
 import * as refusals from './refusals';
 import { HELD, PLAN, recipeAmountsIn, refusalTexts, refusalsGivingAway } from './refusals.forTests';
 import { jobRefusal } from './jobs';
+import { buyTreatRefusal, giveRefusal, pourRefusal } from './merchantWords';
 import { rentRefusal } from './rents';
 import { isShelter } from './shelter';
 import { noUseText, siteText } from './sites';
@@ -52,10 +53,12 @@ const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> 
   groundRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, found: [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }] }, rest: [{ kind, x: 1, y: 2 }] })),
   takeDownRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, by: 'Rosa', left: [{ at: 'chest', what: ['nails', 'plank', 'wood'] }, { at: 'counter', what: ['wood'] }, { coins: 5 }, { guest: true }, { at: 'floor', what: ['wood'] }] } })),
   repairRefusal: Object.keys(repairs()).map((kind) => ({ more: { kind } })),
+  buyTreatRefusal: [{ more: { at: { x: 1, y: 2 } } }],
+  giveRefusal: [{ rest: ['Theo'] }],
   jobRefusal: (['started', 'done', 'accept', 'callOff', 'keep'] as const).map((what) => ({ more: { job: JOB }, rest: [1, what, 'human Rosa'] })),
   bookRefusal: [{ more: { book: 'smithing', title: 'Hammer and Tongs', name: 'poems' } }],
 };
-const all = { ...refusals, jobRefusal, rentRefusal, bookRefusal, groundRefusal, workRefusal, takeDownRefusal, repairRefusal } as Record<string, unknown>;
+const all = { ...refusals, buyTreatRefusal, pourRefusal, giveRefusal, jobRefusal, rentRefusal, bookRefusal, groundRefusal, workRefusal, takeDownRefusal, repairRefusal } as Record<string, unknown>;
 const wording = Object.entries(all).filter(([name]) => name.endsWith('Refusal')) as Array<[string, (plan: any, ...rest: any[]) => string]>;
 
 test('no refusal gives away how much of anything a thing takes (town-p59.9)', () => {
@@ -169,6 +172,7 @@ test('a CLI from before those books is not sent to them, at once or later', () =
 });
 
 /** What each command is refused with, for every reason there is a sentence for, as it is saved to be told later (`notDone`). */
+const TERMS_COMMANDS = ['changeTerms', 'answerTerms'];
 const POST_COMMANDS = ['postJob', 'cancelPost', 'takePost'];
 function savedRefusals() {
   const reasons = [...new Set(wording.flatMap(([, refusal]) => [...refusal.toString().matchAll(/case ['"](\w+)['"]/g)].map(([, reason]) => reason)))];
@@ -178,10 +182,10 @@ function savedRefusals() {
     const said = reasons.flatMap((reason) =>
       Object.entries(RECIPES).flatMap(([food, { takes, at }]) => {
         // To work is refused as the ground is, of a plan that names a kind.
-        const plan = { ...PLAN, ...(command === 'work' ? { kind: undefined } : { kind: 'millstone' }), what: Object.keys(takes), at, reason, ...(command === 'doJob' ? { job: JOB } : {}), ...(POST_COMMANDS.includes(command) ? { post: { state: 'taken', now: { what: 'bread', count: 2 } }, pay: { what: 'bread', count: 2 } } : {}) };
+        const plan = { ...PLAN, ...(command === 'work' ? { kind: undefined } : { kind: 'millstone' }), what: Object.keys(takes), at, reason, ...(command === 'doJob' ? { job: JOB } : {}), ...(TERMS_COMMANDS.includes(command) ? { job: JOB, with: 'Rosa', day: 3, debt: { what: 'bread', left: 2 } } : {}), ...(POST_COMMANDS.includes(command) ? { post: { state: 'taken', now: { what: 'bread', count: 2 } }, pay: { what: 'bread', count: 2 } } : {}) };
         if (command === 'work') delete plan.kind;
         try {
-          const why = refusal({ playerId: 'p:1', kind: 'wood', count: 1, food, x: 1, y: 2, who: { character: 'human p:2', name: 'Rosa' }, permits: 'fields', job: 1, ...(command === 'doJob' ? { what: 'accept' } : {}) }, plan, town);
+          const why = refusal({ playerId: 'p:1', kind: 'wood', count: 1, food, x: 1, y: 2, who: { character: 'human p:2', name: 'Rosa' }, permits: 'fields', job: 1, number: 1, ...(command === 'doJob' ? { what: 'accept' } : {}) }, plan, town);
           return why && !why.includes('undefined') ? [{ command, reason, why }] : [];
         } catch {
           // It is refused for no such reason.

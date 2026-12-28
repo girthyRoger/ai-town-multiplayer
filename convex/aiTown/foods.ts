@@ -2,6 +2,7 @@
 // not at all. Another food is a row here, the goods one in STACK_KINDS (stacks.ts), and its feeling one in FEELINGS (mood.ts).
 // Berries eaten at a bush are no goods, and go by things.ts.
 import type { TimedKind } from './mood';
+import { CANDY_CANE, CHOCOLATE, LOLLIPOP, ROCK_CANDY } from './treats';
 import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, PUMPKIN_PIE, PUMPKIN_SOUP } from './stacks';
 
 /** Game time to eat one. */
@@ -36,7 +37,14 @@ export const FOODS: Record<string, Food> = {
   [BLUEBERRY_MUFFIN]: { ...meal, one: 'a blueberry muffin', feeling: 'ateBlueberryMuffin', toldBy: 'ateFood' },
   [PUMPKIN_PIE]: { ...meal, one: 'a pumpkin pie', feeling: 'atePumpkinPie', toldBy: 'ateFood' },
   [BERRIES]: { fills: BERRIES_FILL, ms: EAT_BREAD_MS, one: 'some berries', many: true, toldBy: 'ateFood' },
+  // The merchant's candies (treats.ts): nobody is less hungry for one, so they are eaten when full too, and are no meal.
+  [ROCK_CANDY]: { fills: 0, ms: EAT_BREAD_MS, one: 'a rock candy', feeling: 'ateRockCandy', toldBy: 'ateFood' },
+  [LOLLIPOP]: { fills: 0, ms: EAT_BREAD_MS, one: 'a lollipop', feeling: 'ateLollipop', toldBy: 'ateFood' },
+  [CHOCOLATE]: { fills: 0, ms: EAT_BREAD_MS, one: 'a chocolate', feeling: 'ateChocolate', toldBy: 'ateFood' },
+  [CANDY_CANE]: { fills: 0, ms: EAT_BREAD_MS, one: 'a candy cane', feeling: 'ateCandyCane', toldBy: 'ateFood' },
 };
+/** Whether one who is full can't eat it. */
+export const isFilling = (kind: string) => (FOODS[kind]?.fills ?? 0) > 0;
 export const isFood = (kind: string) => Object.hasOwn(FOODS, kind);
 
 /** What others see someone at who eats one. */
