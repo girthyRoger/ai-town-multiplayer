@@ -28,7 +28,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -57,6 +57,8 @@ import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
 import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
+import { BoardNews, boardNewsText } from './boardNews';
+import { endingText } from './notices';
 import { counterSpoiledText } from './shelves';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -282,6 +284,8 @@ export type EventData =
   | { kind: 'treeGrew'; playerId: string }
   // Something was put up where they were, and they were moved beside it; or the building they were in was taken down.
   | { kind: 'movedAside'; playerId: string; why: 'putUp' | 'takenDown' }
+  // Their notice comes down from the board soon, or did while they were away (town-7wv).
+  | { kind: 'noticeEnding'; playerId: string; title: string; gone: boolean }
   // Something was taken down that was theirs, or in which something of theirs was that is kept for them since (kept.ts).
   | ({ kind: 'takenDown'; playerId: string } & Omit<TakenDownTold, 'news'>)
   // What they were paid, or was brought for them (takings.ts); `there`: while they were in the town.
@@ -402,7 +406,8 @@ export type EventData =
   // `since`: the contract that is told of that kind of thing, where it came after `seen` itself.
   // `thing`: in the words of older CLIs. `named`: as one that knows the ground is told it; `room`: the building whose room they
   // are in, told in place of the cell.
-  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; named?: string; room?: string; direction: string | null; cells: number; spot?: Point }
+  // `isBoard`: it is the board, until the step is saved; `board`: what is on it to them (boardSaved.ts).
+  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; named?: string; isBoard?: true; board?: BoardNews; room?: string; direction: string | null; cells: number; spot?: Point }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
   | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number; spot?: Point } & DraughtsNews)
@@ -674,6 +679,7 @@ const SINCE_FISHING = ['caught'];
 const SINCE_WOOD = ['treeGrew'];
 const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
+const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
@@ -700,6 +706,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_HEALTH.map((k) => [k, HEALTH_CONTRACT]),
   ...SINCE_FOODS.map((k) => [k, FOODS_CONTRACT]),
   ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
+  ...SINCE_NOTICES.map((k) => [k, NOTICES_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
@@ -1198,6 +1205,8 @@ export function tellEvent(
       return { ...base, text: TREE_GREW };
     case 'movedAside':
       return { ...base, why: data.why, text: MOVED_ASIDE[data.why] };
+    case 'noticeEnding':
+      return { ...base, title: data.title, gone: data.gone, text: endingText(data.title, data.gone, knows(tell.contract, TITLES_CONTRACT)) };
     case 'takenDown': {
       const { kind: _, playerId: __, ...told } = data;
       return { ...base, ...told, text: takenDownText(told) };
@@ -1402,12 +1411,15 @@ export function tellEvent(
       };
     case 'seen': {
       const { thingId, named: called, room } = data;
+      // Titles of notices are players' words, and marked as such.
+      const board = data.board ? { board: { new: data.board.named, more: data.board.more, known: data.board.known }, trust: 'untrusted' as const } : {};
+      const onIt = data.board ? ` ${boardNewsText(data.board)}` : '';
       if (ground && called) {
         const where = room ? `in ${room}` : placed(data) ? `at ${cellText(data.spot)}` : whereIs(awayFrom(data));
-        return { ...base, thingId, thing: called, ...(room ? { room } : seenAt(data)), text: `You see ${called}${room || placed(data) ? ' ' : ', '}${where}.` };
+        return { ...base, thingId, thing: called, ...(room ? { room } : seenAt(data)), ...board, text: `You see ${called}${room || placed(data) ? ' ' : ', '}${where}.${onIt}` };
       }
       const thing = inWordsOf(tell.contract, data.thing);
-      return { ...base, thingId, thing, ...seenAt(data), text: `You see ${thing}${placed(data) ? ` at ${cellText(data.spot)}` : `, ${whereIs(awayFrom(data))}`}.` };
+      return { ...base, thingId, thing, ...seenAt(data), ...board, text: `You see ${thing}${placed(data) ? ` at ${cellText(data.spot)}` : `, ${whereIs(awayFrom(data))}`}.${onIt}` };
     }
     case 'joining':
       return { ...base, conversationId: data.conversationId, with: named(data.joiner) };

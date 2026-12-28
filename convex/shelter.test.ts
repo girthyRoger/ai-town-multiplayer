@@ -12,7 +12,7 @@ beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => void jest.restoreAllMocks());
 
 const DUSK = DAY_MS - PHASES[3].ms;
-const BEFORE = '0.4.18';
+const BEFORE = '0.4.19';
 const STRAW = 'straw-bed:3,6';
 const LEAN_TO = 'lean-to:3,6';
 const AT = { x: 3, y: 6 };

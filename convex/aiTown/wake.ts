@@ -15,7 +15,7 @@ import { endsActivity, guaranteed, stimulusOf } from './salience';
 
 /** No wake for this long gives a wake carrying only the snapshot. */
 export const HEARTBEAT_MS = 10 * 60_000;
-/** Events named in Why; the rest are summarised by kind. */
+/** Events named in Why, past which only the board is; the rest are summarised by kind. */
 export const WHY_LIMIT = 3;
 /** Names listed per kind in the summary before "and N others". */
 export const NAMES_LIMIT = 3;
@@ -63,7 +63,7 @@ function nameIn(e: PlayerEvent): string | undefined {
 
 export type WakeSummary = {
   reasons: WakeReason[];
-  // Up to 3 events, highest final salience first (the guaranteed ones first of all).
+  // Up to 3 events, and the board when something is on it, highest final salience first (the guaranteed ones first of all).
   why: PlayerEvent[];
   // The rest, by kind: up to 3 names of whom or what they are about, then a count. Neither, of what is the player's own.
   more: Array<{ kind: string; names: string[]; others: number }>;
@@ -86,9 +86,11 @@ export function summarise(reasons: WakeReason[], items: Scored[]): WakeSummary {
   });
   const rank = (i: Scored) => (guaranteed(i.data) ? 2 : i.base * i.novelty);
   const ranked = [...latest.values()].sort((a, b) => rank(b) - rank(a) || a.told.seq - b.told.seq);
-  const why = ranked.slice(0, WHY_LIMIT).sort((a, b) => a.told.seq - b.told.seq);
+  // What is on the board is always told in words (town-7wv): by kind alone it would only have "come into view".
+  const named = (i: Scored, n: number) => n < WHY_LIMIT || (i.data.kind === 'seen' && !!i.data.board);
+  const why = ranked.filter(named).sort((a, b) => a.told.seq - b.told.seq);
   const byKind = new Map<string, { names: string[]; others: number }>();
-  for (const i of ranked.slice(WHY_LIMIT)) {
+  for (const i of ranked.filter((i, n) => !named(i, n))) {
     const k = byKind.get(i.told.kind) ?? { names: [], others: 0 };
     // A game of draughts is about both who played it (town-7lw.2); told of twice, they are named once.
     const both = i.told.kind === 'draughtsNews' ? (i.told as any).members.map((m: { name: string }) => m.name) : undefined;

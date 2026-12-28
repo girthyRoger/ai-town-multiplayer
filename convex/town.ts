@@ -240,6 +240,7 @@ import { applyBuy, bookNamed, bookRefusal, boughtBookText, knowsBook, planBuy, p
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import type { Actor } from './aiTown/actor';
 import { countersNow } from './aiTown/countersNow';
+import { noteBoardRead } from './aiTown/boardSaved';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
 import { bedsOnBoard, buildActions, mayEmpty, storeCalled } from './aiTown/homes';
@@ -278,6 +279,7 @@ import {
   DREAM_CONTRACT,
   COMMITMENTS_CONTRACT,
   NOTICES_CONTRACT,
+  TITLES_CONTRACT,
   REST_CONTRACT,
   SMITHY_CONTRACT,
   TOOLS_CONTRACT,
@@ -1972,8 +1974,8 @@ export const collect = mutation({
 });
 
 // Read what can be read within reach (town-3fb.6): the board, for now; the nearest. It names nothing,
-// takes no time and changes nothing. What it says comes in sections, the coins first.
-// A mutation only to keep that it was read, for the town's own log (town-3fb.10).
+// takes no time and changes nothing in the town. What it says comes in sections, the coins first.
+// A mutation to keep that it was read, for the town's own log (town-3fb.10), and what of it is no longer new to them (town-7wv).
 export const read = mutation({
   // `book`: at a bookshelf, the one to read (contract ECONOMY_CONTRACT).
   args: { token: v.string(), contract: v.optional(v.string()), book: v.optional(v.string()) },
@@ -2002,7 +2004,9 @@ export const read = mutation({
     }
     if (near.kind === TOWN_MAP) return { kind: near.kind, sections: townMapSections(map!) };
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters: await countersNow(ctx.db, world) }, args.contract);
+    const counters = await countersNow(ctx.db, world);
+    await noteBoardRead(ctx.db, world, tokenDoc._id, counters);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2912,7 +2916,9 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   'iron scrap': `${stackEffect('Iron scrap')} It can be smelted again.`,
   [GUTTED_FISH]: `${stackEffect('Gutted fish')} It keeps longer than raw fish does, cooks as raw fish does, and can't be eaten as it is.`,
   board: (contract) =>
-    knows(contract, NOTICES_CONTRACT)
+    knows(contract, TITLES_CONTRACT)
+      ? 'A board: the town writes up here how many coins each character has, and characters put up notices. Next to one, town read reads it, and town notice "<title>" "<description>" puts up one of yours.'
+      : knows(contract, NOTICES_CONTRACT)
       ? 'A board: the town writes up here how many coins each character has, and characters put up notices. Next to one, town read reads it, and town notice "<text>" puts up one of yours.'
       : 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [BOOKSHELF]: shelfEffect,

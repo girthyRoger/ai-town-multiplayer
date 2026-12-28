@@ -132,10 +132,12 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // The event kinds `movedAside` and `takenDown`, both with `text`, are told to a CLI from 0.4.15 on, as `seen` is, and the feeling
 // `sleptByFire` to any that is told of feelings, with no addition of their own. So is `text` in the reply to `accept` and to an `invite` that
 // is a yes to theirs, and on the event `accepted` (who walks over, and who goes on with what), to any that knows the work: a CLI may ignore it.
-// 0.4.19 adds rough shelter (town-4rn.19): the thing kinds `straw bed`, with the states `free` and `taken`, and `lean-to`, with `no straw` too, both told
+// 0.4.19 adds titles to notices (town-7wv): `title` and `renew` of `notice`, `title` in its reply and in the section `notices`, and `did` `renewed`.
+// The event kind `noticeEnding`, with `text`, and what `seen` says of the board (`board`, `trust`, and in its `text`) are told to a CLI from 0.4.18 on.
+// 0.4.20 adds rough shelter (town-4rn.19): the thing kinds `straw bed`, with the states `free` and `taken`, and `lean-to`, with `no straw` too, both told
 // to an older CLI as a `bed`; `build <kind>` among their `actions`; the same two in `on` of the reply to `sleep` and in `sleepingOn`, which are
 // `bed` to an older one; `what` on a bed of the board's section `beds`; and `wornOut` and `strawGone` in `now` of `lapsed`, whose `text` says it to any.
-export const SERVED_CONTRACTS = ['0.4.19', '0.3.0', '0.2.1'];
+export const SERVED_CONTRACTS = ['0.4.20', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -188,8 +190,10 @@ export const SAWMILL_CONTRACT = '0.4.18';
 export const HOMES_CONTRACT = '0.4.18';
 /** The contract that adds notices on the board (town-8lk.40). */
 export const NOTICES_CONTRACT = '0.4.18';
+/** The contract that adds titles to notices, and renewing them (town-7wv). */
+export const TITLES_CONTRACT = '0.4.19';
 /** The contract that adds the straw bed and the lean-to (town-4rn.19). */
-export const SHELTER_CONTRACT = '0.4.19';
+export const SHELTER_CONTRACT = '0.4.20';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

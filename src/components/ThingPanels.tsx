@@ -456,9 +456,11 @@ function Board({ worldId }: Props) {
       <div className="ui-paper">
         <h3>Notices</h3>
         {market.notices.length === 0 && <p className="text-center text-sm">No notices are up.</p>}
-        {market.notices.map(({ name, text }) => (
+        {market.notices.map(({ name, title, text }) => (
           <p key={name} className="py-1 break-words">
-            <b>{name}:</b> {text}
+            <b>{name}:</b> {title}
+            {title && text && <br />}
+            {text}
           </p>
         ))}
       </div>

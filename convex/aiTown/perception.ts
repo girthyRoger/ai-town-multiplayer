@@ -17,6 +17,7 @@ import { outCold } from './rest';
 import { isTree } from './trees';
 import { GROUND_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { sinceThing } from './toldKinds';
+import { BOARD } from './board';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, Work, seenAt, workThroughTalk } from './crafting';
 import type { EatingFood } from './foods';
@@ -321,7 +322,7 @@ export function perceptionEvents(
     const room = viewer.inside && world.areas?.find((a) => a.id === viewer.inside)?.name;
     for (const { thing, cell, label, named } of cameIntoView(was, viewer, world.things, world.places)) {
       const where = seenFrom(viewer.position, cell);
-      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, named, ...(room ? { room } : {}), ...where }, [viewer.id]));
+      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, named, ...(thing.kind === BOARD ? { isBoard: true as const } : {}), ...(room ? { room } : {}), ...where }, [viewer.id]));
     }
 
     // Bushes in view. A tree has nothing to tell here (town-8lk.2), and there are many.
