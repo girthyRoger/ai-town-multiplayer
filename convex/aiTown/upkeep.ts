@@ -11,7 +11,7 @@
 import type { Actor } from './actor';
 import { toolFor } from './belt';
 
-import { BUILDS, Lapsed, WORKBENCH } from './builds';
+import { BUILDS, LEAN_TO, Lapsed, STRAW_BED, WORKBENCH } from './builds';
 import { Clock, DAY_MS, timeOfDay } from './clock';
 import { thingsInReach } from './containers';
 import { FIRE_PIT, OVEN, STOVE } from './fires';
@@ -19,6 +19,7 @@ import { ANVIL, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import type { Placed } from './placed';
 import { WOOD } from './stacks';
 import type { ThingDef, ThingState } from './things';
+import { isShelter } from './shelter';
 import { WORN_OUT } from './wear';
 
 type States = Map<string, ThingState>;
@@ -116,7 +117,8 @@ const EQUIPMENT = (): Record<string, Repair> => ({
  * each kind is worked in by itself, in any order.
  */
 export function repairOf(kind: string): Repair | undefined {
-  if (kind === FIRE_PIT) return undefined;
+  // Straw is laid anew, and what is over it never wears.
+  if (kind === FIRE_PIT || isShelter(kind)) return undefined;
   const built = BUILDS[kind];
   if (!built) return EQUIPMENT()[kind];
   return { takes: Object.fromEntries(Object.entries(built.takes).map(([goods, count]) => [goods, Math.ceil(count * REPAIR_SHARE)])), ...(built.tool ? { tool: built.tool } : {}) };
@@ -168,11 +170,11 @@ export function repairPiece(states: States, thing: Worn, who: Actor) {
 // ---------------------------------------------------------------------------
 
 /** Game time that nobody uses something of someone's until it is nobody's, and what it is then. Trial numbers (town-p59.4, town-b4k.8). */
-export const UNUSED: Record<'workbench' | 'building', { ms: number; now: Exclude<Lapsed, 'gone' | 'pulledDown'> }> = {
+export const UNUSED: Record<'workbench' | 'building', { ms: number; now: 'anyones' | 'abandoned' }> = {
   workbench: { ms: 3 * DAY_MS, now: 'anyones' },
   building: { ms: 7 * DAY_MS, now: 'abandoned' },
 };
-export const unusedOf = (kind: string) => (kind === WORKBENCH ? UNUSED.workbench : BUILDS[kind]?.classId ? UNUSED.building : undefined);
+export const unusedOf = (kind: string) => (kind === WORKBENCH || kind === STRAW_BED ? UNUSED.workbench : BUILDS[kind]?.classId || kind === LEAN_TO ? UNUSED.building : undefined);
 /** By kind of what is built: how long it stands unused before anyone may take it down. For the books. */
 export const unusedMs = (): Record<string, number> => Object.fromEntries(Object.keys(BUILDS).flatMap((kind) => (unusedOf(kind) ? [[kind, unusedOf(kind)!.ms]] : [])));
 /** What something that stands, and has an owner, is as nobody has used it for so long; undefined: still theirs. */

@@ -6,6 +6,7 @@
 import { BUILDS } from './builds';
 import { FITTINGS } from './fittings';
 import { RECIPES } from './recipeTable';
+import { isShelter } from './shelter';
 import { some } from './stacks';
 
 const IN_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
@@ -16,7 +17,8 @@ const IN_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', '
  */
 export function recipeAmountsIn(text: string, { held }: { held?: number } = {}): string[] {
   const costs = [RECIPES, BUILDS, FITTINGS].flatMap((table) => Object.entries(table as Record<string, { takes?: Record<string, number> }>));
-  return costs.flatMap(([makes, { takes = {} }]) =>
+  // What rough shelter takes is told for nothing (town-4rn.22).
+  return costs.filter(([makes]) => !isShelter(makes)).flatMap(([makes, { takes = {} }]) =>
     Object.entries(takes).flatMap(([kind, count]) => {
       const number = [`${count}`, ...(IN_WORDS[count] ? [IN_WORDS[count]] : [])].join('|');
       const amount = new RegExp(`(?<![\\w.])(${number}) (more |of the )?(${kind}|${some(kind)})\\b`, 'i');

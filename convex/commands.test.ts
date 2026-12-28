@@ -8,7 +8,7 @@ import type { Kept } from './aiTown/kept';
 import { STACK_KINDS, stackLimit } from './aiTown/stacks';
 import { readyOven } from './aiTown/oven.forTests';
 import { Rows } from './aiTown/asOf';
-import { PlacedRow, addPlaced } from './aiTown/placed';
+import { PlacedRow, addPlaced, unpack } from './aiTown/placed';
 import { Plot, nobodys } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
 import { Shelf, counterRows, shelfKey } from './aiTown/shelves';
@@ -95,6 +95,8 @@ const COOKING = { doing: 'cooking' as const, thingId: 'fire-pit:1', left: 9, don
 const site = (kind: string, brought: Record<string, number> = {}, more: Partial<PlacedRow> = {}): PlacedRow =>
   ({ id: `${kind.replaceAll(' ', '-')}:3,9`, kind, x: 3, y: 9, site: { brought: Object.entries(brought).map(([k, count]) => ({ kind: k, count })), done: 0 }, idleFor: 700, asOf: 0, ...more });
 const HERS = { owner: { character: 'human p:1', name: 'Rosa' } };
+/** A straw bed of Rosa's, and a lean-to with nothing in it. */
+const [LAID, ROOF] = ['straw bed', 'lean-to'].map((kind) => site(kind, {}, { ...HERS, site: undefined }));
 /** Rosa west of a site, with what she carries or has on her belt. */
 const atSite = (more: Partial<SerializedPlayer> = {}) => ({ 'p:1': { position: { x: 2, y: 10 }, ...more } });
 const wood = (count: number) => ({ carrying: { kind: 'wood', count } });
@@ -667,6 +669,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['of the trees one still stands', { players: atSite(), grove: true, world: { things: stumps().slice(1) } }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], "Can't placeSite: misfit"],
     ['too far to see', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 14, y: 14 }], "Can't placeSite: outOfSight"],
     ['nothing one can build', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'castle', x: 3, y: 9 }], "Can't placeSite: noKind"],
+    ['a lean-to over a straw bed of theirs', { players: atSite(), placed: [LAID] }, ['placeSite', { playerId: 'p:1', kind: 'lean-to', x: 3, y: 9 }], 'done'],
+    ['a lean-to over nothing', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'lean-to', x: 3, y: 9 }], "Can't placeSite: noStraw"],
     ['asleep', { players: atSite(ASLEEP) }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], "Can't carry while asleep"],
   ],
   work: [
@@ -675,6 +679,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a campfire, begun with the logs they carry', { players: atSite(wood(5)) }, ['work', { playerId: 'p:1', site: { kind: 'fire pit', x: 3, y: 10 } }], 'done'],
     ['a campfire on a stump', { players: atSite({ position: { x: 3, y: 11 }, ...wood(5) }), grove: true, world: { things: stumps() } }, ['work', { playerId: 'p:1', site: { kind: 'fire pit', x: 4, y: 12 } }], 'done'],
     ['a workbench, with too few', { players: atSite(wood(5)) }, ['work', { playerId: 'p:1', site: { kind: 'workbench', x: 3, y: 10 } }], 'done'],
+    ['straw, laid in a lean-to of theirs that has none', { players: atSite({ carrying: { kind: 'wheat', count: 6 } }), placed: [ROOF] }, ['work', { playerId: 'p:1', site: { kind: 'straw bed', x: 3, y: 9 } }], 'done'],
     ['no hammer', { players: atSite(), placed: [site('smithy', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9' }], "Can't work: noHammer"],
     ['nothing brought', { players: atSite(MALLET), placed: [site('smithy')] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9' }], "Can't work: noMaterials"],
     ['no site in reach', { placed: [site('workbench', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'workbench:3,9' }], "Can't work: none"],
@@ -691,6 +696,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ["what stands and is another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
     ['what stands and is theirs, with goods in its chest', { players: atSite(), placed: ABANDONED.map((p) => (p.area ? p : { ...p, ...HERS, id: p.id })), stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }] }] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: notEmpty"],
     ['another repairs it', { players: { ...atSite(), 'p:2': { position: { x: 2, y: 11 }, ...wood(1), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: inUse"],
+    ['a lean-to, with the straw in it', { players: atSite(), placed: [ROOF, { ...LAID, owner: undefined, area: 'lean-to:3,9' }] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ['a campfire that stands', { players: atSite(), placed: [site('fire pit', {}, { id: 'fire-pit:3,10', y: 10, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
   ],
   repair: [
@@ -742,7 +748,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     for (const [, start, input, answer] of [...CASES.placeSite, ...CASES.work, ...CASES.takeDown]) {
       if (answer !== 'done') continue;
       const { maps } = await both(start, [input]);
-      expect(maps.engine.objectTiles).toEqual(mapNow(meadow(start), new Map(), new Map(start.world?.things?.map((t) => [t.id, t]))).objectTiles);
+      const before = input[0] === 'takeDown' ? [] : start.placed ?? [];
+      expect(maps.engine.objectTiles).toEqual(mapNow(meadow(start), unpack(before).placed, new Map(start.world?.things?.map((t) => [t.id, t]))).objectTiles);
       expect(maps.replayed).toEqual(maps.engine);
     }
   });

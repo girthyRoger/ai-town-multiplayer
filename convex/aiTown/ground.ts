@@ -9,12 +9,14 @@
 
 import type { Point } from '../util/types';
 import { townWidth } from './areas';
-import { BUILDS, footprint, isBuild } from './builds';
+import { BUILDS, LEAN_TO, footprint, isBuild } from './builds';
 import { Box, Cells, keyed, whereText } from './cells';
 import { fieldName } from './fields';
 import { thingsByCell } from './farming';
 import { canBeBuiltOn, gapRound, isGrassy, isTaken } from './gap';
 import { aThing, capital } from './names';
+import type { Placed } from './placed';
+import { canBeRoofed } from './shelter';
 import { Plot, plotId } from './soil';
 import { whatIsAt } from './telling';
 import { isTree } from './trees';
@@ -63,10 +65,12 @@ export function misfitText(kind: string, found: Misfit[]): string {
 }
 
 /** Why a host can't put something up, in words; undefined: they can. By the rules for players, but for what it takes and who may. */
-export function whyNotThere({ kind, x, y, owned }: Point & { kind: string; owned: boolean }, town: GroundTown): string | undefined {
+export function whyNotThere({ kind, x, y, owned }: Point & { kind: string; owned: boolean }, town: GroundTown, placed: ReadonlyMap<string, Placed>): string | undefined {
   if (!isBuild(kind)) return `Nobody can build ${aThing(kind)}. What can be built: ${Object.keys(BUILDS).join(', ')}`;
   if (BUILDS[kind].owned && !owned) return `${capital(aThing(kind))} is somebody's: give their name`;
   if (![x, y].every(Number.isInteger)) return 'Give whole numbers';
+  // A lean-to goes over a straw bed, whose ground it is.
+  if (kind === LEAN_TO) return canBeRoofed(placed, x, y) ? undefined : 'A lean-to goes over a straw bed: put one there first';
   const found = misfits(kind, { x, y }, town);
   return found.length ? misfitText(kind, found) : undefined;
 }
