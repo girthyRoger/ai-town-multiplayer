@@ -3,6 +3,7 @@ import { doorstep, wantsOf } from './building';
 import { HOMES_CONTRACT, SHELTER_CONTRACT, knows } from '../contract';
 import { BUILDING_SITE, BUILDS, LEAN_TO, STRAW_BED } from './builds';
 import { whereText } from './cells';
+import { homeWordOf } from './comfort';
 import { bedsToLet, toLetText } from './homes';
 import { aThing, capital } from './names';
 import { withinReach } from './reach';
@@ -88,12 +89,12 @@ export const workbenchText = ({ id, kind }: ThingDef, { viewer, placed }: LookOn
 /** Whose it is, or that it is nobody's any more, what beds are to let in it (town-mzt.3), and where one goes in. */
 export const tellBuilding: Teller = (thing, on) => {
   const { id, kind, cells } = thing;
-  const { viewer, placed, lettingOf, sleeperOf } = on;
+  const { viewer, states, placed, lettingOf, sleeperOf } = on;
   const { owner } = placed.get(id) ?? {};
   const [x, y] = [Math.min(...cells.map(([cx]) => cx)), Math.min(...cells.map(([, cy]) => cy))];
   const door = BUILDS[kind].room && doorstep({ kind, x, y });
   const [is] = BUILDS[kind].names;
   const whose = owner ? `${owner.character === viewer.human ? 'your' : `${owner.name}'s`} ${is}` : `an abandoned ${is}: nobody looks after it, and ${MAY_GO}`;
   const beds = bedsToLet(placed, lettingOf, sleeperOf).filter(({ house }) => house.id === id);
-  return { ...(owner ? {} : { state: 'abandoned' }), text: `${capital(whose)}${beds.length ? `: ${toLetText(beds)}` : ''}.${door ? ` Its door is at ${whereText(door.door)}.` : ''}`, ...tellUpkeep(thing, on) };
+  return { ...(owner ? {} : { state: 'abandoned' }), text: `${capital(whose)}${beds.length ? `: ${toLetText(beds, homeWordOf(placed, states, id))}` : ''}.${door ? ` Its door is at ${whereText(door.door)}.` : ''}`, ...tellUpkeep(thing, on) };
 };

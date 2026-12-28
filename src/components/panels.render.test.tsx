@@ -114,6 +114,12 @@ test("all that is fitted into a building shows that it is the building's owner's
   for (const kind of ['bed', 'millstone']) expect(says(kind)).toBe('|Owner|Bram|');
 });
 
+test('the panel of a house has the word for the home that it is, and that of a workshop has none (town-eno.27)', () => {
+  expect(furnished().says('house')).toBe('|Owner|Bram|Home|Comfortable|');
+  expect(furnished([], (placed) => void placed.delete('bed:1')).says('house')).toBe('|Owner|Bram|Home|Bare|');
+  expect(furnished().says('smithy')).toBe('|Owner|Bram|');
+});
+
 test("what is in nobody's building is nobody's, and what its owner asks for it is its price", () => {
   const nobodys = furnished([], (placed) => void delete placed.get('smithy:3,3')!.owner);
   expect(nobodys.says('anvil')).toMatch(/^\|Owner\|Nobody\|/);

@@ -108,7 +108,7 @@ import { RENTS, USE_OF, feesDue, isByNight, isRented, kindsToRent, lettingTo, pl
 import { applyRent } from './aiTown/rentCommands';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
-import { FIREPLACE, FIRE_PIT, STOVE, fireShown, hasFire } from './aiTown/fires';
+import { FIREPLACE, FIRE_PIT, STOVE, burnsLogs, fireShown } from './aiTown/fires';
 import { ANVIL, FURNACE } from './aiTown/fittings';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled } from './aiTown/trees';
@@ -251,6 +251,7 @@ import { allowDef, disallowDef } from './api/permissions';
 import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
 import { spiritsOf } from './aiTown/workSpeed';
+import { homeWordOf } from './aiTown/comfort';
 import { bedsOnBoard, mayEmpty, storeCalled } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
@@ -738,7 +739,7 @@ export const look = query({
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // In a room (town-4rn.4): which building's.
-              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside) } } : {}),
+              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...homeNow(me.inside, carry) } } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
@@ -1494,7 +1495,7 @@ function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contrac
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
-  if (!hasFire(thing.kind)) return holds;
+  if (!burnsLogs(thing.kind)) return holds;
   const { fire, ...burns } = fireShown(states, thing);
   return { state: fire, ...burns, ...holds };
 }
@@ -1843,7 +1844,7 @@ export const read = mutation({
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
     const counters = await countersNow(ctx.db, world);
     await noteBoardRead(ctx.db, world, tokenDoc._id, counters);
-    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters }, args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)), world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2855,6 +2856,12 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world.placed, carry!.carrierOf(me.id)!).ok;
   const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : [])];
   return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
+}
+
+/** The word for the home I am in (town-eno.27), if it is one: never what it lacks. A CLI may ignore it. */
+function homeNow(inside: string, carry: CarryState | undefined) {
+  const home = carry && homeWordOf(carry.town.world.placed, carry.states, inside);
+  return home ? { home } : {};
 }
 
 /** The tools on my belt, to a CLI that is told of tools, and what can be done with each now; absent: none. */

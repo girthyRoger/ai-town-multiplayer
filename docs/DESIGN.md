@@ -26,7 +26,7 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   id, as there can be many of a kind, and is put together from parts (`PanelPart`), each of which answers one question: whose it is,
   how it is worn, its fire, what is in it, its fee, what is stored in it. So there is one for the stand, what the town buys today and
   what was sold; the notice board as it is written up; the bookshelf, its books and their price; the public house's chest, what each
-  character has put away; a building site, its owner, how far it is and what was brought; every building, its owner and its wear, or that it
+  character has put away; a building site, its owner, how far it is and what was brought; every building, its owner and its wear, of a house how good a home it is (see How good a home is), or that it
   is abandoned; the campfire, the stove and the workbench; the straw bed and the lean-to, their owner, who sleeps there and how much of the straw is left; and what stands in a building: the furnace, the anvil, the saw bench, the millstone, the oven, the fireplace, the counter, a bed
   and a chest. A mined rock has one while it is rubble, and tilled soil shows the whole field it is in. The draughts table opens its board close up, over the middle of the page
   (see The draughts table). They are for watching only, and one panel is open at a time. On
@@ -453,7 +453,8 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
 - **A feeling** has a kind (its cause), a strength that lifts or lowers mood, and either a time it lasts
   or a condition it is held under. It has its full strength until it ends, all at once. A player holds
   at most one of each kind: the same thing again starts its time afresh and adds nothing. Different
-  kinds stand side by side, each for its own time, so a lift does not remove a drop.
+  kinds stand side by side, each for its own time, so a lift does not remove a drop. Kinds with the same `oneOf`
+  take each other's place: the last to start is held.
 - **The table** is `FEELINGS`; a new source is a row. **The numbers are interim**, for town-eno.4 to set,
   and lean to the negative on purpose:
 
@@ -466,6 +467,7 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
   | `goodTalk` | a conversation they took part in is over | +5 | a quarter of a town day |
   | `sleptInBed` | a sleep slept out in a bed | +10 | one town day |
   | `sleptByFire` | a sleep slept out near a fire that burns, on the ground or in a bed (see Fires) | +10 | one town day |
+  | `plainHome`, `comfortableHome`, `fineHome` | a sleep slept out in a bed of such a home, one at a time (see How good a home is; town-eno.27) | +5, +10, +15 | one town day |
   | `ateBread` | a bread eaten | +10 | one town day |
   | `ateCookedFish` | a cooked fish eaten (town-8lk.4) | +5 | one town day |
   | `ateBakedPotato` | a baked potato eaten (this and the next: town-eno.9) | +5 | one town day |
@@ -1314,7 +1316,7 @@ Ore comes out of the town's rocks, and becomes metal, tools, nails and blades in
   | iron rock | 3 iron ore | 5 town days | copper or better |
 
 - **`mine [<count>]`** mines the rock next to them, 2 town hours at the speed of bare hands, one character to a rock; with a count, one rock after another in reach. The ore lies at their feet, for anyone. Cut short, the rock is as it was. A mined rock is told as `rubble`, which blocks as the rock did.
-- **`smelt [<metal>]`** at a furnace: 1 ore and 1 wood, put into it, give 1 bar of the metal in a minute. Scrap does as ore does. The furnace has no fire to keep; while someone smelts it counts as one (see Fires).
+- **`smelt [<metal>]`** at a furnace: 1 ore and 1 wood, put into it, give 1 bar of the metal in a minute. Scrap does as ore does. Smelting lights the furnace (see Fires), so it is never refused for a fire that is out.
 - **`make <what>`** at an anvil, with a hammer on the belt, out of what was put into it: 5 nails of 1 copper (30 s), a copper blade of 3 copper (2 minutes), and every tool of copper or iron, 2 bars and 1 wood each (2 minutes).
   At a workbench it makes furniture, out of what was put into it (see Furniture), and the wooden tools, out of the arms: 2 wood each, 1 minute. The first tools of a town come from there, a mallet among them, with which the first smithy is built.
 - **`saw [<count>]`** at a saw bench: the logs carried into as many planks, 20 s each.
@@ -1334,8 +1336,26 @@ A house is its owner's (town-mzt; `convex/aiTown/homes.ts`). Anyone may walk in,
 - **A night to let** (`guests.ts`): with `price` an owner says what a night costs; `rent` next to the bed pays it, and the coins are the owner's. The bed is then the guest's, one guest a night, and not even the owner's, until they have slept it out or the next morning is over. A bed that someone is asleep in is not to let, whoever they are: `rent` is refused, and neither the board nor the house tells of it.
 - **A chest** is a store of its own (see The store): for its owner alone, and without limit. Each chest holds its own; a trade reaches what is in them from anywhere, as it reaches the town's.
 - **The fireplace** is a campfire with a roof: it takes and burns the same, and what is made at the one is made at the other (`as` in `FIRES`). It is free for anyone in the house, and stays when it goes out. A night by it lifts the mood by its own feeling, besides that of the bed.
-- **Told**: a bed to let is on the board, with its price and the way to its door, and in `look` on the house.
+- **Told**: a bed to let is on the board, with its price, the way to its door and the word for its home, and in `look` on the house, with the word.
 - **An older CLI** (0.4.17) pays for a bed and sleeps in it as it would have in the old town's, and can't build one or set a price. A bed that it can neither sleep in nor pay for is `taken` to it.
+
+### How good a home is
+
+A building with a place for a bed has a word for how good a home it is (town-eno.27; `convex/aiTown/comfort.ts`), by which of six kinds of comfort are in it. Each counts once, however many there are: a bed; warmth, a fire of any kind that is lit; a table with a chair; light;
+decoration; and storage, a chest. All numbers are trial values.
+
+| Word | With | A night in its bed |
+| --- | --- | --- |
+| `bare` | no bed | |
+| `plain` | a bed | +5 |
+| `comfortable` | a bed and two other kinds | +10 |
+| `fine` | all six, three of them with better pieces (`better` in `FURNITURE`; there are none yet); a house only | +15 |
+
+- **The lift** is a feeling of its own, beside those of the bed and the fire, and part of how one lives, so they get used to it. A guest who has paid for the bed has it as the owner does. It is left by a sleep slept out in the bed, as the bed's own is; whoever sleeps on the floor slept on the ground.
+- **Judged** as they fall asleep, as a fire is, and kept in `sleep.home`. Only the building slept in counts. A later night in another home takes the place of the one before.
+- **Told**: on waking, by the event `feeling`: "You woke in a comfortable home: it lifts your mood somewhat."; the word as it is now, never what is missing, as `home` in `me.inside` of `look`, on the house in view and on the board while a bed is to let there (`home` in the section `beds`), and on the page in the panel of the building.
+  A CLI may ignore the field `home`; it came with no contract of its own.
+- **A workshop** has no place for furniture, and so no word, until it has an upstairs (town-1cf); it is comfortable at most (`CAN_BE_FINE`).
 
 ### Rough shelter
 
@@ -1385,7 +1405,7 @@ A piece of furniture is goods, made and sold as other goods are, and a thing tha
 
 ### Fires
 
-Four kinds of thing burn wood: the campfire that players build (`fire pit`; town-8lk.3), the fireplace of a house, the stove in the public house, and the oven (town-8lk.6). One rule serves all
+Four kinds of thing burn wood: the campfire that players build (`fire pit`; town-8lk.3), the fireplace of a house, the stove in the public house, and the oven (town-8lk.6). The furnace of a smithy has a fire too, which is fed by work (town-eno.21). One rule serves all
 (`convex/aiTown/fires.ts`); `FIRES` is the table of kinds, with how long a log burns in each.
 
 - **A fire** holds up to 5 logs (`MAX_LOGS`), a log being one wood, which burn one at a time: 6 town hours each in a campfire, a fireplace and the stove, so 30 for
@@ -1395,8 +1415,9 @@ Four kinds of thing burn wood: the campfire that players build (`fire pit`; town
 - **`put`** puts in the wood carried, all there is room for, or a count of it, as it does flour into the oven: `wood` in the thing's row of
   `CONTAINERS`. A log counts as one until it is burnt up, so there is room for another once one is gone. The reply has `burns`, and, at the oven, `fire`.
   Wood can't be taken out again, of a fire; what is to be cooked there can (see Foods). Anyone may put it in, and anyone may use the fire, from any side; an oven is its owner's (see Renting).
-- **By a fire**: who sleeps out near one that burns, within 5 cells (`BY_FIRE_CELLS`) and in the same room, or both out in the town, has a feeling of it that lifts the mood (`sleptByFire`; see Feelings and mood). A furnace counts while someone smelts at it.
-- **The furnace** is no fire of this table: the wood in it is goods, used up with the ore.
+- **By a fire**: who sleeps out near one that burns, within 5 cells (`BY_FIRE_CELLS`) and in the same room, or both out in the town, has a feeling of it that lifts the mood (`sleptByFire`; see Feelings and mood).
+- **The furnace** has a row with `fedBy: 'work'`: smelting lights it, each bar begun or done sets `burnsFor` to a quarter of a town day, and adds nothing to it, so it goes out that long after the last bar. No log is put on it: the wood in it is goods, used up with the ore, and nothing is refused there because it is out.
+  `look` tells it as `lit`, with `burns`, while it is; that it is out is not told. In all else it is a fire as the others are, to sleep by and on the page.
 - **Told** in words: at a campfire, a fireplace and the stove, `state` is `lit` or `out`; at the oven, `fire` is. `burns`, on one that is lit, is how long all its wood lasts: `up to a
   quarter of a day`, `up to half a day`, `up to a day`, `more than a day`. A number of logs or hours is told to nobody but the page. A fire being lit or going out is no event;
   who cooks or bakes there is told by the end of that.
@@ -2650,7 +2671,7 @@ What a new kind of building needs, in the order that the tests ask for it. The s
 1. **`BUILDS`** (`convex/aiTown/builds.ts`): a row with its `names`, its `size` in cells, roof included, what it `takes`, `tool: 'hammer'`, `owned: true`, the tile class it is seen as (`classId`), the columns of its `door`, its `room`, and, if it can be walked behind, what it `closes`. A building without a room has `spots` instead.
    Where it fits, its site, the work, its wear, repair, giving up, taking down, name, doors and place on the town's map follow from the row, and so does its kind of thing (`THING_KINDS`).
 2. **What stands in it**: each thing a row of `FITTINGS` (`fittings.ts`), and what its owner places there later is a row of `FURNITURE` (`furniture.ts`) as well. Then, by what it does:
-   something is made at it: recipes with `at` (below), from which what it holds follows; it burns wood: `FIRES`; it wears: `EQUIPMENT` in `upkeep.ts`; it is let: `USE_OF` in `rents.ts`; whatever uses it calls `usePlaced`.
+   something is made at it: recipes with `at` (below), from which what it holds follows; it has a fire: `FIRES`; it wears: `EQUIPMENT` in `upkeep.ts`; it is let: `USE_OF` in `rents.ts`; whatever uses it calls `usePlaced`.
 3. **Its room**: a layout in `data/map/interiors.json`, with a spot for each fitting, its counter among them. Its picture is a composite and a group of the same name in `data/art/manifest.json`, whose class in `tools/tile-classes/classes.json` is `interior`. Then `npm run art` (or `art:interiors` without the pack), `npm run map`, which writes `data/rooms.js` and
    checks that the room is far enough from others, and `npm run tile-classes`.
 4. **Telling it**: for the building and each new fitting a row of `TOLD` (`toldKinds.ts`), since which contract and what an older CLI is told it is, a row of `TELLERS` (`tellers.ts`; a building's is `tellBuilding`), and a line of `EFFECTS` in `convex/town.ts`, what can be done with it, told once. Without the first two it is told to nobody, or to CLIs that have no word for it.

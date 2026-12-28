@@ -22,22 +22,16 @@ describe('a lit fire nearby', () => {
   test.each(Object.keys(FIRES))('%s: lit, and within five cells of its nearest cell', (kind) => {
     const near = thing(kind, ME.x + BY_FIRE_CELLS, ME.y, { cells: [[ME.x + BY_FIRE_CELLS + 1, ME.y], [ME.x + BY_FIRE_CELLS, ME.y]] });
     expect(BY_FIRE_CELLS).toBe(5);
-    expect(litFireNear([near], lit(near), [], { position: ME })).toBe(true);
-    expect(litFireNear([near], new Map(), [], { position: ME })).toBe(false);
+    expect(litFireNear([near], lit(near), { position: ME })).toBe(true);
+    expect(litFireNear([near], new Map(), { position: ME })).toBe(false);
     const further = { ...near, cells: [[ME.x + 4, ME.y + 4]] };
-    expect(litFireNear([further], lit(further), [], { position: ME })).toBe(false);
+    expect(litFireNear([further], lit(further), { position: ME })).toBe(false);
   });
 
   test('in the same room, or out of doors together: never through a wall', () => {
     const [inside, outside] = [thing('oven', 11, 5, { area: 'house' }), thing('oven', 11, 5)];
-    const by = (fire: ThingDef, room?: string) => litFireNear([fire], lit(fire), [], { position: ME, inside: room });
+    const by = (fire: ThingDef, room?: string) => litFireNear([fire], lit(fire), { position: ME, inside: room });
     expect([by(inside, 'house'), by(inside), by(inside, 'bakery'), by(outside), by(outside, 'house')]).toEqual([true, false, false, true, false]);
-  });
-
-  test('a furnace is one while somebody smelts at it, and not for the wood in it', () => {
-    const furnace = thing('furnace', 11, 5);
-    const near = (doing: string, thingId: string) => litFireNear([furnace], new Map([[furnace.id, { id: furnace.id, holds: [{ kind: 'wood', count: 3 }] }]]), [{}, { crafting: { doing, thingId } }], { position: ME });
-    expect([near('smelting', furnace.id), near('smelting', 'furnace:2'), near('forging', furnace.id)]).toEqual([true, false, false]);
   });
 });
 

@@ -77,6 +77,8 @@ export type FeelingDef = {
   strength: number;
   /** It is of how they live, food, sleep or home, which they get used to; absent: it moves their mood alone, as company does. */
   living?: true;
+  /** Of those with the same word here one is held at a time: the last to start. */
+  oneOf?: string;
   /** What a CLI on contract 0.4.6 is told of it starting, if anything (town-eno.1). */
   told?: string;
 } & ({ /** Game time it lasts. */ lastsMs: number; while?: undefined } | { /** Held as long as this is so. */ while: Condition; lastsMs?: undefined });
@@ -91,6 +93,10 @@ export const FEELINGS = {
   sleptInBed: { cause: 'slept in a bed', starts: 'You slept in a bed', strength: 10, living: true, lastsMs: DAY_MS, told: 'Sleeping in a bed has lifted your spirits.' },
   // Beside one of those two: it makes up for some of the ground, and adds to a bed (town-b4k.12).
   sleptByFire: { cause: 'slept by a fire', starts: 'You slept by a fire', strength: 10, living: true, lastsMs: DAY_MS },
+  // And one more, by how good the home is that the bed is in (comfort.ts, town-eno.27): that of the last night.
+  plainHome: { cause: 'woke in a plain home', starts: 'You woke in a plain home', strength: 5, living: true, oneOf: 'home', lastsMs: DAY_MS },
+  comfortableHome: { cause: 'woke in a comfortable home', starts: 'You woke in a comfortable home', strength: 10, living: true, oneOf: 'home', lastsMs: DAY_MS },
+  fineHome: { cause: 'woke in a fine home', starts: 'You woke in a fine home', strength: 15, living: true, oneOf: 'home', lastsMs: DAY_MS },
   ateBread: { cause: 'ate a bread', starts: 'You ate a bread', strength: 10, living: true, lastsMs: DAY_MS, told: 'The bread lifted your spirits.' },
   ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', strength: 5, living: true, lastsMs: DAY_MS },
   // The foods of more than one thing, or of what is grown (town-eno.9). Those of different foods add up.
@@ -308,7 +314,9 @@ export const kindsHeld = (mood: Mood | undefined): FeelingKind[] => mood?.feelin
 /** Something happened: the feeling starts, or its time starts afresh. `left`: a host's own time; `share`: of its strength; `who`: whom it is about. */
 export function startFeeling(mood: Mood, kind: TimedKind, { left = FEELINGS[kind].lastsMs, share = 1, who, with: shared }: Omit<Feeling, 'kind'> = {}): Feeling {
   const feeling = { kind, left, ...(share === 1 ? {} : { share }), ...(who ? { who } : {}), ...(shared ? { with: shared } : {}) };
-  mood.feelings = [...mood.feelings.filter((f) => feelingKey(f) !== feelingKey(feeling)), feeling];
+  const { oneOf } = feelingDef(kind);
+  const ends = (f: Feeling) => feelingKey(f) === feelingKey(feeling) || (!!oneOf && feelingDef(f.kind).oneOf === oneOf);
+  mood.feelings = [...mood.feelings.filter((f) => !ends(f)), feeling];
   return feeling;
 }
 

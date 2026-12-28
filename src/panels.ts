@@ -21,7 +21,7 @@ import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** The parts that panels are put together from, each of them one block that answers one question, or nothing where there is nothing to tell. */
-export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw';
+export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw' | 'home';
 type Panel = {
   title: string;
   /** From the top down. Whose it is comes first, wherever it can be someone's. */
@@ -63,7 +63,7 @@ export const PANELS: Record<string, Panel> = {
   // Its title is what it is to be (`titleOf`).
   [BUILDING_SITE]: { title: capital(BUILDING_SITE), shows: ['owner', 'progress', 'materials'] },
   ...Object.fromEntries(Object.entries(FITTED).map(([kind, shows]): [string, Panel] => [kind, { title: capital(FITTINGS[kind].names[0]), shows }])),
-  ...Object.fromEntries(Object.entries(BUILDS).flatMap(([kind, { names, classId }]): Array<[string, Panel]> => (classId ? [[kind, { title: capital(names[0]), shows: ['owner', 'abandoned', 'wear'] }]] : []))),
+  ...Object.fromEntries(Object.entries(BUILDS).flatMap(([kind, { names, classId }]): Array<[string, Panel]> => (classId ? [[kind, { title: capital(names[0]), shows: ['owner', 'abandoned', 'home', 'wear'] }]] : []))),
 };
 
 export const panelOf = (kind: string): Panel | undefined => (Object.hasOwn(PANELS, kind) ? PANELS[kind] : undefined);

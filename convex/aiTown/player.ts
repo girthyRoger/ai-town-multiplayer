@@ -57,6 +57,7 @@ import {
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
+import { HOME_FEELS, homeWordOf } from './comfort';
 import { hasFire, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
 import { payerGone } from './paidFor';
@@ -609,7 +610,9 @@ export class Player {
       usePlaced(game.world, bed.id);
       wearStraw(game.world, bed.id);
     }
-    if (litFireNear(game.worldMap.things, game.world.things, game.world.players.values(), this)) this.sleep.byFire = true;
+    if (litFireNear(game.worldMap.things, game.world.things, this)) this.sleep.byFire = true;
+    const home = opts.on === 'bed' ? homeWordOf(game.world.placed, game.world.things, bed?.area) : undefined;
+    if (home) this.sleep.home = home;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -636,8 +639,10 @@ export class Player {
     // there. Woken by hunger, or up by choice, leaves none.
     const feeling = on === 'ground' || on === 'bed' ? SLEPT[on] : undefined;
     const felt = reason === 'rested' && feeling && this.feel(feeling);
-    // That of a fire is one more, and told by an event of its own (settleMood).
+    // That of a fire is one more, and so is that of the home; each is told by an event of its own (settleMood).
     if (reason === 'rested' && this.sleep.byFire) this.feel('sleptByFire');
+    const homely = this.sleep.home && HOME_FEELS[this.sleep.home];
+    if (reason === 'rested' && homely) this.feel(homely);
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
     if (reason === 'rested') guestHasSlept(game.world.placed, this.sleep.thingId, this.human);

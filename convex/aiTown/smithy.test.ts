@@ -55,13 +55,22 @@ describe('at the furnace', () => {
     expect(t.ended()).toMatchObject([{ count: 2, reason: 'done' }]);
   });
 
-  test('the wood in it burns only while someone smelts: that is a fire to sleep by', () => {
-    const t = smithy({ furnace: { 'copper ore': 1, wood: 3 } });
-    const lit = () => litFireNear(t.game.worldMap.things, t.game.world.things, t.game.world.players.values(), t.me());
+  test('smelting lights it, and it is a fire to sleep by until a quarter of a town day after the last bar', () => {
+    const t = smithy({ furnace: { 'copper ore': 2, wood: 3 } });
+    const lit = () => litFireNear(t.game.worldMap.things, t.game.world.things, t.me());
     t.pass(60);
-    expect([lit(), t.holds('furnace')]).toEqual([false, goods({ 'copper ore': 1, wood: 3 })]);
+    expect([lit(), t.holds('furnace')]).toEqual([false, goods({ 'copper ore': 2, wood: 3 })]);
     t.doing('smelt', { food: 'copper' });
     expect(lit()).toBe(true);
+    t.pass((2 * MINUTE) / 1000);
+    expect([t.me().carrying, t.me().crafting, t.holds('furnace')]).toEqual([{ kind: 'copper', count: 2 }, undefined, goods({ wood: 1 })]);
+    // Each bar sets how long it burns, and adds nothing to it; the wood left in it is goods still.
+    const furnace = t.game.worldMap.things.find(({ kind }) => kind === 'furnace')!;
+    expect(allIn(t.game.world.things, furnace)).toEqual(goods({ wood: 1 }));
+    t.pass(DAY_MS / 4 / 1000 - 20);
+    expect(lit()).toBe(true);
+    t.pass(30);
+    expect([lit(), t.holds('furnace')]).toEqual([false, goods({ wood: 1 })]);
   });
 
   test('ore, scrap and wood are put in, and at the anvil metal and wood; neither takes anything else', () => {

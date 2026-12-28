@@ -24,7 +24,7 @@ import { CONTAINERS } from './containers';
 import { MILL_MS } from './crafting';
 import { TILL_ENERGY, TILL_MS } from './farming';
 import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
-import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, hasFire } from './fires';
+import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, burnsLogs } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS, MILLSTONE } from './fittings';
 import { LADDER } from './foodWear';
@@ -93,7 +93,7 @@ function placeText({ contract = SERVER_VERSION }: Reading, kind: string, lit = '
   const name = `${lit}${kindName(contract, kindFor(contract, kind) ?? kind)}`;
   return home ? `${aThing(home)}'s ${name}` : aThing(name);
 }
-const readyPlace = (on: Reading, kind: string) => placeText(on, kind, hasFire(kind) ? 'lit ' : '');
+const readyPlace = (on: Reading, kind: string) => placeText(on, kind, burnsLogs(kind) ? 'lit ' : '');
 
 /** "7 town days in a room and 2 town days out in the town" */
 function keepsText(kind: string): string {
@@ -242,7 +242,7 @@ function cooking(on: Reading): BookSection[] {
   return [
     ...section('Fires', [
       'Put wood in and it is lit. Then put in what the food is made of, unless it is cooked out of your arms.',
-      ...new Set(Object.keys(FIRES).filter((kind) => isTold(on, kind)).map((kind) => fireLine(on, kind))),
+      ...new Set(Object.keys(FIRES).filter((kind) => burnsLogs(kind) && isTold(on, kind)).map((kind) => fireLine(on, kind))),
       ...homes.map((home) => `Before there is ${aThing(home)}, somebody has to build one.`),
     ]),
     ...places.flatMap((place) =>
@@ -361,6 +361,7 @@ function smithing(on: Reading): BookSection[] {
       return section(`At ${readyPlace(on, at)}`, [
         made.some(([, { needs }]) => needs) ? 'Put in what a thing is made of, and have a hammer on your belt. A mallet will do.' : 'Put in the ore, and the wood that it burns.',
         ...madeLines(made),
+        ...(FIRES[at]?.fedBy ? [`The work lights it, and it stays lit for ${timeText(FIRES[at].logMs)} after the last bar.`] : []),
         ...(holds.length ? [`It holds up to ${Math.max(...holds)} of a kind.`] : []),
       ]);
     }),

@@ -2,7 +2,7 @@
 // under its roof. Each is a row of the table `placed` of its own, whose `area` is the building: it is the building's
 // owner's, and goes with it.
 
-import { FIREPLACE, OVEN } from './fires';
+import { FIREPLACE, FURNACE, OVEN } from './fires';
 import { FURNITURE, PlaceFor } from './furniture';
 
 /**
@@ -23,13 +23,12 @@ export type Fitting = {
 };
 /** Where goods are for sale while their seller is away (town-beo.21). */
 export const COUNTER = 'counter';
-// Where ore is smelted, metal forged, and logs sawn (recipeTable.ts).
-export const FURNACE = 'furnace';
+// Where metal is forged, and logs sawn (recipeTable.ts).
 export const ANVIL = 'anvil';
 export const SAW_BENCH = 'saw bench';
 // Where wheat is ground, in a mill of a character's own; and the fire of a house.
 export const MILLSTONE = 'millstone';
-export { FIREPLACE };
+export { FIREPLACE, FURNACE };
 export const FITTINGS: Record<string, Fitting> = {
   [COUNTER]: { names: [COUNTER, 'counters'], size: [1, 1] },
   [FURNACE]: { names: [FURNACE, 'furnaces'], size: [1, 1] },

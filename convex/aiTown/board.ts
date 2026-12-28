@@ -21,6 +21,7 @@ import { BoardDebt, boardDebtValidator } from './debt';
 import { boardDebtText } from './debtWords';
 import { BoardJob, boardJobValidator } from './job';
 import { boardJobText } from './jobWords';
+import { HomeWord, homeText } from './comfort';
 import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notices';
 import { cellText } from './cells';
 import { capital } from './names';
@@ -122,8 +123,8 @@ type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf
 type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; debts: BoardDebt[] };
 /** Likewise, while there are any. */
 type JobsSection = { kind: 'jobs'; text: string; lines: string[]; asOf: AsOf; jobs: BoardJob[] };
-/** Where a night in a bed can be paid for (town-mzt.3): whose house it is in, its price, and the cell of the door; or, of a lean-to (`what`), its own first cell. */
-export type BedToLet = { owner: string; price: number; x: number; y: number; what?: string };
+/** Where a night in a bed can be paid for (town-mzt.3): whose house it is in, its price, and the cell of the door; or, of a lean-to (`what`), its own first cell. `home`: the word for the home it is in. */
+export type BedToLet = { owner: string; price: number; x: number; y: number; what?: string; home?: HomeWord };
 type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: BedToLet[] };
 export type Section = StandingsSection | DebtsSection | JobsSection | NoticesSection | CountersSection | BedsSection;
 
@@ -198,7 +199,7 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
     ? {
         kind: 'beds',
         text: 'Beds to let, paid with town rent next to the bed:',
-        lines: beds.map(({ owner, price, x, y, what }) => `${capital(owner)}'s ${what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${coinsText(price)} a night`),
+        lines: beds.map(({ owner, price, x, y, what, home }) => `${capital(owner)}'s ${what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${coinsText(price)} a night${home ? `, in ${homeText(home)}` : ''}`),
         beds,
       }
     : undefined;
