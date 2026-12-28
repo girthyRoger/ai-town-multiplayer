@@ -2,10 +2,12 @@
 // player commands (convex/town.ts) and the real engine (Game), saved to an in-memory database:
 // everything the players are told, in look, events, command results and refusals, is checked.
 import { accept, decline, invite, leaveConversation, listen, look, move, say } from './town';
+import { namesNotAllowed } from './testing';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
+import { TOWN_EDITION } from './aiTown/edition';
 
 const contract = SERVED_CONTRACTS[0];
 const SIZE = 20;
@@ -24,6 +26,14 @@ function texts(value: unknown, path = ''): Array<[string, string]> {
   }
   return [];
 }
+
+test('a host is told which characters have names that are not allowed any more', async () => {
+  const { db } = memoryDb();
+  for (const name of ['Rosa', 'The town', '-f', 'town quit', 'Someone']) await db.insert('characters', { owner: 'sam@example.com', name });
+  const found = await (namesNotAllowed as any)._handler({ db }, {});
+  expect(found.map((c: any) => c.name)).toEqual(['The town', '-f', 'town quit', 'Someone']);
+  expect(found[0]).toEqual({ name: 'The town', owner: 'sam@example.com', why: expect.stringMatching(/^Name must not be "The town"/) });
+});
 
 // Tess, Theo, Rosa and Wren are CLI players on an open 20 x 20 map. Wren's name was never stored,
 // so nobody can be told it.
@@ -56,7 +66,7 @@ async function town() {
   });
   await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
   for (const d of descriptions) await db.insert('playerDescriptions', { worldId: 'world', ...d });
-  await db.insert('worldStatus', { worldId: 'world', engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
+  await db.insert('worldStatus', { worldId: 'world', engineId, isDefault: true, lastViewed: Date.now(), status: 'running', edition: TOWN_EDITION });
 
   // Everything the players were told, to check at the end.
   const told: Array<[string, unknown]> = [];
@@ -186,5 +196,6 @@ describe('players are named, never by id (town-j75)', () => {
         .map(([path, s]) => `${who}${path}: ${s}`),
     );
     expect(leaks).toEqual([]);
-  });
+    // Real work: the engine plays all of it.
+  }, 60_000);
 });

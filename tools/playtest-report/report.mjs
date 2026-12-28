@@ -39,7 +39,7 @@ const q = (s) => (s ? `${s.p50} (p90 ${s.p90}, max ${s.max})` : '-');
 console.log(`Playtest report ${new Date(report.from).toISOString()} to ${new Date(report.to).toISOString()}`);
 const some = (counts) => Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ') || '-';
 // A day's name; `whole` is false for one that began before the window or was not over in it.
-const dayName = (i) => `day ${report.days[i].day}${report.days[i].whole ? '' : ' (part)'}`;
+const dayName = (i) => `${report.days[i].called}${report.days[i].whole ? '' : ' (part)'}`;
 const time = (ms) => new Date(ms).toISOString().slice(11, 19);
 if (report.days.length) console.log('\n== The town, by town day: bought, and when the limit was reached, as a share of the day');
 report.days.forEach((d, i) => {

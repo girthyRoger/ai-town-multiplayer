@@ -7,16 +7,21 @@
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API decide in the same way.
 
 import { v } from 'convex/values';
-import { dayOf } from './chapter';
+import { chapterId, dayOf } from './chapter';
 import type { Actor } from './actor';
+import { placesFor, setBelt, takeTool } from './belt';
 import { Town, command, handsOf } from './command';
 import { BoardDebt, CantPay, Debt, DebtState, debtStateValidator } from './debt';
 import { debtText } from './debtWords';
 import type { Game } from './game';
-import { tellOfDebt } from './happenings';
+import { tellNews } from './happenings';
 import { atBoard, keepCoins, keepGoods } from './kept';
 import { outCold } from './rest';
-import { freshness, stackLimit, together } from './stacks';
+import { Carrying, freshness, stackLimit, together } from './stacks';
+import { countOf, leastWorn } from './tally';
+import type { Takings, TookIn } from './takings';
+import { isTool } from './tools';
+import { wearWord } from './wear';
 import { COINS, Offer, handsReach } from './trades';
 
 /** The day of the chapter running; undefined: none is. */
@@ -118,8 +123,12 @@ export const partyGone = (world: Town['world'], character: string) => {
 export const owing = (debts: Debt[], character: string | undefined, to?: string) =>
   debts.filter((d) => isOpen(d) && d.owes.character === character && (to === undefined || d.owed.character === to)).map((d) => d.number);
 
-/** Whether someone's arms can take so many of a kind more. */
-const canTake = ({ carrying }: Actor, kind: string, count: number) => (!carrying || carrying.kind === kind) && (carrying?.count ?? 0) + count <= stackLimit(kind);
+/** Whether someone's arms can take so many of a kind more; or, of tools, their belt and their arms. */
+const canTake = (who: Actor, kind: string, count: number) =>
+  isTool(kind) ? count <= placesFor(who) : (!who.carrying || who.carrying.kind === kind) && (who.carrying?.count ?? 0) + count <= stackLimit(kind);
+
+/** What someone has at hand of what they owe: in their arms, and, of tools, on their belt, the least worn first. */
+const atHand = ({ carrying, belt = [] }: Actor, kind: string): Carrying[] => leastWorn([...(carrying ? [carrying] : []), ...(isTool(kind) ? belt : [])].filter((g) => g.kind === kind));
 
 // `through`: the town, as the other is not there to take it.
 type PayPlan = { ok: true; debt: Debt; count: number; through: boolean } | { ok: false; reason: 'noPlayer' | 'asleep' | 'fainted' } | ({ ok: false; debt?: Debt } & CantPay);
@@ -140,10 +149,13 @@ export function planPay(town: Town, { playerId, chapter, debt: number, count }: 
   const pays = count ?? left;
   if (pays > left) return cant({ reason: 'tooMany' });
   const { carrying, coins = 0 } = who;
-  if (what === COINS ? coins < pays : carrying?.kind !== what || carrying.count < pays) {
-    return cant({ reason: 'lacks', ...(what === COINS ? { coins } : carrying ? { holding: { kind: carrying.kind, count: carrying.count } } : {}) });
+  const has = atHand(who, what);
+  if (what === COINS ? coins < pays : countOf(has, what) < pays) {
+    const holding = isTool(what) ? { kind: what, count: countOf(has, what) } : carrying && { kind: carrying.kind, count: carrying.count };
+    return cant({ reason: 'lacks', ...(what === COINS ? { coins } : holding?.count ? { holding } : {}) });
   }
-  if (what !== COINS && freshness(carrying!) === 'stale') return cant({ reason: 'stale' });
+  if (what !== COINS && freshness(has[0]) === 'stale') return cant({ reason: 'stale' });
+  if (has.slice(0, pays).some((g) => wearWord(g.wear))) return cant({ reason: 'worn' });
   const why = cantTakeIt(town, who, debt, pays);
   // Into their hands if it can be, and else through the town, next to the board.
   if (why && !atBoard(town.things, who)) return cant({ reason: why });
@@ -166,6 +178,23 @@ export function playerFor({ players }: Pick<Town, 'players'>, character: string)
 }
 
 /**
+ * Coins for a character, in the town or not: into their purse, or kept until they next come in. That there still is such a
+ * character is for the caller to know.
+ */
+export function payTo({ world, players }: Pick<Town, 'world' | 'players'>, character: string, coins: number) {
+  const there = playerFor({ players }, character);
+  if (there) there.coins = (there.coins ?? 0) + coins;
+  else keepCoins(world.kept, character, chapterId(world.chapterNow), coins);
+}
+
+type Dealing = Pick<Town, 'world' | 'players'>;
+/** An owner is paid, in the town or away. */
+export function payOwner(town: Dealing, character: string, takings: Takings): TookIn[] {
+  payTo(town, character, takings.coins);
+  return [{ what: 'tookIn', character, takings }];
+}
+
+/**
  * Does it: the coins or goods change hands, or the town keeps the goods, and the coins of one who is away; less is
  * owed, and with nothing more owed the debt is paid.
  */
@@ -175,8 +204,15 @@ export function applyPay(town: Town, who: Actor, { debt, count, through }: PayPl
   const other = playerFor(town, debt.owed.character);
   if (what === COINS) {
     who.coins = (who.coins ?? 0) - count;
-    if (other) other.coins = (other.coins ?? 0) + count;
-    else if (!debt.owed.gone && world.chapterNow.state !== 'none') keepCoins(world.kept, debt.owed.character, world.chapterNow.id, count);
+    if (!debt.owed.gone) payTo(town, debt.owed.character, count);
+  } else if (isTool(what)) {
+    const given = atHand(who, what).slice(0, count);
+    if (who.carrying && given.includes(who.carrying)) delete who.carrying;
+    setBelt(who, (who.belt ?? []).filter((tool) => !given.includes(tool)));
+    for (const tool of given) {
+      if (!through) takeTool(other!, tool);
+      else if (!debt.owed.gone) keepGoods(world.kept, debt.owed.character, tool);
+    }
   } else {
     const given = who.carrying!;
     if (through) debt.owed.gone || keepGoods(world.kept, debt.owed.character, { ...given, count });
@@ -212,7 +248,7 @@ export const debtCommands = {
     // They were answered that it was made: so they are told that it was not (town-g8u.2).
     refused: (game: Game, { character, debt: number, count, told: { to, what } }, plan) => {
       const { why, left = 0 } = cantPay(plan);
-      tellOfDebt(game, character, { news: 'notPaid', number, with: to, what, count, left, why });
+      tellNews(game, character, { news: 'notPaid', number, with: to, what, count, left, why });
     },
   }),
 };

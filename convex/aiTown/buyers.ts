@@ -16,7 +16,7 @@ import { Clock, dayGone, timeOfDay } from './clock';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { carryingNo, sellRefusal } from './refusals';
-import { Carrying, freshness } from './stacks';
+import { Carrying, WOOD, freshness } from './stacks';
 import { STAND } from './reach';
 import type { ThingDef } from './things';
 
@@ -29,22 +29,29 @@ export type Buyer = {
   contract: string;
 };
 // Every kind of thing that buys. Another is a row here, its name in THING_KINDS and its line in the
-// player API's EFFECTS. The numbers are placeholders for the trials to set (town-3fb.10).
+// player API's EFFECTS. The numbers are placeholders for the trials to set (town-3fb.10): of what can be made without a
+// mill and an oven, which a new town does not have, it takes enough for five players to earn by (town-b4k.16).
 export const BUYERS: Record<string, Buyer> = {
   [STAND]: {
     buys: {
       wheat: { price: 1, limit: 20 },
       flour: { price: 2, limit: 15 },
       bread: { price: 5, limit: 10 },
-      potato: { price: 1, limit: 10 },
+      potato: { price: 1, limit: 15 },
       pumpkin: { price: 3, limit: 5 },
+      'cooked fish': { price: 2, limit: 10 },
       // A food always for more than what it is made of (town-eno.9).
-      'baked potato': { price: 2, limit: 5 },
-      'pumpkin soup': { price: 5, limit: 3 },
+      'baked potato': { price: 2, limit: 10 },
+      'pumpkin soup': { price: 5, limit: 5 },
       'fish tacos': { price: 8, limit: 3 },
-      'fish stew': { price: 9, limit: 3 },
+      'fish stew': { price: 9, limit: 5 },
       'blueberry muffin': { price: 9, limit: 3 },
       'pumpkin pie': { price: 12, limit: 3 },
+      // What a woodcutter and a miner bring, so that they can earn their first book. At the least there is,
+      // and as many a day as of the crops at that price. Planks it does not buy (the owner's decision, 27 Dec 2026).
+      [WOOD]: { price: 1, limit: 20 },
+      'copper ore': { price: 1, limit: 15 },
+      'iron ore': { price: 1, limit: 15 },
     },
     contract: COINS_CONTRACT,
   },

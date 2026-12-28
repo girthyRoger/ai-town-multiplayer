@@ -5,6 +5,7 @@ import { agentInputs } from './agentInputs';
 import { mapInputs } from './mapRefresh';
 import { clockInputs } from './clockInputs';
 import { forestInputs } from './forest';
+import { placedInputs } from './placedInputs';
 import { engineInputs } from './command';
 import { COMMANDS } from './commands';
 
@@ -30,6 +31,8 @@ export const inputs = {
   ...clockInputs,
   // Host input: fell a tree, or have it stand again (town-8lk.2).
   ...forestInputs,
+  // Host input: put up or take down what players build (town-beo).
+  ...placedInputs,
   // The commands declared in their own modules (town-gko.2).
   ...engineInputs(COMMANDS),
 };

@@ -1,14 +1,14 @@
 // Draughts (town-7lw.2): the rules, and a game through its inputs, as `town draughts` sends them.
 import { Game } from './game';
 import { SerializedPlayer } from './player';
-import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
 import { START, Side, legalMoves, moveName, otherSide, playMove } from './draughtsRules';
 import { draughtsText, draughtsNewsText, draughtsView, playingText, resultText } from './draughts';
 import { DAY_MS } from './clock';
 import { feelingText, feelingsView, moodValue } from './mood';
 import { DRAUGHTS_TABLE } from './seating';
 
-const map = defaultWorldMap();
+const map = oldTown();
 const table = map.things!.find((t) => t.kind === DRAUGHTS_TABLE)!;
 const [left] = table.cells.map(([x, y]) => ({ x, y }));
 
@@ -65,7 +65,7 @@ function town() {
     game.events = [];
     return all.map(({ data, to }) => {
       const d = data as any;
-      return `${nameOf(to[0])}: ${d.kind === 'draughts' ? draughtsText(d, nameOf(d.other)) : draughtsNewsText(d, d.members.map(nameOf), d.winner && nameOf(d.winner), 'here')}`;
+      return `${nameOf(to[0])}: ${d.kind === 'draughts' ? draughtsText(d, nameOf(d.other)) : draughtsNewsText(d, d.members.map(nameOf), d.winner && nameOf(d.winner), ' (here)')}`;
     });
   };
   const state = () => game.world.draughts.get(table.id);

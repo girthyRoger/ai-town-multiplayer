@@ -22,11 +22,13 @@ import type { EventData } from './eventLog';
 import { termsText } from './trades';
 import { TOWN_VOICE } from './names';
 import { distance } from '../util/geometry';
+import { WORKS } from './works';
 
 // ---------------------------------------------------------------------------
 // Factors
 // ---------------------------------------------------------------------------
 
+const WORK_ENDS = Object.values(WORKS).map(({ ended }) => ended);
 /** Kinds that are an activity's end or a guaranteed break-through: intensity 1, never habituate. */
 const ALWAYS = new Set([
   'accepted',
@@ -36,21 +38,9 @@ const ALWAYS = new Set([
   'notThere',
   'stopped',
   'stoppedEating',
-  // Farm work ending (town-ryd.2, town-ryd.3).
-  'tilled',
-  'planted',
-  'harvested',
-  'watered',
-  // Milling, baking and eating a bread ending (town-ryd.5, town-ryd.6).
-  'milled',
-  'baked',
+  // Work ending (works.ts), and a meal (town-ryd.6, town-8lk.4).
+  ...WORK_ENDS,
   'ateBread',
-  // Fishing ending (town-8lk.1).
-  'fished',
-  // Cutting a tree ending (town-8lk.2).
-  'chopped',
-  // Cooking and eating a cooked fish ending (town-8lk.4).
-  'cooked',
   'ateCookedFish',
   'ateFood',
   'woke',
@@ -97,6 +87,20 @@ export const INTENSITY: Record<string, number> = {
   caught: 0.5,
   // I was moved, as a tree grew back where I was (town-8lk.2).
   treeGrew: 0.5,
+  // Or as something was put up there, or the building I was in taken down (town-beo).
+  movedAside: 0.5,
+  // Or something of mine was taken down, or was in what was.
+  takenDown: 0.5,
+  // What I was paid while I was away (takings.ts); while I am there, see `intensityOf`.
+  takings: 0.5,
+  // Crops of mine withered (withered.ts).
+  withered: 0.5,
+  // My building stands, or one I worked on; or what I built was left too long (town-beo.4, town-b4k.11).
+  built: 0.8,
+  lapsed: 0.5,
+  // My tool is nearly worn out, or broke (town-p59): over the shield of work, which is what I am at.
+  toolWorn: 0.5,
+  toolBroke: 0.5,
   // Or what I had in my store (town-3fb.4).
   storeSpoiled: 0.5,
   // Or what the town kept for me (town-g8u.3).
@@ -152,6 +156,8 @@ export function intensityOf(data: EventData): number {
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   if (data.kind === 'health') return 0;
+  // It is told with whatever comes next, all of it together.
+  if (data.kind === 'takings' && data.there) return 0;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
   return INTENSITY[data.kind] ?? 0.3;
 }
@@ -210,20 +216,20 @@ const OWN = new Set([
   'timeOfDay',
   'chapter',
   'stoppedEating',
-  'tilled',
-  'planted',
-  'harvested',
-  'watered',
-  'milled',
-  'baked',
+  ...WORK_ENDS,
   'ateBread',
   'caught',
-  'fished',
-  'chopped',
-  'cooked',
   'ateCookedFish',
   'ateFood',
   'treeGrew',
+  'movedAside',
+  'takenDown',
+  'takings',
+  'withered',
+  'built',
+  'lapsed',
+  'toolWorn',
+  'toolBroke',
   'spoiled',
   'storeSpoiled',
   'tradeOffer',

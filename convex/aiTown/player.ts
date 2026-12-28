@@ -9,7 +9,7 @@ import {
   MAX_HUMAN_PLAYERS,
   MAX_PATHFINDS_PER_STEP,
 } from '../constants';
-import { distance, pointsEqual, pathPosition } from '../util/geometry';
+import { EPSILON, distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import { Lately, latelyValidator } from './lately';
 import {
@@ -19,23 +19,24 @@ import {
   berriesOf,
   setBerries,
   eatingValidator,
-  BED,
+  bedFor,
   DOOR,
   thingWithinReach,
 } from './things';
 import {
   stopPlayer,
-  findRoute,
+  routeRound,
   blocked,
   movePlayer,
   giveUpWalk,
-  reachableIgnoringPlayers,
-  playersOn,
-  atTakenSpot,
+  stepsIgnoringPlayers,
+  passWalkers,
+  Route,
+  standsOn,
   blockedWithPositions,
 } from './movement';
 import { inputHandler } from './inputHandler';
-import { characters } from '../../data/characters';
+import { characters, movementSpeed } from '../../data/characters';
 import { newcomerStats } from './newcomer';
 import { PlayerDescription } from './playerDescription';
 import { arrivalSpot } from './entrance';
@@ -51,22 +52,39 @@ import {
   foodFor,
   spills,
   stackId,
+  GUTTED_FISH,
 } from './stacks';
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
-import { hasFire, setLogs } from './fires';
-import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
+import { hasFire, litFireNear, setLogs } from './fires';
+import { guestHasSlept } from './guests';
+import { payerGone } from './paidFor';
+import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
-import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
-import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, workMill, workOf } from './crafting';
-import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
+import type { MOVED_ASIDE } from './builds';
+import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
+import { toolSpeed, wearTool } from './belt';
+import { Job, isTool } from './tools';
+import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf } from './crafting';
+import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
+import { ROCKS } from './mining';
+import { tickMining } from './quarry';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
+import { recipeTold } from './bookOf';
+import { BuildEndReason, buildOverText } from './buildText';
+import { tickRaising } from './raising';
+import { usePlaced, wearOf } from './upkeep';
+import { repairOverText } from './upkeepText';
+import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
+import { parseShape, whereText } from './cells';
+import { bedRefusal, passedAtLast } from './refusals';
+import { inFrontOf } from './telling';
 import {
   FarmEndReason,
   Farming,
@@ -76,13 +94,19 @@ import {
   Tilling,
   farmingValidator,
   groundProblem,
-  nextToTill,
+  cellsOfBox,
+  nextOfRun,
+  noteNoWay,
+  noteTilled,
   tillProblem,
   tillingValidator,
 } from './farming';
-import { reaches, seesRipe } from './fields';
+import { fieldsInView, isOwn, reaches, seesRipe, seesSoil } from './fields';
+import { withersSoon } from './soil';
+import { witheredAmong, witheredCells } from './withered';
 import { playerName } from './names';
 import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
+import { takeSpoiledOn } from './shelves';
 import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled, waits } from './soil';
 import {
   HUNGER_WORDS,
@@ -101,11 +125,12 @@ import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValid
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
-import { sayOfDebt, takeDebtNews, tellChapter } from './happenings';
+import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
+import { countersInReach, isForAnyone } from './counters';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
@@ -138,7 +163,7 @@ import {
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
-import { approachCell, canSeePlayer, compassDirection, inSight, sameArea } from './vision';
+import { approachCell, canSeePlayer, inSight, sameArea, seenFrom } from './vision';
 import {
   SOCIAL_WORDS,
   Social,
@@ -150,8 +175,12 @@ import {
 const pathfinding = v.object({
   destination: point,
   started: v.number(),
-  // The last time the player moved on this walk (town-5gf); missing on walks from before it.
+  // The last time the player got nearer to the destination than ever on this walk (town-5gf), the
+  // cells that were left then, and how many more the longest way round since then takes (town-beo).
+  // Missing on walks from before them.
   lastProgress: v.optional(v.number()),
+  left: v.optional(v.number()),
+  wayRound: v.optional(v.number()),
   // A walk the engine does for the player to meet a conversation partner (town-6wn): the
   // conversation's id. Not reported as the player's own walk, and stopped when it ends.
   meeting: v.optional(v.string()),
@@ -168,6 +197,8 @@ const pathfinding = v.object({
     v.object({
       kind: v.literal('moving'),
       path,
+      // The cells left from the end of a path that stops short of the destination.
+      beyond: v.optional(v.number()),
     }),
   ),
 });
@@ -220,12 +251,16 @@ export const serializedPlayer = {
   eating: v.optional(eatingValidator),
   // CLI players only (town-ryd.1): the stack in their arms.
   carrying: v.optional(carryingValidator),
+  // And the tools on their belt (town-p59), BELT of them at most; absent: none.
+  belt: v.optional(v.array(carryingValidator)),
   // CLI players only (town-3fb.2): a whole number, never below 0.
   coins: v.optional(v.number()),
   // The books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
   books: v.optional(v.array(v.string())),
   // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
   knowsDebts: v.optional(v.boolean()),
+  // And of what became of what is theirs: what they were paid, what stands, what was given up. That waits likewise.
+  knowsTakings: v.optional(v.boolean()),
   // CLI players only (town-9uw): what went out of their view a moment ago, which they can still walk to by name (lately.ts).
   lately: v.optional(v.array(latelyValidator)),
   // CLI players only: tilling a tile (town-ryd.2), or planting or harvesting the soil within reach
@@ -247,6 +282,11 @@ export type SerializedPlayer = ObjectType<typeof serializedPlayer>;
 // A cell and those around it, nearest first.
 const STEPS = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
 const cellsAround = ({ x, y }: Point) => STEPS.map(([dx, dy]) => ({ x: Math.round(x) + dx, y: Math.round(y) + dy }));
+
+/** Why someone was moved, as they are told: a tree grew back, something was put up there, or the building they were in is gone. */
+export type Moved = 'treeGrew' | keyof typeof MOVED_ASIDE;
+/** Why the map is joined again: ground was blocked, and whoever is moved is told of it so; or it was only opened. */
+export type Rejoined = Moved | 'opened';
 
 export class Player {
   id: GameId<'players'>;
@@ -274,7 +314,9 @@ export class Player {
   carrying?: Carrying;
   coins?: number;
   books?: string[];
+  belt?: Carrying[];
   knowsDebts?: boolean;
+  knowsTakings?: boolean;
   tilling?: Tilling;
   farming?: Farming;
   crafting?: Crafting;
@@ -302,7 +344,9 @@ export class Player {
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
     this.books = serialized.books;
+    this.belt = serialized.belt;
     this.knowsDebts = serialized.knowsDebts;
+    this.knowsTakings = serialized.knowsTakings;
     this.lately = serialized.lately;
     this.tilling = serialized.tilling;
     this.farming = serialized.farming;
@@ -451,7 +495,7 @@ export class Player {
   }
 
   // Their energy got worse (tired, exhausted).
-  private tellEnergy(game: Game, worse: Level | undefined) {
+  tellEnergy(game: Game, worse: Level | undefined) {
     if (!worse) return;
     game.recordEvent(
       { kind: 'energy', playerId: this.id, state: worse === 2 ? 'exhausted' : 'tired' },
@@ -549,6 +593,8 @@ export class Player {
       ...spiritsOf(this),
     };
     if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
+    if (bed) usePlaced(game.world, bed.id);
+    if (litFireNear(game.worldMap.things, game.world.things, game.world.players.values(), this)) this.sleep.byFire = true;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -572,8 +618,11 @@ export class Player {
     // there. Woken by hunger, or up by choice, leaves none.
     const feeling = this.sleep.on === 'bed' ? 'sleptInBed' : 'sleptOnGround';
     const felt = reason === 'rested' && this.feel(feeling);
+    // That of a fire is one more, and told by an event of its own (settleMood).
+    if (reason === 'rested' && this.sleep.byFire) this.feel('sleptByFire');
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
+    if (reason === 'rested') guestHasSlept(game.world.placed, this.sleep.thingId, this.human);
     this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
@@ -712,6 +761,16 @@ export class Player {
     if (eating) this.tellAte(game, eating, reason);
   }
 
+  /** They are somewhere else now, not of their own doing: what they ate, worked at or talked with was where they were. */
+  movedAside(game: Game, now: number, why: Moved) {
+    this.stopEating(game, 'moved');
+    this.stopWork(game, 'moved');
+    if (this.human) game.recordEvent(why === 'treeGrew' ? { kind: why, playerId: this.id } : { kind: 'movedAside', playerId: this.id, why }, [this.id]);
+    for (const conversation of [...game.world.conversations.values()]) {
+      if (conversation.participants.has(this.id)) conversation.memberMoved(game, now, this);
+    }
+  }
+
   /** They are told how their eating ended. */
   tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     if (thingId === undefined) {
@@ -763,10 +822,14 @@ export class Player {
     if (crafting.doing === 'fishing') return this.tickFishing(game, dt, crafting);
     if (crafting.doing === 'chopping') {
       const over = workChop(game.worldMap.things, game.world.things, this, crafting, dt);
+      if (over === 'done') this.useTool(game, 'felling');
       if (over === 'done') fellTree(game, game.worldMap.things.find((t) => t.id === crafting.thingId)!, crafting.done, this);
       return over;
     }
-    if (crafting.doing === 'milling') return workMill(game.worldMap.things, this, crafting, dt);
+    if (crafting.doing === 'mining') return tickMining(game, this, dt, crafting);
+    if (crafting.doing === 'building') return tickRaising(game, this, dt, crafting);
+    if (crafting.doing === 'repairing') return tickRepairing(game, this, dt, crafting);
+    if (crafting.doing === 'milling') return workMill(game.worldMap.things, game.world.things, this, crafting, dt, ({ id }) => usePlaced(game.world, id));
     return this.tickMaking(game, dt, crafting);
   }
 
@@ -774,29 +837,52 @@ export class Player {
     const { things, putBy } = game.world;
     const { thingId: thing, done: before } = making;
     const what = madeBy(making);
-    const { takes = [], from } = RECIPES[what] ?? {};
-    const there = takes.map((kind) => heldIn(things, thing, kind));
-    const over = workMake(game.worldMap.things, things, this, making, dt);
+    const recipe = RECIPES[what];
+    // Out of a thing, whichever of what does for its goods was in there (recipes.ts).
+    const goods = recipe && thing !== undefined && recipe.from === 'thing' ? Object.keys(recipe.takes).flatMap((kind) => doFor(recipe, kind)) : [];
+    const were = goods.map((kind) => ({ kind, there: heldIn(things, thing!, kind) }));
+    const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool), () => recipe.needs && this.useTool(game, recipe.needs));
     const count = making.done - before;
+    if (count > 0 && thing !== undefined) usePlaced(game.world, thing);
     if (count <= 0 || !this.human) return over;
     const who = { playerId: this.id, character: this.human };
     // Whose goods they were, for the town's own log (town-3fb.10).
-    const of = from === 'thing' ? takes.map((kind, i) => ({ what: kind, from: noteTaken(putBy, thing, kind, there[i], count, who.character) })) : [];
+    const of = were.flatMap(({ kind, there }) => {
+      const used = there - heldIn(things, thing!, kind);
+      return used ? [{ what: kind, from: noteTaken(putBy, thing!, kind, there, used, who.character) }] : [];
+    });
     // Bread and cooked fish have kinds of their own in the log, from before the others.
-    if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing, count, flour: of[0].from, water: of[1].from });
-    else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing, count });
-    else game.log({ kind: 'foodMade', ...who, what, thing, count, of });
+    if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing!, count, flour: of[0].from, water: of[1].from });
+    else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing!, count });
+    // `thing`: none, where it is made at none.
+    else game.log({ kind: 'foodMade', ...who, what, thing: thing ?? '', count, of });
     return over;
   }
 
-  // Each fish is told as it is caught, and noted for the town's own log (town-8lk.1).
+  /** Something that came of their work lies on the ground where they are, and is theirs. */
+  layBeside(game: Game, goods: Carrying) {
+    layDown(game.world, goods, this.position, this.inside, game.canLie(this), (count) => [{ ...(this.human ? { character: this.human } : {}), count }]);
+  }
+
+  /** They have used their tool for a job so many times more (belt.ts): it may be nearly worn out now, or break, which they are told. */
+  useTool(game: Game, job: Job, times = 1) {
+    const worn = wearTool(this, job, times);
+    if (!worn) return;
+    const { what, tool, scrap } = worn;
+    if (scrap) this.layBeside(game, scrap);
+    game.recordEvent(what === 'broke' ? { kind: 'toolBroke', playerId: this.id, tool, ...(scrap ? { scrap } : {}) } : { kind: 'toolWorn', playerId: this.id, tool }, [this.id]);
+  }
+
+  // Each fish is told as it is caught, and noted for the town's own log (town-8lk.1). There are no pieces to it that a rod
+  // could make shorter, so with one more time passes for the fishing.
   private tickFishing(game: Game, dt: number, fishing: Seeded) {
     const before = fishing.done;
-    const over = workFish(game.worldMap.things, this, fishing, dt);
+    const over = workFish(game.worldMap.things, this, fishing, dt * toolSpeed(this, 'fishing'));
     const caught = fishing.done - before;
     for (let left = caught - 1; left >= 0; left--) {
       game.recordEvent({ kind: 'caught', playerId: this.id, what: RAW_FISH, count: this.carrying!.count - left }, [this.id]);
     }
+    if (caught) this.useTool(game, 'fishing', caught);
     if (caught && this.human) game.log({ kind: 'fishCaught', playerId: this.id, character: this.human, spot: fishing.thingId, count: caught });
     return over;
   }
@@ -834,12 +920,14 @@ export class Player {
         time -= tilling.left;
         const made = this.tillCell(game, tilling);
         if (!run) return this.stopWork(game, made ? 'done' : 'spoiled');
-        if (made) run.done += 1;
+        if (made) noteTilled(run, tilling);
       }
-      const next = run && run.done < run.count ? nextToTill(this.groundToTill(game), this, run) : undefined;
+      const next = run && nextOfRun(this.groundToTill(game), this, run, tilling);
       if (!next) return this.stopWork(game, 'done');
-      Object.assign(tilling, next, { left: workTime(TILL_MS, tilling) });
+      Object.assign(tilling, next, { left: workTime(TILL_MS, { ...tilling, speed: toolSpeed(this, 'tilling') }) });
       this.turnTo(next);
+      // To find no way takes a look over the whole map, and a box can have many such cells: one a tick.
+      if (at === 'noWay') return;
       // At 0 they fall asleep on the next tick, as ever.
       if (this.energy && this.energy.value <= 0) return;
     }
@@ -848,7 +936,7 @@ export class Player {
   // A field, cell after cell, walking to those out of reach (fieldWork.ts).
   private tickField(game: Game, now: number, dt: number, work: Farming) {
     const { soil, players } = game.world;
-    const { ms, stops, done } = FIELD_WORK[work.doing];
+    const { ms, stops, done, tool } = FIELD_WORK[work.doing];
     for (let time = dt; ; ) {
       // On the way to a cell, unless there is nothing to do there any more.
       const field = fieldOfWork(soil, this, work);
@@ -873,15 +961,16 @@ export class Player {
       time -= work.left;
       done(this, work, soil, plot, this.asOwner(game));
       work.done += 1;
-      work.left = workTime(ms, work);
+      if (tool) this.useTool(game, tool);
+      work.left = workTime(ms, { ...work, speed: tool && toolSpeed(this, tool) });
     }
   }
 
   /** The cell they are at, or on the way to, is not to be done after all: they can't get there. */
   private passOver() {
     const { tilling, farming } = this;
-    const [work, at] = tilling ? [tilling.run, tilling] : [farming, farming?.at];
-    if (work && at) work.passed = [...new Set([...(work.passed ?? []), plotId(at.x, at.y)])];
+    if (tilling?.run) noteNoWay(tilling.run, tilling);
+    if (farming?.at) farming.passed = [...new Set([...(farming.passed ?? []), plotId(farming.at.x, farming.at.y)])];
   }
 
   /** Who they are, as it is kept with the soil. */
@@ -894,6 +983,7 @@ export class Player {
     if (tillProblem(this.groundToTill(game), this, { x, y })) return false;
     game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), this.asOwner(game)));
     if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
+    this.useTool(game, 'tilling');
     return true;
   }
 
@@ -907,23 +997,54 @@ export class Player {
     this.facing = facingTo(this, { x, y }) ?? this.facing;
   }
 
-  stopWork(game: Game, ended: FarmEndReason | CraftEndReason) {
+  stopWork(game: Game, ended: FarmEndReason | CraftEndReason | BuildEndReason) {
     const worked = putDownWork(this, groundIn(game));
     if (worked) this.tellWorked(game, worked, ended);
   }
 
   /** They are told how their work ended, and what came of it. */
-  tellWorked(game: Game, { tilling, farming, crafting, off }: Worked, ended: FarmEndReason | CraftEndReason) {
+  tellWorked(game: Game, { tilling, farming, crafting, off }: Worked, ended: FarmEndReason | CraftEndReason | BuildEndReason) {
     if (off) this.logOffTheFire(game, off);
     if (crafting) {
       const reason = ended as CraftEndReason;
       if (crafting.doing === 'cooking' || crafting.doing === 'baking') {
-        const { held = 0, lies = 0 } = off ?? {};
+        const { held = 0, lies = 0, kind: raw } = off ?? {};
         const { doing, makes: food, done: count } = crafting;
-        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}) };
-        game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
+        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}), ...(MATERIALS_GONE.has(reason) ? { book: recipeTold(madeBy(crafting), this) } : {}) };
+        game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}), ...(raw === GUTTED_FISH ? { raw } : {}) }, [this.id]);
         return;
       }
+      if (crafting.doing === 'building') {
+        const { doing, what: thing, done: count } = crafting;
+        const why = ended as BuildEndReason;
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why, game.world.placed.get(crafting.thingId), this) }, [this.id]);
+        return;
+      }
+      if (crafting.doing === 'repairing') {
+        const { doing, what: thing, done: count, thingId } = crafting;
+        const why = ended as BuildEndReason;
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: repairOverText(thing, count, why, wearOf(game.world.things, thingId) > 0, this) }, [this.id]);
+        return;
+      }
+      const thingId = 'thingId' in crafting ? crafting.thingId : undefined;
+      const kind = game.worldMap.things.find((t) => t.id === thingId)?.kind;
+      const book = isMaking(crafting) && MATERIALS_GONE.has(reason) ? ` ${recipeTold(madeBy(crafting), this)}` : '';
+      const tellMade = (count: number, text: string) =>
+        void game.recordEvent({ kind: 'worked', playerId: this.id, doing: crafting.doing, ...(kind ? { thing: kind } : {}), count, reason, text: `${text}${book}` }, [this.id]);
+      if (crafting.doing === 'toolmaking' || crafting.doing === 'forging') {
+        const [what, count] = [madeBy(crafting), crafting.done];
+        return tellMade(count, isTool(what) ? toolmadeText(what, count, reason, { went: crafting.went, ...off }) : forgedText(count, reason, what));
+      }
+      if (crafting.doing === 'smelting') return tellMade(crafting.done, smeltedText(crafting.done, reason, madeBy(crafting)));
+      if (crafting.doing === 'sawing') return tellMade(crafting.done, sawnText(crafting.done, reason, { ...off }));
+      if (crafting.doing === 'gutting') return tellMade(crafting.done, guttedText(crafting.done, reason, off));
+      if (crafting.doing === 'mining') {
+        const { ore = '', gives = 0 } = ROCKS[kind ?? ''] ?? {};
+        const count = crafting.done * gives;
+        return tellMade(count, minedText(kind ?? 'rock', crafting.done, { kind: ore, count }, reason));
+      }
+      // A stint with nothing caught is a cast of the rod all the same.
+      if (crafting.doing === 'fishing' && !crafting.done) this.useTool(game, 'fishing');
       const count = crafting.doing === 'milling' ? (this.carrying?.count ?? 0) : crafting.done;
       game.recordEvent({ kind: CRAFTED[crafting.doing], playerId: this.id, count, reason }, [this.id]);
       return;
@@ -931,7 +1052,13 @@ export class Player {
     const reason = ended as FarmEndReason;
     if (tilling) {
       const { x, y, run } = tilling;
-      game.recordEvent({ kind: 'tilled', playerId: this.id, x, y, reason, ...(run ? { tiles: run.done, asked: run.count } : {}) }, [this.id]);
+      // Of a run begun before its cells were noted, not all are known: then none is told.
+      const noted = run ? parseShape(run.tilled ?? '')! : reason === 'done' ? [[x, y]] : [];
+      const cells = !run || noted.length === run.done ? noted : [];
+      // What of a box they came to the end of was not to be tilled after all.
+      const passed = run?.box && reason === 'done' ? passedAtLast(this.groundToTill(game), this, (id) => playerName(game.playerDescriptions, id), cellsOfBox(run.box)) : [];
+      const told = { ...(run ? { tiles: run.done, asked: run.count } : {}), ...(cells.length ? { where: whereText(cells) } : {}), ...(passed.length ? { passed } : {}) };
+      game.recordEvent({ kind: 'tilled', playerId: this.id, x, y, reason, ...told }, [this.id]);
     } else if (farming) {
       const { crop, done: tiles, bucket } = farming;
       if (farming.doing === 'watering') {
@@ -950,8 +1077,8 @@ export class Player {
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
-    // Leaving as they cook: what is on the fire is taken off it first (recipes.ts).
-    if (this.crafting?.doing === 'cooking') {
+    // Leaving as they cook, gut fish, saw or make a tool: what is on the fire, or the bench, is taken off it first (recipes.ts).
+    if (isMaking(this.crafting) && this.crafting.raw) {
       const { off } = putDownWork(this, groundIn(game)) ?? {};
       if (off) this.logOffTheFire(game, off);
     }
@@ -997,10 +1124,19 @@ export class Player {
   // Next to a store of theirs, they see what has spoiled in it since they were last there (town-3fb.4).
   noticeStores(game: Game) {
     if (!this.human || this.outCold || ![...game.world.stores.values()].some((s) => s.spoiled && s.character === this.human)) return;
-    for (const store of storesInReach(game.worldMap.things, this)) {
+    for (const store of storesInReach(game.worldMap.things, game.world.placed, this)) {
       for (const { kind, count } of takeSpoiled(game.world.stores, store, this.human)) {
-        game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
+        game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store: storeKind(store), what: kind, count }, [this.id]);
       }
+    }
+  }
+
+  // So too of what they have on a counter (town-beo.21).
+  noticeCounters(game: Game) {
+    const { counters } = game.world;
+    if (!this.human || this.outCold || ![...counters.values()].some((s) => s.spoiled && s.who.character === this.human)) return;
+    for (const { id, kind: store } of countersInReach(game.worldMap.things, this)) {
+      for (const { kind, count } of takeSpoiledOn(counters, id, this.human)) game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
     }
   }
 
@@ -1013,16 +1149,30 @@ export class Player {
     }
   }
 
-  // Their CLI is told of debts from now on, and they are told what waited for that (town-g8u.3); what was unpaid
-  // at a chapter's end as `tellUnpaid` is called, once.
-  learnDebts(game: Game, withCoins = true) {
+  // With ground in view on which crops of theirs withered, they are told so (withered.ts): once no more of what they see is
+  // about to, for a field was watered cell by cell and withers so, and it is one line.
+  noticeWithered(game: Game) {
+    const { kept } = game.world;
+    if (!this.human || !this.knowsTakings || this.outCold) return;
+    const news = kept.get(this.human)?.news ?? [];
+    const withered = witheredAmong(news);
+    if (!withered || !seesSoil(this, witheredCells(withered))) return;
+    if (fieldsInView(game.world.soil, this).some((f) => isOwn(f, this) && f.plots.some(({ cell }) => withersSoon(cell)))) return;
+    changeKept(kept, this.human, { news: news.filter((n) => n !== withered) });
+    sayNews(game, this, withered);
+  }
+
+  // Their CLI is told of debts from now on, and, with `takings`, of what became of what is theirs; and they are told what waited
+  // for that (town-g8u.3); what was unpaid at a chapter's end as `tellUnpaid` is called, once.
+  learnDebts(game: Game, takings = false, withCoins = true) {
     this.knowsDebts = true;
-    const news = takeDebtNews(game, this.human!);
-    for (const told of news) if (told.news !== 'unpaid') sayOfDebt(game, this, told, withCoins);
+    if (takings) this.knowsTakings = true;
+    const news = takeNews(game, this);
+    for (const told of news) if (told.news !== 'unpaid') sayNews(game, this, told, withCoins);
     let unpaid = news.filter((n) => n.news === 'unpaid');
     return {
       tellUnpaid: () => {
-        for (const told of unpaid) sayOfDebt(game, this, told);
+        for (const told of unpaid) sayNews(game, this, told);
         unpaid = [];
       },
     };
@@ -1051,9 +1201,10 @@ export class Player {
       return;
     }
 
-    // A walk lasts as long as it takes, but is given up after a while without moving at all,
+    // A walk lasts as long as it takes, but is given up after a while without getting nearer,
     // e.g. other players in the way (town-5gf).
-    if ((pathfinding.lastProgress ?? pathfinding.started) + PATHFINDING_NO_PROGRESS_TIMEOUT < now) {
+    const patience = PATHFINDING_NO_PROGRESS_TIMEOUT + ((pathfinding.wayRound ?? 0) / movementSpeed) * 1000;
+    if ((pathfinding.lastProgress ?? pathfinding.started) + patience < now) {
       console.warn(`Giving up pathfinding for ${this.id}: no progress`);
       if (pathfinding.meeting) {
         // Walking over looks for a way again; nothing to keep for the player.
@@ -1069,7 +1220,7 @@ export class Player {
     if (pathfinding.state.kind === 'moving') {
       const [x, y, , , t] = pathfinding.state.path[pathfinding.state.path.length - 1];
       if (t < now && pointsEqual(position, { x, y })) {
-        pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
+        this.lookAgain(now);
       }
     }
 
@@ -1084,32 +1235,30 @@ export class Player {
       if (game.numPathfinds === MAX_PATHFINDS_PER_STEP) {
         console.warn(`Reached max pathfinds for this step`);
       }
-      const route = findRoute(game, now, this, pathfinding.destination);
-      // Somewhere the player could walk to but for other players in the way: keep the
-      // destination, go as near as possible and look again (town-5gf). Otherwise (somewhere
-      // that can't be reached, or someone on it) settle for the nearest point.
-      const on = playersOn(game, pathfinding.destination, this);
-      const waitForWay =
+      const route = routeRound(game, now, this);
+      const { next, ahead } = passWalkers(game, now, this, route);
+      // Being held up by others is no lack of progress as long as they get on.
+      const theirs = ahead.map((other) => other.pathfinding?.lastProgress ?? 0);
+      pathfinding.lastProgress = Math.max(pathfinding.lastProgress ?? pathfinding.started, ...theirs);
+      if (next) {
+        if (next === 'wait') this.lookAgain(now);
+        else this.follow(game, now, next);
+        return;
+      }
+      // Somewhere the player could walk to but for other players in the way: keep the destination,
+      // go as near as possible and look again (town-5gf); so too when whoever is on it is walking, as
+      // they move on, or get there first (town-beo). Otherwise (somewhere that can't be reached, or
+      // that someone stands on) settle for the nearest point.
+      const cutOff =
         (route === null || !!route.newDestination) &&
-        on.length === 0 &&
-        reachableIgnoringPlayers(game, this, pathfinding.destination);
-      // As near as they can get to a spot that only the players on it keep them off (town-hda).
-      const taken =
-        route === null &&
-        on.length > 0 &&
-        !pathfinding.meeting &&
-        reachableIgnoringPlayers(game, this, pathfinding.destination);
-      const next = taken ? atTakenSpot(game, now, this, pathfinding.destination, on) : null;
-      if ((route === null && waitForWay) || next === 'wait') {
-        pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
-      } else if (next === 'end') {
+        stepsIgnoringPlayers(game, position, pathfinding.destination) !== null;
+      const taken = standsOn(game, pathfinding.destination, this);
+      const waitForWay = cutOff && !taken;
+      if (route === null && waitForWay) {
+        this.lookAgain(now);
+      } else if (route === null && cutOff && !pathfinding.meeting) {
+        // As near as they can get to a spot that only whoever stands on it keeps them off (town-hda).
         this.endShort(game, now, pathfinding);
-      } else if (next) {
-        // The walk keeps its destination, and looks again from there.
-        const back = findRoute(game, now, this, next);
-        pathfinding.state = back
-          ? { kind: 'moving', path: back.path }
-          : { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
       } else if (route === null) {
         console.log(`Failed to route to ${JSON.stringify(pathfinding.destination)}`);
         stopPlayer(this);
@@ -1127,9 +1276,38 @@ export class Player {
           );
           pathfinding.destination = route.newDestination;
         }
-        pathfinding.state = { kind: 'moving', path: route.path };
+        this.follow(game, now, route);
       }
     }
+  }
+
+  // Stands still on a walk, and looks for a way again shortly.
+  private lookAgain(now: number) {
+    this.pathfinding!.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
+  }
+
+  // Sets out on a route, to the destination or short of it. One that is longer than what was left at best is
+  // a way round, or out of someone's way: it takes its time, and the walk is not given up for that.
+  private follow(game: Game, now: number, { path, length }: Route) {
+    const pathfinding = this.pathfinding!;
+    const [x, y] = path[path.length - 1];
+    const beyond = pointsEqual({ x, y }, pathfinding.destination) ? 0 : stepsIgnoringPlayers(game, { x, y }, pathfinding.destination) ?? 0;
+    pathfinding.state = { kind: 'moving', path, ...(beyond ? { beyond } : {}) };
+    const more = length + beyond - (pathfinding.left ?? Infinity);
+    if (more > (pathfinding.wayRound ?? 0)) pathfinding.wayRound = more;
+  }
+
+  // Notes how far a walk has come: nearer to its destination than ever, or not (town-beo).
+  private noteProgress(now: number) {
+    const { pathfinding } = this;
+    if (pathfinding?.state.kind !== 'moving') return;
+    const { path, beyond = 0 } = pathfinding.state;
+    const left = beyond + (Math.max(0, path[path.length - 1][4] - now) / 1000) * movementSpeed;
+    // A route planned again from the same spot is not nearer by a rounding error.
+    if (left > (pathfinding.left ?? Infinity) - EPSILON) return;
+    pathfinding.left = left;
+    pathfinding.lastProgress = now;
+    delete pathfinding.wayRound;
   }
 
   // Ends a walk the player asked for where they are, other players being in the way. Within half a
@@ -1158,7 +1336,8 @@ export class Player {
     if (atWork) {
       this.walkedAtWork();
     } else if (!meeting) {
-      game.recordEvent({ ...end, playerId: this.id }, [this.id]);
+      const front = end.kind === 'arrived' ? inFrontOf(game.worldMap, end.destination) : undefined;
+      game.recordEvent({ ...end, playerId: this.id, ...(front ? { front } : {}) }, [this.id]);
       // Someone who was walked to where they were last seen (town-9uw), and is not in view from there.
       const sought = this.commitment?.kind === 'walk' && end.kind === 'arrived' ? this.commitment.seeking : undefined;
       const them = sought && game.world.players.get(parseGameId('players', sought));
@@ -1191,18 +1370,12 @@ export class Player {
     const { position, facing, velocity } = candidate;
     const collisionReason = blocked(game, now, position, this.id);
     if (collisionReason !== null) {
-      const backoff = Math.random() * PATHFINDING_BACKOFF;
-      console.warn(`Stopping path for ${this.id}, waiting for ${backoff}ms: ${collisionReason}`);
-      this.pathfinding.state = {
-        kind: 'waiting',
-        until: now + backoff,
-      };
+      console.warn(`Stopping path for ${this.id}, looking again shortly: ${collisionReason}`);
+      this.lookAgain(now);
       return;
     }
     // Update the player's location.
-    if (!pointsEqual(position, this.position)) {
-      this.pathfinding.lastProgress = now;
-    }
+    this.noteProgress(now);
     this.position = position;
     this.facing = facing;
     this.speed = velocity;
@@ -1233,11 +1406,17 @@ export class Player {
     health?: Health,
     // The books they have bought (town-0jt.2).
     books?: string[],
+    // The tools on their belt as they left (town-p59.6).
+    belt?: Carrying[],
+    // Their CLI is told of what became of what is theirs.
+    takings?: boolean,
   ) {
-    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in.
+    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
-    if (waiting && waiting.chapter === was.chapter?.id) coins = (coins ?? 0) + waiting.count;
-    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter });
+    const alike = !!waiting && waiting.chapter === (was.chapter?.id ?? chapterId(NO_CHAPTER));
+    if (alike) coins = (coins ?? 0) + waiting.count;
+    const since = waiting && !alike && waiting.chapter === chapterId(game.world.chapterNow) ? waiting.count : 0;
+    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter }) + since;
     const fresh = newcomerStats(game.world.clock);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;
@@ -1277,7 +1456,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(books ? { books } : {}) }
+          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -1302,7 +1481,7 @@ export class Player {
       const player = game.world.players.get(playerId)!;
       // Coins of a chapter that is over are not among those they hold now.
       const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
-      const learned = deals ? player.learnDebts(game, ofNow) : undefined;
+      const learned = deals ? player.learnDebts(game, takings, ofNow) : undefined;
       for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) {
         if (told.what === 'running') learned?.tellUnpaid();
         tellChapter(game, playerId, told);
@@ -1328,7 +1507,7 @@ export class Player {
     // Who died in the step they leave in: their needs and mood as they were before it are not theirs any more.
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.books ? { books: this.books } : {}), ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
     game.world.players.delete(this.id);
   }
 
@@ -1354,9 +1533,11 @@ export class Player {
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
+      ...(this.belt?.length ? { belt: this.belt } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),
+      ...(this.knowsTakings ? { knowsTakings: true } : {}),
       ...(this.lately?.length ? { lately: this.lately } : {}),
       ...(this.tilling ? { tilling: this.tilling } : {}),
       ...(this.farming ? { farming: this.farming } : {}),
@@ -1448,10 +1629,14 @@ export const playerInputs = {
       unaware: v.optional(v.boolean()),
       // Whether it is told of debts (epic town-g8u).
       deals: v.optional(v.boolean()),
+      // And of what became of what is theirs.
+      takings: v.optional(v.boolean()),
       // And their health (town-0jt.1), when their CLI knows of it: as saved, or full.
       health: v.optional(healthValidator),
       // And the books they have bought (town-0jt.2), whatever their CLI knows.
       books: v.optional(v.array(v.string())),
+      // And the tools on their belt (town-p59.6), likewise.
+      belt: v.optional(v.array(carryingValidator)),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -1472,6 +1657,8 @@ export const playerInputs = {
         args.deals,
         args.health,
         args.books,
+        args.belt,
+        args.takings,
       );
       return null;
     },
@@ -1498,25 +1685,30 @@ export const playerInputs = {
       return null;
     },
   }),
-  // A character has been deleted (town-gko.5), and has left: their stores go, and what the town keeps for them. Their
-  // debts stay on the record, with their name as it was.
+  // A character has been deleted (town-gko.5), and has left: what they built is given up, their stores go, and what the town
+  // keeps for them. Their debts stay on the record, with their name as it was.
   forgetCharacter: inputHandler({
     args: { character: v.string() },
-    handler: ({ world }, now, { character }) => {
+    handler: (game, now, { character }) => {
+      const { world } = game;
+      payerGone(world, character);
+      // Before the rest, so that what is in their chests and on their counters is anyone's, and whatever this tells or pays them goes with the rest.
+      giveUpAll(game, character);
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
+      for (const [key, { who, counter }] of world.counters) if (who.character === character && !isForAnyone(world.placed, { id: counter })) world.counters.delete(key);
       partyGone(world, character);
       // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
       for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));
       return null;
     },
   }),
-  // Likewise of debts (epic town-g8u): from now on, and of what happened until then.
+  // Likewise of debts (epic town-g8u), and of what became of what is theirs: from now on, and of what happened until then.
   tellDebts: inputHandler({
-    args: { playerId },
+    args: { playerId, takings: v.optional(v.boolean()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (player?.human && !player.knowsDebts) player.learnDebts(game).tellUnpaid();
+      if (player?.human && (!player.knowsDebts || (args.takings && !player.knowsTakings))) player.learnDebts(game, args.takings).tellUnpaid();
       return null;
     },
   }),
@@ -1673,9 +1865,10 @@ export const playerInputs = {
   }),
   // Go to sleep (town-4rn.3): in the free bed within reach (town-4rn.4), else on the ground where
   // they stand. In a bed they stay on the cell beside it; the page draws them in it. The player API refuses first, with the reason; this covers
-  // anything that changed in between.
+  // anything that changed in between. `at`: the bed that they were told they sleep in (town-mzt.3): in that one or not at all, and if
+  // not, they are told so. Absent: they were told that it is the ground, or it was queued by the release before.
   sleep: inputHandler({
-    args: { playerId, because: v.optional(v.string()) },
+    args: { playerId, because: v.optional(v.string()), at: v.optional(v.string()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (!player?.energy) {
@@ -1687,7 +1880,11 @@ export const playerInputs = {
       if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
         throw new Error(`Can't sleep while in a conversation`);
       }
-      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id));
+      const { bed, why } = bedFor(townOf(game, now), player, args.at);
+      if (args.at !== undefined && why) {
+        if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal({ reason: why }) } }]);
+        throw new Error(`Can't sleep: ${why}`);
+      }
       if (!maySleep(player.energy, bed ? 'bed' : 'ground')) {
         throw new Error(`Not tired`);
       }
@@ -1786,8 +1983,7 @@ export const playerInputs = {
               way,
               seen,
               place,
-              direction: compassDirection(viewer.position, player.position),
-              cells: Math.round(distance(viewer.position, player.position)),
+              ...seenFrom(viewer.position, player.position),
             },
             [viewer.id],
           );
@@ -1849,16 +2045,17 @@ export const playerInputs = {
     },
   }),
   // Host and development only (`testing:placeStack`, which checks it first): a stack in a CLI
-  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`: see stacks.ts.
+  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`, and `wear` of a tool: see stacks.ts.
   placeStack: inputHandler({
     args: {
       kind: v.string(),
       count: v.number(),
       age: v.optional(v.number()),
+      wear: v.optional(v.number()),
       to: v.union(v.object({ playerId }), point),
     },
-    handler: (game, now, { kind, count, age, to }) => {
-      const stack = { kind, count, ...(age ? { age } : {}) };
+    handler: (game, now, { kind, count, age, wear, to }) => {
+      const stack = { kind, count, ...(age ? { age } : {}), ...(wear ? { wear } : {}) };
       if ('playerId' in to) {
         carrier(game, to.playerId).carrying = stack;
       } else {
@@ -1879,7 +2076,7 @@ export const playerInputs = {
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
       for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;
-        setHeld(game.world.things, thingId, kind, count);
+        setHeld(game.world.things, thingId, kind, count, 0);
         forgetPut(game.world.putBy, thingId, kind);
       }
       return null;

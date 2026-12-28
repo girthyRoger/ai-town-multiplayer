@@ -1,5 +1,17 @@
-import { compressPath, distance, manhattanDistance, normalize, orientationDegrees, pathOverlaps, pathPosition, pointsEqual, vector, vectorLength } from './geometry';
+import { boxDistance, compressPath, distance, manhattanDistance, normalize, orientationDegrees, pathOverlaps, pathPosition, pointsEqual, vector, vectorLength } from './geometry';
 import { Path, Vector } from './types';
+
+describe('boxDistance', () => {
+  test('is never more than how far the nearest of the cells is, and none are no distance away', () => {
+    const cells = [[2, 3], [7, 3], [4, 9]];
+    for (let x = -2; x < 12; x++) {
+      for (let y = -2; y < 12; y++) {
+        expect(boxDistance(cells, { x, y })).toBeLessThanOrEqual(Math.min(...cells.map(([cx, cy]) => distance({ x, y }, { x: cx, y: cy }))));
+      }
+    }
+    expect([boxDistance(cells, { x: 10, y: 13 }), boxDistance(cells, { x: 5, y: 5 }), boxDistance([], { x: 0, y: 0 })]).toEqual([5, 0, Infinity]);
+  });
+});
 
 describe('distance', () => {
   test('should return the correct distance for two points', () => {
@@ -169,6 +181,16 @@ describe('pathPosition', () => {
     expect(result.position).toEqual({ x: 12, y: 13 });
     expect(result.facing).toEqual({ dx: 7, dy: 8 });
     expect(result.velocity).toBeCloseTo(5.657);
+  });
+
+  test('a route that takes no time is at its end, and still', () => {
+    // As a crowd brought it up: planned again from a rounding error short of the cell it ends at.
+    const path: Path = [
+      [8, 2.9999999999999987, 0, 1, 16888],
+      [8, 3, 0, 1, 16888],
+    ];
+
+    expect(pathPosition(path, 16888)).toEqual({ position: { x: 8, y: 3 }, facing: { dx: 0, dy: 1 }, velocity: 0 });
   });
 });
 

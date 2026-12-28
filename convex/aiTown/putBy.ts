@@ -1,12 +1,14 @@
-// Who put down what lies on the ground, and who put the flour and the water in an oven, for the town's
+// Who put down what lies on the ground, and who put what in a thing that something is made in. For the town's
 // own log (town-3fb.10): so that a stack picked up by someone else, and bread baked from another's
-// flour, can be counted. No player is told any of it, and the page is not sent it (world.ts).
+// flour, can be counted. And, of what is in a thing, so that whoever put it there can take it out again, and nobody else but
+// whose the thing is (`planTakeBack`, containers.ts). No player is told of another's, and the page is not sent any of it (world.ts).
 //
-// It is kept apart from the stacks and the ovens, which belong to nobody, and changes nothing about
-// them. How many there are is theirs to say: what is kept here is made to agree with it each time it is
-// used, so what spoils or is set by a host needs no care here.
+// It is kept apart from the stacks and the things, and changes nothing about them. How many there are is theirs to say: what is
+// kept here is made to agree with it each time it is used, so what spoils or is set by a host needs no care here.
 
 import { Infer, v } from 'convex/values';
+import type { Point } from '../util/types';
+import { Carrying, Stack, settle } from './stacks';
 
 // `count` of them, put there by a character (`characters` id); none: nobody knows by whom.
 export const shareValidator = v.object({ character: v.optional(v.string()), count: v.number() });
@@ -64,6 +66,10 @@ export function notePut(putBy: PutBy, id: string, what: string, there: number, m
   save(putBy, id, what, merged([...agreed(putBy, id, what, there), ...more]));
 }
 
+/** How many of the `there` that are there a character put there, or, for whoever may take them `all`, how many there are. */
+export const takeableOf = (putBy: PutBy, id: string, what: string, there: number, character: string | undefined, all: boolean): number =>
+  countOf(agreed(putBy, id, what, there).filter((s) => all || (character !== undefined && s.character === character)));
+
 /** `count` of the `there` that were there are taken: whose they were. The taker's own go first, then the oldest. */
 export function noteTaken(putBy: PutBy, id: string, what: string, there: number, count: number, taker?: string): Share[] {
   const shares = agreed(putBy, id, what, there);
@@ -72,7 +78,7 @@ export function noteTaken(putBy: PutBy, id: string, what: string, there: number,
   let left = count;
   for (const s of [...shares.filter(isOwn), ...shares.filter((s) => !isOwn(s))]) {
     const here = Math.min(s.count, left);
-    taken.push({ ...s, count: here });
+    taken.push({ ...(s.character === undefined ? {} : { character: s.character }), count: here });
     s.count -= here;
     left -= here;
   }
@@ -99,4 +105,33 @@ export function noteLaid(putBy: PutBy, before: Map<string, number>, stacks: Iter
     notePut(putBy, s.id, kind, there, here);
     rest = left;
   }
+}
+
+// `putBy`: absent where the player API replays what is no command (carryState), which keeps no log.
+type Ground = { stacks: Map<string, Stack>; putBy?: PutBy };
+type CanLie = (x: number, y: number) => boolean;
+
+/** Lays goods on the ground (`settle`), and notes whose they are: `sharesOf` so many of them. Returns how many found a place. */
+export function layDown({ stacks, putBy }: Ground, item: Carrying, from: Point, area: string | undefined, canLie: CanLie, sharesOf: (laid: number) => Share[], reach?: number): number {
+  const before = lying(stacks.values(), item.kind);
+  const laid = settle(stacks, item, from, area, canLie, reach);
+  if (putBy) noteLaid(putBy, before, stacks.values(), item.kind, sharesOf(laid));
+  return laid;
+}
+
+/** Takes a stack off its tile, to be laid down elsewhere: whose the next so many of it are (`layDown`). */
+export function takeUp({ stacks, putBy = new Map() }: Ground, { id, kind, count }: Stack): (laid: number) => Share[] {
+  stacks.delete(id);
+  let there = count;
+  return (laid) => {
+    const shares = noteTaken(putBy, id, kind, there, laid);
+    there -= laid;
+    return shares;
+  };
+}
+
+/** Moves a stack off its tile to the nearest ground from `to` on that can take it, in an area. What finds no place stays. */
+export function moveStack(ground: Ground, stack: Stack, to: Point, area: string | undefined, canLie: CanLie) {
+  const left = stack.count - layDown(ground, stack, to, area, canLie, takeUp(ground, stack));
+  if (left > 0) ground.stacks.set(stack.id, { ...stack, count: left });
 }

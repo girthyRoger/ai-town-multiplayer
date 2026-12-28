@@ -100,11 +100,17 @@ export function spritesAt(
   return out;
 }
 
-/** The visible tile at a cell: the top background layer that is not empty, or -1. */
-export function topTile(map: Pick<WorldMap, 'bgTiles'>, x: number, y: number): number {
+/** The tile class of plain grass, and of flowers, whose tiles lie over the ground that they grow in. */
+export const GRASS = 'ground.grass';
+export const FLOWERS = 'ground.flowers';
+
+export const isFlowers = (tile: number) => TILE_CLASS[tile] === FLOWERS;
+
+/** The visible tile at a cell: the top background layer that is not empty, or -1. `without`: as if there were no tile of that class. */
+export function topTile(map: Pick<WorldMap, 'bgTiles'>, x: number, y: number, without?: string): number {
   for (let l = map.bgTiles.length - 1; l >= 0; l--) {
     const t = map.bgTiles[l][x]?.[y];
-    if (t !== undefined && t !== -1 && !empty.has(t)) return t;
+    if (t !== undefined && t !== -1 && !empty.has(t) && (without === undefined || TILE_CLASS[t] !== without)) return t;
   }
   return -1;
 }

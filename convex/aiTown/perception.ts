@@ -15,16 +15,16 @@ import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
 import { isTree } from './trees';
-import { HEALTH_CONTRACT, knows } from '../contract';
-import { READABLES, isReadable } from './board';
+import { GROUND_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
+import { sinceThing } from './toldKinds';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, Work, seenAt } from './crafting';
 import type { EatingFood } from './foods';
 import { Farming } from './farming';
 import { Soil, fieldsInView } from './fields';
 import { isBare } from './soil';
-import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
-import type { Place } from './worldMap';
+import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea, seenFrom } from './vision';
+import type { AreaDef, Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { appendEvents, listKey, makeEvent, messageEvent, RecordedEvent } from './eventLog';
@@ -123,8 +123,10 @@ export function snapshot(
 }
 
 /** "the berry bush by the copse" */
-export function thingLabel(thing: Pick<ThingDef, 'kind' | 'cells' | 'near' | 'area'>, places: Place[]): string {
+export function thingLabel(thing: Pick<ThingDef, 'kind' | 'cells' | 'near' | 'area'> & { id?: string }, places: Place[]): string {
   const near = placeBy(thing, places);
+  // A building is a place of its own.
+  if (near && near.id === thing.id) return near.name;
   return `the ${thing.kind}${near ? ` by ${near.name}` : ''}`;
 }
 
@@ -180,7 +182,7 @@ function aheadOf(opts: {
  */
 function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerLike, things: ThingDef[], places: Place[]) {
   const inViewOf = (t: ThingDef, from: { position: Point; inside?: string }) => t.area === from.inside && thingDistance(t, from.position).distance <= thingRange(t);
-  const nearest = new Map<string, { thing: ThingDef; cell: Point; distance: number; label: string }>();
+  const nearest = new Map<string, { thing: ThingDef; cell: Point; distance: number; label: string; named: string }>();
   if (was.inside === viewer.inside && distance(was.position, viewer.position) === 0) return [];
   for (const thing of things) {
     if (!isNotable(thing) || !inViewOf(thing, viewer) || inViewOf(thing, was)) continue;
@@ -189,14 +191,14 @@ function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerL
     const near = placeBy(thing, places);
     const label = theThing({ kind: thing.kind, near });
     const known = nearest.get(label);
-    if (!known || at.distance < known.distance) nearest.set(label, { thing, ...at, label });
+    if (!known || at.distance < known.distance) nearest.set(label, { thing, ...at, label, named: theThing({ id: thing.id, kind: thing.kind, near }, GROUND_CONTRACT) });
   }
   return [...nearest.values()];
 }
 
 /** The contract that is told of a kind of thing, if a CLI that is told of what comes into view may not know it. */
 const sinceOf = ({ kind }: ThingDef) => {
-  const since = isReadable(kind) ? READABLES[kind].contract : undefined;
+  const since = sinceThing(kind);
   return since && !knows(HEALTH_CONTRACT, since) ? { since } : {};
 };
 
@@ -218,6 +220,7 @@ export function perceptionEvents(
     states: Map<string, ThingState>;
     soil?: Soil;
     places: Place[];
+    areas?: AreaDef[];
   },
 ): RecordedEvent[] {
   const after = snapshot(world.players, world.conversations, world.things, world.states);
@@ -275,8 +278,7 @@ export function perceptionEvents(
             other: other.id,
             activity: b.activity,
             was: a.activity,
-            direction: compassDirection(viewer.position, other.position),
-            cells: Math.round(distance(viewer.position, other.position)),
+            ...seenFrom(viewer.position, other.position),
             ...(way?.heading ? { heading: way.heading } : {}),
             ...(towards && 'name' in towards ? { towards: towards.name } : {}),
             ...(towards && 'playerId' in towards ? { towardsPlayer: towards.playerId } : {}),
@@ -307,27 +309,28 @@ export function perceptionEvents(
             viewer: viewer.id,
             conversationId: id,
             members,
-            direction: compassDirection(viewer.position, closest),
-            cells: Math.round(d),
+            ...seenFrom(viewer.position, closest),
           },
           [viewer.id],
         ),
       );
     }
 
-    for (const { thing, cell, distance: d, label } of cameIntoView(was, viewer, world.things, world.places)) {
-      const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
-      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, ...where }, [viewer.id]));
+    // In a room, which has no cells that the map of the town has, it is told by the building.
+    const room = viewer.inside && world.areas?.find((a) => a.id === viewer.inside)?.name;
+    for (const { thing, cell, label, named } of cameIntoView(was, viewer, world.things, world.places)) {
+      const where = seenFrom(viewer.position, cell);
+      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, named, ...(room ? { room } : {}), ...where }, [viewer.id]));
     }
 
     // Bushes in view. A tree has nothing to tell here (town-8lk.2), and there are many.
     for (const thing of world.things) {
       if (isTree(thing)) continue;
       if (thing.area !== viewer.inside) continue;
-      const { distance: d } = thingDistance(thing, viewer.position);
+      const { cell, distance: d } = thingDistance(thing, viewer.position);
       if (!(d <= thingRange(thing))) continue;
       const label = thingLabel(thing, world.places);
-      const where = { direction: compassDirection(viewer.position, thingDistance(thing, viewer.position).cell), cells: Math.round(d) };
+      const where = seenFrom(viewer.position, cell);
       if (before.berries.get(thing.id) === false && after.berries.get(thing.id)) {
         events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: thing.id, thing: label, change: 'berries', ...where }, [viewer.id]));
       }
@@ -353,12 +356,12 @@ export function perceptionEvents(
       const ripe = field.plots.filter((p) => ripened.has(p.id));
       for (const crop of new Set(ripe.map((p) => ripened.get(p.id)!))) {
         if (field.plots.some((p) => before.ripe.get(p.id) === crop)) continue;
-        const { cell, distance: d } = nearestCell(
+        const { cell } = nearestCell(
           { cells: ripe.filter((p) => ripened.get(p.id) === crop).map((p) => [p.x, p.y]) },
           viewer.position,
         );
         const label = thingLabel({ kind: crop, cells: field.plots.map((p) => [p.x, p.y]) }, world.places);
-        const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
+        const where = seenFrom(viewer.position, cell);
         events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: field.id, thing: label, change: 'ripe', crop, ...where }, [viewer.id]));
       }
     }
@@ -395,8 +398,7 @@ export function messageEvents(
           conversationId: conversation.id,
           members: conversation.participants,
           text,
-          direction: compassDirection(p.position, speaker.position),
-          cells: Math.round(d),
+          ...seenFrom(p.position, speaker.position),
         },
         [p.id],
       ),

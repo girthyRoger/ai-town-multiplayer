@@ -1,10 +1,12 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
-import { groundOf } from './mapRefresh';
+import { groundOf, makeWay } from './mapRefresh';
+import type { Rejoined } from './player';
+import { lapse } from './raising';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
-import { Infer, v } from 'convex/values';
+import { ConvexError, Infer, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import {
   ActionCtx,
@@ -15,6 +17,9 @@ import {
 } from '../_generated/server';
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
+import { isKnown } from './mapNow';
+import { WORK_INPUTS } from './works';
+import { Carrying, carryingValidator } from './stacks';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
 import { Location, locationFields, playerLocation } from './location';
 import { runAgentOperation } from './agent';
@@ -32,6 +37,7 @@ import { HistoricalObject } from '../engine/historicalObject';
 import { AgentDescription, serializedAgentDescription } from './agentDescription';
 import { parseMap, serializeMap } from '../util/object';
 import { EndedConversation, endedConversationFields } from './conversation';
+import { isOldEdition } from './edition';
 import {
   EventData,
   LogData,
@@ -55,17 +61,24 @@ import { socialValidator } from './social';
 import { energyValidator } from './energy';
 import { healthValidator } from './health';
 import { townOf } from './command';
-import { treesStand } from './forest';
 import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
+import { COUNTERS, ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
+import { loadRows, loadStored, saveRows } from './rows';
+import { GONE_A_STEP, storeOfRow } from './stored';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
   playerDescriptions: v.array(v.object(serializedPlayerDescription)),
   agentDescriptions: v.array(v.object(serializedAgentDescription)),
   worldMap: v.object(serializedWorldMap),
+  // What is saved beside the world document; absent: nothing is.
+  placed: v.optional(rowsValidators.placed),
+  soil: v.optional(rowsValidators.soil),
+  stored: v.optional(rowsValidators.stored),
+  counters: v.optional(rowsValidators.counters),
 });
 type GameState = Infer<typeof gameState>;
 
@@ -77,6 +90,8 @@ const gameStateDiff = v.object({
   playerDescriptions: v.optional(v.array(v.object(serializedPlayerDescription))),
   agentDescriptions: v.optional(v.array(v.object(serializedAgentDescription))),
   worldMap: v.optional(v.object(serializedWorldMap)),
+  // The rows beside the world document that the step changed (asOf.ts).
+  ...changedRowsValidators,
   agentOperations: v.array(v.object({ name: v.string(), args: v.any() })),
   endedConversations: v.optional(v.array(v.object(endedConversationFields))),
   messages: v.optional(
@@ -91,9 +106,9 @@ const gameStateDiff = v.object({
   ),
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
-  // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
+  // Coins, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -104,22 +119,15 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'water', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
-const ENDS_A_WAIT = new Set<string>([
+export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor']);
+export const ENDS_A_WAIT = new Set<string>([
+  ...WORK_INPUTS,
+  'placeSite',
   'moveTo',
   'eat',
   'sleep',
   'sit',
   'useDoor',
-  'till',
-  'plant',
-  'water',
-  'harvest',
-  'mill',
-  'bake',
-  'fish',
-  'chop',
-  'cook',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -132,6 +140,17 @@ const ENDS_A_WAIT = new Set<string>([
   'draughtsResign',
 ]);
 
+const rowsByKey = ({ placed = [], soil = [], stored = [], counters = [] }: Partial<Rows>) => ({ counters: byKey(COUNTERS, counters), placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil), stored: byKey(STORED, stored) });
+
+/** What has changed in one of the tables; undefined: nothing. What is `saved` is as it will be once that is written. `goneNow`: which of the rows that are no more go in this step; the others are told again in the next. */
+function takeChanges<Row extends { asOf: number }>(table: Table<Row>, saved: Map<string, Row>, now: Map<string, Row>, goneNow = (gone: string[]) => gone) {
+  const { put, gone } = changedRows(table, saved, now);
+  const changes = { put, gone: goneNow(gone) };
+  for (const row of changes.put) saved.set(table.keyOf(row), row);
+  for (const key of changes.gone) saved.delete(key);
+  return changes.put.length || changes.gone.length ? changes : undefined;
+}
+
 export class Game extends AbstractGame {
   tickDuration = 16;
   stepDuration = 1000;
@@ -139,6 +158,8 @@ export class Game extends AbstractGame {
   maxInputsPerStep = 32;
 
   world: World;
+  /** The rows beside the world document as they are saved, with which those of now are compared. */
+  savedRows: ReturnType<typeof rowsByKey>;
 
   historicalLocations: Map<GameId<'players'>, HistoricalObject<Location>>;
 
@@ -172,7 +193,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; books?: string[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  keptCoins: Array<{ character: string; coins: number; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
   /** Who has died since the last save (engine ids). */
   died = new Set<string>();
 
@@ -191,12 +212,16 @@ export class Game extends AbstractGame {
   ) {
     super(engine);
 
-    this.world = new World(state.world);
+    this.world = new World(state.world, state);
+    this.savedRows = rowsByKey(state);
+    const { placed } = this.world;
+    const unknown = [...placed.values()].filter((p) => !isKnown(placed, p));
+    if (unknown.length) console.warn(`Left out of the map, as this release does not know what they are: ${unknown.map((p) => p.id).join(', ')}`);
     delete this.world.historicalLocations;
 
     this.descriptionsModified = false;
     this.worldMap = new WorldMap(state.worldMap);
-    this.worldMap.setFelled(this.world.things);
+    this.worldMap.rejoin(this.world.placed, this.world.things);
     this.agentDescriptions = parseMap(state.agentDescriptions, AgentDescription, (a) => a.agentId);
     this.playerDescriptions = parseMap(
       state.playerDescriptions,
@@ -226,7 +251,16 @@ export class Game extends AbstractGame {
     if (!worldStatus) {
       throw new Error(`No engine found for world ${worldId}`);
     }
+    if (isOldEdition(worldStatus)) {
+      throw new ConvexError({ kind: 'engineNotRunning', message: `World ${worldId} is of an earlier edition of the town, and is about to be cleared` });
+    }
     const engine = await loadEngine(db, worldStatus.engineId, generationNumber);
+    return { engine, gameState: await Game.loadState(db, worldDoc) };
+  }
+
+  /** The town as it was last saved, whether its engine runs or not. */
+  static async loadState(db: DatabaseReader, worldDoc: Doc<'worlds'>): Promise<GameState> {
+    const worldId = worldDoc._id;
     const playerDescriptionsDocs = await db
       .query('playerDescriptions')
       .withIndex('worldId', (q) => q.eq('worldId', worldId))
@@ -258,13 +292,12 @@ export class Game extends AbstractGame {
       ...worldMap
     } = worldMapDoc;
     return {
-      engine,
-      gameState: {
-        world,
-        playerDescriptions,
-        agentDescriptions,
-        worldMap,
-      },
+      world,
+      playerDescriptions,
+      agentDescriptions,
+      worldMap,
+      ...(await loadRows(db, worldDoc)),
+      stored: await loadStored(db, worldDoc),
     };
   }
 
@@ -293,9 +326,18 @@ export class Game extends AbstractGame {
   /** Whether something can lie on a tile, for goods put down where someone is: ground of the area they are in. */
   canLie = (who: { inside?: string }) => groundOf(this.worldMap, who.inside);
 
-  /** Felled trees stand again (forest.ts): the CLI players who were moved off their ground. */
-  treesStand(): string[] {
-    return treesStand(this);
+  /**
+   * Something was put up, taken down or felled, or stands again: the map is as it is now. Whoever and whatever is on ground
+   * that is blocked by it is moved to the nearest that is free, and they are told `why`; where ground has only `opened`, nobody is.
+   */
+  rejoin(why: Rejoined) {
+    this.worldMap.rejoin(this.world.placed, this.world.things);
+    if (why !== 'opened') makeWay(this, this.lastTick ?? 0, why);
+  }
+
+  /** Nobody cared for something players put up for too long, and it goes (raising.ts). */
+  lapse(id: string) {
+    lapse(this, id);
   }
 
   /** For the town's own log, told to nobody (town-3fb.10). */
@@ -380,8 +422,10 @@ export class Game extends AbstractGame {
         states: this.world.things,
         soil: this.world.soil,
         places: this.worldMap.places,
+        areas: this.worldMap.areas,
       }),
     );
+    for (const p of this.world.players.values()) p.noticeWithered(this);
     // What went out of a CLI player's view is remembered for a while (town-9uw), but nothing seen while out cold.
     const at = this.lastTick;
     if (at !== undefined) {
@@ -412,7 +456,7 @@ export class Game extends AbstractGame {
       player.tickEnergy(this, now, dt);
       player.tickHealth(this, now, dt);
     }
-    this.happened(this.world.tickThings(dt));
+    this.happened(this.world.tickThings(dt, this.worldMap.heldTrees, this.worldMap.isIndoors));
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);
@@ -434,6 +478,7 @@ export class Game extends AbstractGame {
     for (const player of this.world.players.values()) {
       player.noticeStores(this);
       player.noticeKept(this);
+      player.noticeCounters(this);
     }
     // Once everyone is where they are now: offers end as the two part (town-3fb.5).
     this.happened(tickTrades(townOf(this, now), dt));
@@ -520,6 +565,7 @@ export class Game extends AbstractGame {
       ...(this.endedOffers.length ? { trades: this.endedOffers } : {}),
       ...(this.boardWriting ? { board: this.boardWriting } : {}),
       ...(this.events.length ? { events: this.events } : {}),
+      ...this.takeChangedRows(),
     };
     this.savedDraughts = [];
     this.keptCoins = [];
@@ -537,6 +583,18 @@ export class Game extends AbstractGame {
       this.descriptionsModified = false;
     }
     return result;
+  }
+
+  /** The rows that the step is to write, which are the saved ones from here on. */
+  takeChangedRows(): ChangedRows {
+    const now = rowsByKey(this.world.rows());
+    const placed = takeChanges(PLACED, this.savedRows.placed, now.placed);
+    const soil = takeChanges(SOIL_BLOCKS, this.savedRows.soil, now.soil);
+    // A store that is taken down may have any number of rows. Nobody reads them any more, and an engine that starts with some left deletes them (World).
+    const isStanding = (id: string) => this.world.placed.has(storeOfRow(id));
+    const stored = takeChanges(STORED, this.savedRows.stored, now.stored, (gone) => [...gone.filter(isStanding), ...gone.filter((id) => !isStanding(id)).slice(0, GONE_A_STEP)]);
+    const counters = takeChanges(COUNTERS, this.savedRows.counters, now.counters);
+    return { ...(placed && { placed }), ...(soil && { soil }), ...(stored && { stored }), ...(counters && { counters }) };
   }
 
   static async saveDiff(ctx: MutationCtx, worldId: Id<'worlds'>, diff: GameStateDiff) {
@@ -571,9 +629,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, books, chapter, needs } of diff.keptCoins ?? []) {
+    for (const { character, coins, books, belt, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, ...(books ? { books } : {}), ...needs });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, belt, ...(books ? { books } : {}), ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });
@@ -625,6 +683,7 @@ export class Game extends AbstractGame {
     }
     // Update the world state.
     await ctx.db.replace(worldId, newWorld);
+    await saveRows(ctx.db, worldId, diff);
     // CLI characters' time in town, on which their memories fade (playerMemory/core.ts).
     await updateTownClocks(ctx.db, existingWorld.players, newWorld.players, Date.now());
 

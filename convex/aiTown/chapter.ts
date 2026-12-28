@@ -14,6 +14,9 @@ import { Infer, v } from 'convex/values';
 import { Clock, timeOfDay } from './clock';
 import { Town, command } from './command';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
+import { forgetPaid } from './kept';
+import { noRefunds } from './paidFor';
+import { endOrders } from './shelves';
 import { OfferHappened, datedOver } from './trades';
 
 /** How many town days a chapter lasts. */
@@ -50,6 +53,9 @@ export function storedChapter(chapter: Chapter): StoredChapter | undefined {
   return { id, firstDay, days, ...(state === 'ended' ? { ended: true } : {}) };
 }
 
+/** What tells one chapter from another, and the time before the first from them all: coins are of one of these. */
+export const chapterId = (chapter: Chapter) => (chapter.state === 'none' ? 0 : chapter.id);
+
 /** The town's chapter as someone left the town: which it was, and whether it had ended. */
 export type ChapterMark = { state: 'none' } | { state: 'running' | 'ended'; id: number };
 
@@ -69,6 +75,10 @@ const leftIn = (mark: ChapterMark, chapter: Chapter) => mark.state !== 'none' &&
 
 /** What today is of the chapter running: its day, from 1, and how many it lasts. */
 export const dayOf = ({ firstDay, days }: Running, clock: Clock | undefined) => ({ day: timeOfDay(clock).day - firstDay + 1, days });
+
+/** What a day of the town is called: by the chapter whose day it is, as players are told it, or else, before one or after it, as the town's. */
+export const dayCalled = (chapter: Chapter, day: number) =>
+  chapter.state !== 'none' && day >= chapter.firstDay && day < chapter.firstDay + chapter.days ? `day ${day - chapter.firstDay + 1}` : `town day ${day}`;
 
 /** The same of a saved world, for the page: undefined when none is running. */
 export function chapterDay(stored: StoredChapter | undefined, clock: Clock | undefined): { day: number; days: number } | undefined {
@@ -196,7 +206,7 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Everyone holds 0 coins from now on, those away included (`coinsAway`), and nobody owes anything. */
+/** Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything, and what was paid before is neither given back nor told of. */
 function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
@@ -204,6 +214,9 @@ function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS });
   for (const p of humans(town)) p.coins = 0;
   town.world.debts = [];
+  endOrders(town.world.counters);
+  noRefunds(town.world);
+  forgetPaid(town.world.kept);
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
 }
 

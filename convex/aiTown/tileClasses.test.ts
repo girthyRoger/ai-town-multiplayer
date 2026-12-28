@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as townMap from '../../data/town-map';
+import { PLACES } from '../../data/places';
 import { cellProps, spriteProps, tileProps, topTile } from './tileClasses';
 import exceptions from '../../tools/tile-classes/collision-exceptions.json';
 
@@ -23,6 +24,8 @@ const underTree = new Set<string>();
 for (const t of trees)
   for (let dx = 0; dx < 2; dx++)
     for (let dy = 1; dy < 3; dy++) underTree.add(`${t.x / map.tileDim + dx},${t.y / map.tileDim + dy}`);
+
+const rocks = townMap.things.filter((t: { kind: string }) => ['copper rock', 'iron rock'].includes(t.kind)).flatMap((t: { cells: number[][] }) => t.cells.map(String));
 
 describe('tile classes', () => {
   test('the generated map and tile classes are up to date, and every map tile has a class', () => {
@@ -47,16 +50,9 @@ describe('tile classes', () => {
     // A plateau top (the knoll) and the rock face under its south edge: blocked, tall, hide what is behind.
     expect(props(5, 33)).toEqual({ classId: 'rock.cliffTop', walkable: false, blocksSight: true, height: 2 });
     expect(props(7, 37)).toEqual({ classId: 'rock.cliffFace', walkable: false, blocksSight: true, height: 2 });
-    // The east house (top-left cell (37, 14)): it blocks wherever it is drawn, roof included (players are
-    // drawn above the map, so they must not stand on a roof); all of it hides.
-    expect(props(38, 20 - 1)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
-    expect(props(39, 20)).toMatchObject({ classId: 'structure.house', walkable: false });
-    expect(props(39, 16)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
-    // The windmill (top-left cell (40, 23)): the tower blocks, roof to door; a cell only the sails
-    // are drawn over stays walkable; height 4.
-    expect(props(42, 28)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
-    expect(props(42, 25)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
-    expect(props(42, 23).walkable).toBe(true);
+    // The public building (top-left cell (29, 18), its west wall on the bank of the pond) and a rock with ore block, and are grass to the map: the page draws them,
+    // as they are now (town-b4k.10, town-beo.6).
+    for (const [x, y] of [[31, 18], [33, 18], [31, 23], [10, 39], [1, 37]]) expect(props(x, y)).toEqual({ classId: 'ground.grass', walkable: false, blocksSight: false, height: 0 });
     // A sign: it blocks; low, see-through.
     expect(props(8, 12)).toMatchObject({ classId: 'prop.sign', walkable: false, blocksSight: false, height: 1 });
     expect(props(5, 11)).toMatchObject({ classId: 'rock.stone', walkable: false, blocksSight: false, height: 1 });
@@ -88,8 +84,8 @@ describe('tile classes', () => {
         forest++;
         const face = cy > 0 && design[cy - 1][cx] === '^'; // rock face under a plateau: blocked anyway
         const bush = cellProps(map, cx, cy).classId === 'vegetation.bush'; // bush art drawn over it: blocks
-        const building = cellProps(map, cx, cy).classId === 'structure.house'; // the east house stands on the copse's edge: blocks
-        if (!underTree.has(`${cx},${cy}`) && !face && !bush && !building) {
+        const rock = rocks.includes(`${cx},${cy}`); // a rock with ore blocks its cell (town-beo.6)
+        if (!underTree.has(`${cx},${cy}`) && !face && !bush && !rock) {
           bare++;
           expect([cx, cy, blocked]).toEqual([cx, cy, false]);
         }
@@ -135,14 +131,15 @@ describe('tile classes', () => {
 
   test("the map's walkability agrees with the tile classes and sprites, apart from recorded exceptions", () => {
     // Expected: the tile's class says walkable and no sprite's walk footprint blocks the cell.
-    // The fire pit (town-8lk.3) blocks its cell and is no tile: the page draws it.
-    const pit = townMap.things.filter((t: { kind: string }) => t.kind === 'fire pit').flatMap((t: { cells: number[][] }) => t.cells.map(String));
+    // The public building and the rocks with ore block their cells and are no tiles: the page draws them.
+    const drawnByPage = [...PLACES.find((p) => p.id === 'public-house')!.cells.map(String), ...rocks];
+    expect(drawnByPage).toHaveLength(30 + 9);
     const disagree: string[] = [];
     for (let x = 0; x < townMap.townwidth; x++)
       for (let y = 0; y < map.height; y++) {
         const c = cellProps(map, x, y);
         const expected = tileProps(topTile(map, x, y))!.walkable && c.sprites.every((s) => s.walkable);
-        if (c.walkable !== (expected && !pit.includes(`${x},${y}`))) disagree.push(`${x},${y}`);
+        if (c.walkable !== (expected && !drawnByPage.includes(`${x},${y}`))) disagree.push(`${x},${y}`);
       }
     const recorded = exceptions.cells.map((c: { x: number; y: number }) => `${c.x},${c.y}`);
     expect(disagree.sort()).toEqual(recorded.sort());

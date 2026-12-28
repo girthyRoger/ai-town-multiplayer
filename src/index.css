@@ -206,7 +206,7 @@ p[contenteditable='true']:empty::before {
 }
 .ui-plank {
   border: 10px solid #1c0a18;
-  border-image: var(--ui-plank) 5 fill / 10px;
+  border-image: var(--ui-title-plank) 5 fill / 10px;
   background: #8a3625;
   background-clip: padding-box;
 }
@@ -272,6 +272,26 @@ p[contenteditable='true']:empty::before {
   font-weight: normal;
   text-shadow: 2px 2px #1c0a18, -1px -1px #1c0a18, 1px -1px #1c0a18, -1px 1px #1c0a18;
 }
+/* Over the bar of a tool. */
+.ui-bar + b {
+  bottom: 15px;
+}
+/* A socket with nothing in it. */
+.ui-slot-empty::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  background: #33141c;
+  opacity: 0.6;
+}
+/* How much of a tool is left, along the foot of its socket. */
+.ui-slot .ui-bar {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 6px;
+  margin: 0;
+}
 .ui-face {
   width: 54px;
   height: 54px;
@@ -287,6 +307,12 @@ p[contenteditable='true']:empty::before {
 .ui-bar > div {
   height: 100%;
   background: #6abe30;
+}
+.ui-steps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
 }
 .ui-speech {
   border: 6px solid #1c0a18;

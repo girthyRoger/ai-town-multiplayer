@@ -6,8 +6,10 @@
 # decision bead town-587) and its latest release (the version players install), straight against
 # the public hostname, signed in as a CI player (the CLI's paths need no Access
 # login). Each service token opens only its own hostname, and each step reads only the one it needs. The spectator
-# page updates itself on the droplet (town-update-web.timer). Nothing is wiped: the deploy only
-# pushes code and schema.
+# page updates itself on the droplet (town-update-web.timer). The deploy pushes code and schema, and
+# the town goes on, unless the code has a new edition of it (TOWN_EDITION, convex/aiTown/edition.ts):
+# then the server clears its town and starts a new one, with no backup taken (deploy/README.md, "A new
+# edition of the town").
 name: Deploy (staging)
 
 on:
@@ -162,6 +164,23 @@ jobs:
 
       - name: Create the world if it does not exist (no built-in characters)
         run: npx convex run init '{"numAgents":0}'
+
+      # A release with a new edition of the town (TOWN_EDITION, convex/aiTown/edition.ts) clears the
+      # town: init has just begun that, and there is no world until it is done. On any other deploy
+      # there is one already.
+      - name: Wait for the town, if it is being made anew
+        run: |
+          for _ in $(seq 1 60); do
+            out=$(npx convex run testing:startedAgain 2>&1) || true
+            if printf '%s' "$out" | grep -q '"done": true'; then
+              echo "There is a town."
+              exit 0
+            fi
+            sleep 5
+          done
+          printf '%s\n' "$out"
+          echo "::error::The town was not made within 5 minutes. It goes on by itself: npx convex logs says how, and testing:startedAgain when it is done. Then run this deploy again."
+          exit 1
 
       # A world keeps the map it was created with. This queues the deployed map and places
       # (data/town-map.js, data/places.ts) for its engine, keeping players and history; anyone on a

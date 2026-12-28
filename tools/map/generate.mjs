@@ -23,23 +23,21 @@
 //   3 path         dirt path (:) and paved road (=) edge tiles
 //   4 cliff        plateau tops (^), and rock faces on land cells under a plateau's south edge
 //   5 bridge       bridge rails and deck
-//   6+ props       flowers, bushes, rocks, signs, barrels, houses, the bakery and mill bodies as tile
-//                  stamps, drawn back to front by bottom row; one layer per overlap depth
-// Animated sprites (pixel positions): trees (tiny-trees.json), mill sails (tiny-windmill.json),
-// the waterfall (tiny-waterfall.json), listed back to front by bottom row.
+//   6+ props       flowers, bushes, rocks, signs, the stand, the board and rooms as tile stamps, drawn
+//                  back to front by bottom row; one layer per overlap depth
+// Animated sprites (pixel positions): trees (tiny-trees.json) and the waterfall (tiny-waterfall.json),
+// listed back to front by bottom row.
+// The public building and the rocks with ore are not drawn here: what they look like changes as the town
+// runs, so the page draws them (town-b4k.10, town-beo.6).
 //
 // Collision (objmap, one layer: 0 = blocked, drawn as the transparent tile; -1 = walkable):
 //   blocked: water (~) except under the bridge; plateau tops (^) and the rock-face cells right
-//   below a plateau; bushes (see below); houses and windmill bodies wherever they are drawn
-//   (see below); the bottom row of barrels; rocks; signs; all 4x4 cells of the waterfall. Within
-//   an object's blocking rows only cells its art covers are blocked (a fully transparent stamp
-//   tile stays walkable).
-//   Houses and the bakery block their whole drawn footprint, roof included: every cell of the
-//   stamp (5x7 for Houses/10.png, 5x6 for the bakery) that has art. Players are drawn above the
-//   map, so a walkable roof would show them standing on it. A house's empty cells (the top
-//   corners, and the bottom row either side of the doorstep) stay walkable. A windmill blocks its body: the tower's cells,
-//   roof to door (every cell of the mill body stamp with art, 3x5). The sails are a separate
-//   sprite, and cells only the sails cover stay walkable.
+//   below a plateau; bushes (see below); the public building; rocks, with ore or without; signs; the
+//   bottom row of the stand and the board; all 4x4 cells of the waterfall. Within an object's blocking
+//   rows only cells its art covers are blocked (a fully transparent stamp tile stays walkable).
+//   The public building blocks all its 5x6 cells, roof included, as the buildings of its size that
+//   players put up do (convex/aiTown/builds.ts): players are drawn above the map, so a walkable roof
+//   would show them standing on it.
 //   Trees block by what is drawn, not by the forest cells (T) of the design: each 2x3 tree
 //   blocks its bottom two rows (trunk and lower canopy, 2x2 cells), wherever they fall; its top
 //   canopy row stays walkable (players pass behind the treetops). A forest cell with no tree
@@ -105,6 +103,17 @@ const rooms = objects
   });
 // The whole grid: the town, then the strip.
 const GW = Math.max(W, ...rooms.map((r) => r.x0 + r.w));
+// The rooms of the buildings players put up are no part of the map: the game joins them to it as it runs
+// (convex/aiTown/mapNow.ts), from data/rooms.js, in slots two high from here on. It is a fixed column, so that such a
+// room keeps its cells whatever the map's own strip is.
+const ROOMS_X = 120;
+const SLOTS_HIGH = 2;
+const layouts = Object.entries(interiors.layouts);
+const SLOT = { w: Math.max(...layouts.map(([, l]) => l.rows[0].length)) + interiors.gap, h: interiors.spacing };
+// No cell where someone can be may be this near one of another room, or of the town (ISOLATION in convex/aiTown/areas.ts).
+const ISOLATION = 12;
+if (GW + ISOLATION > ROOMS_X) fail(`the map is ${GW} cells wide, which is too near the rooms of players' buildings at ${ROOMS_X}`);
+if (SLOT.h * SLOTS_HIGH > H) fail(`the map is ${H} cells high, too low for ${SLOTS_HIGH} rooms ${SLOT.h} apart`);
 const transparent = new Set(tables.transparent);
 
 // ---- helpers ----
@@ -246,14 +255,11 @@ for (let y = 0; y < H; y++) {
 // Objects: art (stamp and/or animation), size in cells, and how many bottom rows block (only the
 // stamp's cells with art block: a house and a mill body block all their rows, so all their art).
 const KINDS = {
-  // door: the stamp's columns with the door, in its bottom row (the doorstep). The way out leads to
-  // the cell in front of the first, which holds most of the bakery's door (town-ryd.7).
-  house10: () => ({ w: 5, h: 7, block: 7, door: [3], stamp: { group: 'house10', c: 0, r: 0 } }),
-  bakery: () => ({ w: 5, h: 6, block: 6, door: [1, 2], stamp: { group: 'bakery', c: 0, r: 0 } }),
-  windmill: () => ({ w: 5, h: 7, block: 7, stamp: { group: 'millBody', c: 0, r: 0 }, anim: { sheet: 'tiny-windmill', animation: 'sails', dy: 6, w: 80, h: 80 } }),
+  // The public building (town-b4k.10), with nothing stamped. door: the columns of its door, in its bottom row
+  // (the doorstep). The way out leads to the cell in front of the first.
+  publichouse: () => ({ w: 5, h: 6, block: 6, door: [2] }),
   waterfall: () => ({ w: 4, h: 4, block: 4, anim: { sheet: 'tiny-waterfall', animation: 'fall' } }),
   rock: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'rocks', c: choice([0, 1]), r: 0 } }),
-  barrel: () => ({ w: 2, h: 2, block: 1, stamp: { group: 'barrels', c: choice([0, 2, 4]), r: 0 } }),
   sign: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'sign', c: 0, r: 0 } }),
   // The stand and the board (town-3fb.9) block their bottom row only; the page draws the rows above it
   // over whoever stands behind (src/components/Market.tsx).
@@ -262,11 +268,11 @@ const KINDS = {
   // A berry bush (town-3xm.2) is drawn bare (the plain green bush); the page draws its berries over it
   // while it has some. It is a thing in the world (exported as `things`), not scenery.
   berrybush: () => ({ w: 3, h: 2, block: 2, stamp: { group: 'bushes', c: 3, r: 0 } }),
-  // The fire pit (town-8lk.3): one tile, with nothing stamped on it. The page draws it, lit or out (src/components/Campfire.tsx).
-  firepit: () => ({ w: 1, h: 1, block: 1 }),
+  // The rocks that ore is mined from (town-beo.6): one tile, with nothing stamped on it.
+  copperrock: () => ({ w: 1, h: 1, block: 1 }),
+  ironrock: () => ({ w: 1, h: 1, block: 1 }),
 };
-const firepits = objects.filter((o) => o.kind === 'firepit');
-if (firepits.length > 1) fail(`objects.json: there is one firepit at most, not ${firepits.length}`);
+const oreRocks = objects.filter((o) => o.kind === 'copperrock' || o.kind === 'ironrock');
 for (const o of objects) {
   // A fishing spot (town-8lk.1) is ground: nothing is stamped there, and it blocks nothing.
   if (o.kind === 'bridge' || o.kind === 'fishingspot') continue;
@@ -275,10 +281,9 @@ for (const o of objects) {
   const k = make();
   sprites.push({ kind: o.kind, bottom: o.y, x: o.x, top: o.y - k.h + 1, w: k.w, h: k.h, stamp: k.stamp, anim: k.anim, block: k.block, door: k.door });
 }
-// No flower under a building with a door (the meadow has one where the bakery stands, town-ryd.7). It is
-// dropped here, not in design.txt, so the random sequence (and every other choice) is unchanged.
-// Nor under the fire pit.
-const built = sprites.filter((s) => s.door || s.kind === 'firepit');
+// No flower under the public building (the grass has one where it stands). It is dropped here, not in
+// design.txt, so the random sequence (and every other choice) is unchanged.
+const built = sprites.filter((s) => s.door);
 for (let i = sprites.length - 1; i >= 0; i--) {
   const f = sprites[i];
   if (f.kind === 'flower' && built.some((b) => f.x >= b.x && f.x < b.x + b.w && f.bottom >= b.top && f.bottom <= b.bottom)) sprites.splice(i, 1);
@@ -302,6 +307,7 @@ for (const s of sprites) {
     }
   }
 }
+const PROPS = bg.length; // the first layer of stamps
 const depth = Math.max(0, ...stacks.flat().map((st) => st.length));
 for (let d = 0; d < depth; d++) {
   const l = layer();
@@ -348,25 +354,26 @@ function footOf(s) {
   return cells;
 }
 const block = (cells) => cells.forEach(([x, y]) => (blocked[x][y] = true));
-for (const s of sprites) if (!isTree(s) && s.kind !== 'firepit') block(footOf(s));
+const isOreRock = (s) => oreRocks.some((o) => o.kind === s.kind);
+for (const s of sprites) if (!isTree(s) && !isOreRock(s)) block(footOf(s));
 // Trees last (town-8lk.2): the cells of each that nothing else blocks are its own, and open once it is felled.
 const trees = sprites.filter(isTree).map((s) => ({ x: s.x, y: s.bottom, cells: footOf(s).filter(([x, y]) => !blocked[x][y]) }));
 for (const { cells } of trees) block(cells);
-// The fire pit stands on ground that is open but for it.
-for (const { x, y } of firepits) {
-  if (!(x >= 0 && x < W && y >= 0 && y < H) || blocked[x][y]) fail(`objects.json: the firepit cell (${x}, ${y}) is no open ground`);
+// Each rock with ore stands on ground that is open but for it, and can be mined from a cell beside it.
+for (const { kind, x, y } of oreRocks) {
+  if (!(x >= 0 && x < W && y >= 0 && y < H) || blocked[x][y]) fail(`objects.json: the ${kind} cell (${x}, ${y}) is no open ground`);
   block([[x, y]]);
 }
-// The furniture of a room that players use: its list in the layout, and the kind of thing it is.
-const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table', chests: 'chest', bookshelves: 'bookshelf' };
-// A room's own furniture: its layout's, and what this building alone has (`furniture` in
-// objects.json, cells counted as the layout's), which the page draws over the shared room.
-const furnitureOf = (r, list) => [...(r.room[list] || []), ...(r.object.furniture?.[list] || [])];
+for (const { kind, x, y } of oreRocks) {
+  if (![[0, -1], [0, 1], [-1, 0], [1, 0]].some(([dx, dy]) => blocked[x + dx]?.[y + dy] === false)) fail(`objects.json: nobody can stand beside the ${kind} at (${x}, ${y})`);
+}
+// What players use in the room of the town's own building: its list in the layout, and the kind of thing it is.
+const FURNITURE = { chests: 'chest', bookshelves: 'bookshelf', stoves: 'stove', townMaps: 'town map', draughtsTables: 'draughts table', counters: 'counter' };
+const furnitureIn = (room) => Object.keys(FURNITURE).flatMap((list) => (room[list] || []).flat()).map(String);
 // The strip: blocked, except a room's walkable tiles without furniture on them.
 for (let x = W; x < GW; x++) for (let y = 0; y < H; y++) blocked[x][y] = true;
 for (const r of rooms) {
-  const furniture = Object.keys(FURNITURE).flatMap((f) => furnitureOf(r, f).flat());
-  const taken = new Set([...(r.room.blocked || []), ...furniture].map(([x, y]) => `${x},${y}`));
+  const taken = new Set(furnitureIn(r.room));
   r.room.rows.forEach((row, y) => [...row].forEach((ch, x) => {
     if (r.room.tiles[ch].walk && !taken.has(`${x},${y}`)) blocked[r.x0 + x][r.y0 + y] = false;
   }));
@@ -392,15 +399,16 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
-// Things: each berry bush, the stand (town-3fb.3), the board (town-3fb.6), each fishing spot (town-8lk.1) and the fire pit (town-8lk.3), in
-// objects.json (the chest, town-3fb.4, is a room's furniture), in order (ids are stable while the order is kept).
-// Its cells are those of the rows that block, or, of a fishing spot, those given.
+// Things: each berry bush, the stand (town-3fb.3), the board (town-3fb.6), each fishing spot (town-8lk.1) and each rock with ore
+// (town-beo.6), in objects.json (the chest, town-3fb.4, is a room's furniture), in order (ids are stable while the order is kept;
+// a rock's is by its cell, as a tree's is). Its cells are those of the rows that block, or, of a fishing spot, those given.
 const THING_KINDS = {
   berrybush: { kind: 'berry bush', prefix: 'bush' },
   stand: { kind: 'stand', prefix: 'stand' },
   board: { kind: 'board', prefix: 'board' },
   fishingspot: { kind: 'fishing spot', prefix: 'fishing-spot' },
-  firepit: { kind: 'fire pit', prefix: 'fire-pit' },
+  copperrock: { kind: 'copper rock' },
+  ironrock: { kind: 'iron rock' },
 };
 // A fishing spot's cells: one or more, side by side (the owner chose single cells: someone asleep on one holds it);
 // each open ground with open water (`~`) next to it.
@@ -427,7 +435,7 @@ for (const o of objects) {
     for (let c = 0; c < k.w; c++) for (let r = k.h - k.block; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
   }
   // `near`: the place it is said to be by, when that is not simply the nearest one (town-hld.42).
-  things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
+  things.push({ id: t.prefix ? `${t.prefix}:${n}` : `${t.kind.replace(' ', '-')}:${o.x},${o.y}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
 }
 
 // Rooms: their furniture and doors are things, and each room is an area of its own.
@@ -446,18 +454,36 @@ for (const r of rooms) {
   things.push({ id: `door:${o.id}:in`, kind: 'door', cells: doorstep, to: at(r.room.entry), leads: o.id });
   things.push({ id: `door:${o.id}:out`, kind: "door", cells: [at(r.room.exit)], to: outside, area: o.id });
   for (const [list, kind] of Object.entries(FURNITURE)) {
-    furnitureOf(r, list).forEach((cells, i) => things.push({ id: `${kind.replace(' ', '-')}:${o.id}:${i + 1}`, kind, cells: cells.map(at), area: o.id }));
+    (r.room[list] || []).forEach((cells, i) => things.push({ id: `${kind.replace(' ', '-')}:${o.id}:${i + 1}`, kind, cells: cells.map(at), area: o.id }));
   }
 }
 
-// Windmills (town-ryd.5): each is a named place and a thing, whose cells are its body, so a player
-// next to any side of it is within reach. `id`: that of its place (tools/tile-classes/places.json).
-for (const s of sprites.filter((s) => s.kind === 'windmill')) {
-  const { id } = objects.find((o) => o.kind === 'windmill' && o.x === s.x && o.y === s.bottom);
-  if (!id) fail('objects.json: a windmill needs an id');
-  const cells = [];
-  for (let c = 0; c < s.w; c++) for (let r = 0; r < s.h; r++) if (!transparent.has(stampTile(s, c, r))) cells.push([s.x + c, s.top + r]);
-  things.push({ id: `windmill:${id}`, kind: 'windmill', cells });
+// The layouts by themselves, for data/rooms.js. `spots` are the places for a building's fittings, by the kind of thing:
+// a building is given it, or players build it. The furniture of the town's own building is in the way.
+function layoutOf([name, room]) {
+  const [w, h] = [room.rows[0].length, room.rows.length];
+  const taken = new Set(furnitureIn(room));
+  const isFloor = ([x, y]) => !!room.tiles[room.rows[y]?.[x]]?.walk && !taken.has(String([x, y]));
+  const places = Object.entries(room.spots || {}).flatMap(([kind, all]) => all.map((cells) => [kind, cells]));
+  const held = places.flatMap(([, cells]) => cells).map(String);
+  if (new Set(held).size < held.length || !places.every(([, cells]) => cells.every(isFloor))) fail(`interiors.json: the spots of ${name} must be floor, each cell of one alone`);
+  for (const cell of [room.entry, room.exit]) if (!isFloor(cell) || held.includes(String(cell))) fail(`interiors.json: ${name}'s entry and exit must be open floor`);
+  const tiles = Array.from({ length: w }, (_, x) => Array.from({ length: h }, (_, y) => index(name, x, y)).map((t) => (transparent.has(t) ? -1 : t)));
+  return {
+    name, w, h, entry: room.entry, exit: room.exit,
+    tiles,
+    floor: tiles.flatMap((column, x) => column.map((_, y) => [x, y])).filter(isFloor),
+    spots: places.map(([kind, [at]]) => ({ kind, at })),
+  };
+}
+const roomLayouts = layouts.map(layoutOf);
+for (const a of roomLayouts) {
+  for (const b of roomLayouts) {
+    for (const [dx, dy] of [[0, SLOT.h], [SLOT.w, 0], [SLOT.w, SLOT.h], [SLOT.w, -SLOT.h]]) {
+      const nearest = Math.min(...a.floor.flatMap(([ax, ay]) => b.floor.map(([bx, by]) => Math.hypot(bx + dx - ax, by + dy - ay))));
+      if (nearest <= ISOLATION) fail(`interiors.json: ${a.name} and ${b.name} next to each other are ${nearest.toFixed(1)} cells apart; more than ${ISOLATION} are needed`);
+    }
+  }
 }
 
 // Trees (town-8lk.2), each by the cell at the left of its trunk's row, so that an id stays with its tree when the
@@ -506,7 +532,36 @@ ${areas.map((a) => `  { id: "${a.id}", name: "${a.name}", rect: ${JSON.stringify
 export const mapwidth = bgtiles[0].length;
 export const mapheight = bgtiles[0][0].length;
 `;
-const outputs = [['data/town-map.js', mapJs]];
+const roomsJs = `// Generated by tools/map/generate.mjs (npm run map) from data/map/interiors.json. Do not edit by hand.
+// The rooms of the buildings that players put up, each cell counted from its room's own top left one. They are joined to
+// the map as the game runs, and never stored (convex/aiTown/mapNow.ts).
+
+// Where they are: slot n has its corner at x = roomsx + slotwidth * floor(n / slotshigh), y = slotheight * (n % slotshigh).
+export const roomsx = ${ROOMS_X}
+export const slotshigh = ${SLOTS_HIGH}
+export const slotwidth = ${SLOT.w}
+export const slotheight = ${SLOT.h}
+// The layer of the map's bgtiles that they are drawn in, and the colour the page draws around them.
+export const roomlayer = ${PROPS}
+export const roomvoid = "${interiors.void}"
+
+// tiles: [x][y], -1 for none. floor: the cells where one can walk while nothing is fitted there. spots: the top left cell of
+// each place for a fitting. entry: where one arrives. exit: the way out.
+export const layouts = {
+${roomLayouts.map((l) => `  ${l.name}: {
+    w: ${l.w},
+    h: ${l.h},
+    entry: ${JSON.stringify(l.entry)},
+    exit: ${JSON.stringify(l.exit)},
+    tiles: [
+${l.tiles.map((col) => `      [${col.join(',')}],`).join('\n')}
+    ],
+    floor: ${JSON.stringify(l.floor)},
+    spots: [${l.spots.map(({ kind, at }) => `{ kind: "${kind}", at: ${JSON.stringify(at)} }`).join(', ')}],
+  },`).join('\n')}
+};
+`;
+const outputs = [['data/town-map.js', mapJs], ['data/rooms.js', roomsJs]];
 for (const sheet of Object.values(sheets)) {
   outputs.push([`data/animations/${sheet.name}.json`, JSON.stringify(pixiSheetJson(sheet), null, 2) + '\n']);
 }

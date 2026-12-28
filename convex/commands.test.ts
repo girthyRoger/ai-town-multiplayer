@@ -7,22 +7,41 @@ import { COMMANDS } from './aiTown/commands';
 import type { Kept } from './aiTown/kept';
 import { STACK_KINDS, stackLimit } from './aiTown/stacks';
 import { readyOven } from './aiTown/oven.forTests';
+import { Rows } from './aiTown/asOf';
+import { PlacedRow, addPlaced } from './aiTown/placed';
+import { Plot, nobodys } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
+import { Shelf, counterRows, shelfKey } from './aiTown/shelves';
+import { blocksOf } from './aiTown/soilBlocks';
+import { storedRows } from './aiTown/stored';
+import type { Store } from './aiTown/stores';
 import { feesPaid, makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
+import { mapNow } from './aiTown/mapNow';
+import { isFelled } from './aiTown/trees';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
-import { carryState } from './town';
+import type { Point } from './util/types';
+import { v } from 'convex/values';
+import { Town, command, engineInputs, townOf } from './aiTown/command';
+import { LAYOUTS, roomRect } from './aiTown/rooms';
+import { takeDown } from './aiTown/takeDown';
+import { standing } from './aiTown/placedTown.forTests';
+import { worn } from './aiTown/toolTown.forTests';
+import type { SerializedWorldMap } from './aiTown/worldMap';
+import { carryState } from './playerApi';
 import { memoryDb } from './util/memoryDb.forTests';
 
 type Input = [name: string, args: Record<string, unknown>];
-type Start = { players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld> };
+/** `grove`: with trees where what is built is, west of them all. */
+type Start = { grove?: true; players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld>; soil?: Plot[]; placed?: PlacedRow[]; stored?: Store[]; counters?: Shelf[] };
 
 const item = (count: number, what: string) => ({ what, count, when: 'now' as const });
 const owed = (count: number, what: string, by: number) => ({ what, count, when: { by } });
 const RUNNING = { id: 5, firstDay: 1, days: 168 };
+const MARKET = 'counter:market:1';
 const THINGS = [
   { id: 'chest:1', kind: 'chest', cells: [[9, 4]] as Array<[number, number]> },
   { id: 'stand:1', kind: 'stand', cells: [[10, 4]] as Array<[number, number]> },
@@ -33,34 +52,95 @@ const THINGS = [
   // In reach of Cy.
   { id: 'bookshelf:1', kind: 'bookshelf', cells: [[12, 4]] as Array<[number, number]> },
   { id: 'board:1', kind: 'board', cells: [[18, 4]] as Array<[number, number]> },
+  // Anyone's, by the board.
+  { id: MARKET, kind: 'counter', cells: [[19, 4]] as Array<[number, number]> },
   // Where p:1 stands, by the pond.
   { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [8, 5]] as Array<[number, number]> },
   // In reach of Bo and Cy.
   { id: 'tree:11,3', kind: 'tree', cells: [[11, 4], [11, 3]] as Array<[number, number]> },
   // In reach of p:1.
   { id: 'bush:1', kind: 'berry bush', cells: [[8, 6]] as Array<[number, number]> },
+  { id: 'copper-rock:4,5', kind: 'copper rock', cells: [[4, 5]] as Array<[number, number]> },
   // In reach of all three but p:1.
   { id: 'fire-pit:1', kind: 'fire pit', cells: [[11, 6]] as Array<[number, number]> },
 ];
 /** A cell of soil that is a player's; `at`: where, in reach of Rosa unless told otherwise. */
 const soil = (state: Parameters<typeof plotIn>[2], whose = 'p:1', at: [number, number] = [9, 5]) => plotIn(...at, state, 'wheat', `human ${whose}`);
+// Some of its ground is of a site at (3, 9), and some of the gap round that.
+const GROVE = [[4, 12], [6, 12], [8, 12], [6, 8]].map(([x, y]) => ({ id: `tree:${x},${y}`, kind: 'tree', cells: [[x, y - 1], [x + 1, y - 1], [x, y], [x + 1, y]] as Array<[number, number]> }));
+const FLOWERS_AT = [[4, 10], [5, 9], [2, 8]];
+const stumps = (felledFor = 5000) => GROVE.map(({ id }) => ({ id, felledFor }));
+const WORKBENCH: PlacedRow = { id: 'workbench:10,4', kind: 'workbench', x: 10, y: 4, idleFor: 0, asOf: 0 };
+/** An anvil in reach of all three; `whose`: its owner. */
+const anvil = (whose: string, price?: number): PlacedRow => ({ id: 'anvil:10,4', kind: 'anvil', x: 10, y: 4, owner: { character: `human ${whose}`, name: whose }, ...(price ? { price } : {}), idleFor: 0, asOf: 0 });
+/** A bed or a chest in a house of theirs, in reach of all three; the house is far off. */
+const inHouse = (kind: string, whose: string, more: Partial<PlacedRow> = {}): PlacedRow[] => [
+  { id: 'house:30,30', kind: 'house', x: 30, y: 30, owner: { character: `human ${whose}`, name: whose }, idleFor: 0, asOf: 0 },
+  { id: `${kind}:10,4`, kind, x: 10, y: 4, area: 'house:30,30', idleFor: 0, asOf: 0, ...more },
+];
+const sawBench = (whose: string, price?: number): PlacedRow => ({ ...anvil(whose, price), id: 'saw-bench:10,4', kind: 'saw bench' });
+/** A counter in reach of all three. */
+const counterOf = (whose: string): PlacedRow => ({ ...anvil(whose), id: 'counter:10,4', kind: 'counter' });
+/** What someone has on it, unless told otherwise. */
+const shelf = (whose: string, more: Partial<Shelf> = {}): Shelf => ({ counter: 'counter:10,4', who: { character: `human ${whose}`, name: whose }, wares: [], orders: [], waiting: [], ...more });
+const forSale = (kind: string, count: number, price: number) => ({ kind, price, items: [{ kind, count }] });
+const axe = (wear?: number) => ({ kind: 'wooden axe', count: 1, ...(wear ? { wear } : {}) });
 const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
 const STOCKED_PIT = { ...LIT, water: 3, holds: [{ kind: 'potato', count: 2 }, { kind: 'cooked fish', count: 1 }] };
+const BUILT_PIT: PlacedRow = { id: 'fire-pit:11,6', kind: 'fire pit', x: 11, y: 6, idleFor: 0, state: { burnsFor: 1_000_000 }, asOf: 0 };
 const COOKING = { doing: 'cooking' as const, thingId: 'fire-pit:1', left: 9, done: 1, raw: { count: 2, age: 5 } };
+/** Something being built, west of them all: where nothing else is. */
+const site = (kind: string, brought: Record<string, number> = {}, more: Partial<PlacedRow> = {}): PlacedRow =>
+  ({ id: `${kind.replaceAll(' ', '-')}:3,9`, kind, x: 3, y: 9, site: { brought: Object.entries(brought).map(([k, count]) => ({ kind: k, count })), done: 0 }, idleFor: 700, asOf: 0, ...more });
+const HERS = { owner: { character: 'human p:1', name: 'Rosa' } };
+/** Rosa west of a site, with what she carries or has on her belt. */
+const atSite = (more: Partial<SerializedPlayer> = {}) => ({ 'p:1': { position: { x: 2, y: 10 }, ...more } });
+const wood = (count: number) => ({ carrying: { kind: 'wood', count } });
+const MALLET = { belt: [{ kind: 'mallet', count: 1 }] };
+const WORN_SMITHY = site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } });
+/** Nobody's bakery, with what comes with it and a chest. */
+const ABANDONED: PlacedRow[] = [
+  site('bakery', {}, { site: undefined, room: 0, idleFor: 0 }),
+  { id: 'oven:121,9', kind: 'oven', x: 121, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0, state: { flour: 3, wear: 20 } },
+  { id: 'chest:120,9', kind: 'chest', x: 120, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0 },
+];
+const KNIFE = { belt: [{ kind: 'copper knife', count: 1 }] };
+/** Out of reach of where they stand in a row, to the west: a rock. */
+const ROCK = { id: 'copper-rock:4,5', kind: 'copper rock', cells: [[4, 5]] as Array<[number, number]> };
+const [BY_ROCK, IN_SMITHY, BY_GROVE] = [{ x: 4, y: 6 }, { x: 4, y: 15 }, { x: 2, y: 10 }];
+const atRock = (more: Partial<SerializedPlayer> = {}): Start => ({ players: { 'p:1': { position: BY_ROCK, belt: [{ kind: 'wooden pickaxe', count: 1 }], ...more } } });
+/** Rosa between a furnace and an anvil with what is made there in them; `owner`: whose smithy they are fitted into. */
+const smithyThings = (owner: PlacedRow['owner']): PlacedRow[] => {
+  const holds = (...kinds: string[]) => ({ state: { holds: kinds.map((kind) => ({ kind, count: 9 })) } });
+  const fitted = (kind: string, x: number, more: Partial<PlacedRow>): PlacedRow => ({ id: `${kind}:${x},15`, kind, x, y: 15, idleFor: 0, asOf: 0, ...more });
+  return [site('smithy', { wood: 1 }, { id: 'smithy:15,15', x: 15, y: 13, owner }), fitted('furnace', 3, { area: 'smithy:15,15', ...holds('copper ore', 'wood') }), fitted('anvil', 5, { area: 'smithy:15,15', ...holds('copper', 'wood') })];
+};
+const OTHERS = { character: 'human p:2', name: 'Bo' };
+const atSmithy = (more: Partial<SerializedPlayer> = {}, owner: PlacedRow['owner'] = HERS.owner): Start => ({ placed: smithyThings(owner), players: { 'p:1': { position: IN_SMITHY, ...more } } });
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
 });
 
-/** A chest, a stand and a barrel in reach of Rosa and Bo, a barrel and an oven in reach of Cy, and a tile of the pond in reach of Rosa. */
-function meadow() {
-  const map = makeMap(THINGS);
-  map.bgTiles[0][8][6] = Number(Object.entries(TILE_CLASS).find(([, c]) => c === 'water.open')![0]);
+const tileOf = (classId: string) => Number(Object.entries(TILE_CLASS).find(([, c]) => c === classId)![0]);
+/** A chest, a stand and a barrel in reach of Rosa and Bo, a barrel and an oven in reach of Cy, a tile of the pond in reach of Rosa, and flowers further west. */
+function meadow({ placed = [], grove }: Start) {
+  // What somebody put up is where the map has its own.
+  const map = makeMap([...THINGS.filter(({ cells: [[x, y]] }) => !placed.some((p) => p.x === x && p.y === y)), ...(grove ? GROVE : [])]);
+  map.bgTiles[0][8][6] = tileOf('water.open');
   map.objectTiles[0][8][6] = 1;
+  const over = map.bgTiles[0].map((column) => column.map(() => -1));
+  for (const [x, y] of FLOWERS_AT) over[x][y] = tileOf('ground.flowers');
+  map.bgTiles.push(over);
   return map;
 }
 
+// What is saved in tables of its own was saved this long ago, at the town's first moment: both have to pass that time.
+const SINCE_SAVED = 5000;
+// So much passes between the two queues of a round.
+const TIME_BETWEEN = 1000;
+
 /** Rosa (p:1), Bo (p:2) and Cy (p:3) in a row by them, and a built-in character (p:9). */
-function startWorld({ players = {}, world = {} }: Start): SerializedWorld {
+function startWorld({ players = {}, world = {}, soil: plots = [], placed = [], stored = [], counters = [] }: Start): { saved: SerializedWorld; rows: Rows } {
   const ids = ['p:1', 'p:2', 'p:3', 'p:9'];
   const row = ids.map((id, i) => ({
     id, lastInput: 0, position: { x: 9 + i, y: 5 }, facing: { dx: 1, dy: 0 }, speed: 0,
@@ -68,26 +148,33 @@ function startWorld({ players = {}, world = {} }: Start): SerializedWorld {
     ...players[id],
   }));
   // Saved once by the engine, so that both start from what is stored.
-  return new World({ nextId: 100, conversations: [], agents: [], players: row, rents: feesPaid(['human p:3']), ...world }).serialize();
+  const saved = new World({ nextId: 100, conversations: [], agents: [], players: row, rents: feesPaid(['human p:3']), clock: { time: SINCE_SAVED }, ...world }).serialize();
+  // It was saved without what is placed, and what is in that is somebody's too.
+  if (world.putBy) saved.putBy = world.putBy;
+  return { saved, rows: { placed, soil: blocksOf(plots, 0), stored: storedRows(stored, 0), counters: counterRows(new Map(counters.map((s) => [shelfKey(s.counter, s.who.character), s])), 0) } };
 }
 
 /** The goods and coins kept, by character; what they are to be told is the engine's own. */
 const whatIsKept = (kept: Iterable<Kept>) => [...kept].filter((k) => k.items.length || k.coins).map(({ character, items, coins }) => ({ character, items, coins }));
 
-/** What the commands can change, and all else of the players: as the engine has it, and as the player API does. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
+/** The map as it is now: what a command that puts something up, or takes it away, changes. */
+const mapSeen = ({ width, things, places = [], areas = [], bgTiles, objectTiles }: SerializedWorldMap) => ({ width, things, places, areas, bgTiles, objectTiles });
+
+/** What the commands can change, and all else of the players: as the engine has it, and as the player API does. Who laid what on the ground is the engine's own. */
+const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed, counters, putBy }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
+  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
 
-async function both(start: Start, queue: Input[]) {
-  const saved = startWorld(start);
-  const map = meadow();
-
+const both = (start: Start, queue: Input[]) => bothFrom(startWorld(start), meadow(start), queue);
+/** `later`: the world as the engine saves it once so much more time has passed. */
+async function bothFrom({ saved, rows }: ReturnType<typeof startWorld>, map: SerializedWorldMap, queue: Input[]) {
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
-  const game = new Game(engine, 'world' as any, { world: structuredClone(saved), playerDescriptions: [], agentDescriptions: [], worldMap: map });
+  const game = new Game(engine, 'world' as any, { world: structuredClone(saved), ...structuredClone(rows), playerDescriptions: [], agentDescriptions: [], worldMap: map });
   const look = () => {
-    const w = game.world.serialize();
-    return seen(w, w.players, w.stores ?? [], w.offers ?? [], w.stacks ?? [], w.things ?? [], w.debts ?? [], w.kept ?? []);
+    // The states and the stores of the world itself, those of what is placed among them.
+    const { world } = game;
+    const w = world.serialize();
+    return seen(w, world, w.players, world.stores.values(), w.offers ?? [], w.stacks ?? [], world.things.values(), w.debts ?? [], w.kept ?? []);
   };
   const before = look();
   const answers = queue.map(([name, args]) => {
@@ -103,12 +190,21 @@ async function both(start: Start, queue: Input[]) {
   const engineId = await db.insert('engines', { processedInputNumber: 6 });
   const worldId = await db.insert('worlds', saved);
   await db.insert('maps', { worldId, ...map });
+  for (const row of rows.soil) await db.insert('soilBlocks', { worldId, ...row });
+  for (const row of rows.placed) await db.insert('placed', { worldId, ...row });
+  for (const row of rows.stored) await db.insert('stored', { worldId, ...row });
+  for (const row of rows.counters) await db.insert('counters', { worldId, ...row });
   for (const [i, [name, args]] of queue.entries()) await db.insert('inputs', { engineId, number: 7 + i, name, args, _creationTime: 1000 });
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
-  const replayed = seen({ bought: carry.bought, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
-  return { before, answers, engine: look(), replayed };
+  const replayed = seen({ bought: carry.bought, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, carry.town.world, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
+  const maps = { engine: mapSeen(game.worldMap), replayed: carry.town.map && mapSeen(carry.town.map) };
+  const later = (ms: number) => {
+    for (let now = 1000; now <= 1000 + ms; now += 100) game.tick(now);
+    return { saved: game.world.serialize(), rows: structuredClone(game.world.rows()) };
+  };
+  return { before, answers, engine: look(), replayed, maps, towns: { engine: townOf(game, 1000), replayed: carry.town }, later };
 }
 
 const bread = (count: number, age = 60_000) => ({ kind: 'bread', count, age });
@@ -124,6 +220,8 @@ const debt = (more: object = {}) => ({
   number: 1, owes: { character: 'human p:2', name: 'Bo' }, owed: { character: 'human p:1', name: 'Rosa' }, what: 'flour', count: 5, left: 5, by: 3, made: 1, offer: 'an offer', state: 'outstanding' as const, ...more,
 });
 const OVEN = readyOven({ flour: 2, water: 1 });
+/** Four of the flour in the oven are Cy's. */
+const FLOUR_OF_CY = { things: [{ id: 'oven:1', flour: 9 }], putBy: [{ id: 'oven:1', what: 'flour', shares: [{ character: 'human p:2', count: 5 }, { character: 'human p:3', count: 4 }] }] };
 const AT_BOARD = { position: { x: 18, y: 5 } };
 const MISERABLE = { feelings: [{ kind: 'sleptOnGround', left: 9e6 }, { kind: 'malnourished' }], level: 0 };
 const ASLEEP = { sleep: { on: 'ground' as const, since: 0 } };
@@ -134,6 +232,114 @@ const paying = (more: object = {}): Input => ['pay', { playerId: 'p:2', characte
 // For every declared command (the type checker asks for a new one here): from a start, what the engine answers.
 type Case = [what: string, start: Start, input: Input, answer: string];
 const CASES: Record<keyof typeof COMMANDS, Case[]> = {
+  equip: [
+    ['out of the arms', { players: { 'p:1': { carrying: axe(40), belt: [axe(10)] } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe' }], 'done'],
+    ['two hang there', { players: { 'p:1': { carrying: axe(40), belt: [axe(10), axe(20)] } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe' }], "Can't equip: beltFull"],
+    ['not carried', { players: { 'p:1': { carrying: bread(2) } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe' }], "Can't equip: notHeld"],
+  ],
+  unequip: [
+    ['the more worn of two', { players: { 'p:1': { belt: [axe(40), axe(10)] } } }, ['unequip', { playerId: 'p:1', tool: 'wooden axe' }], 'done'],
+    ['the arms are full', { players: { 'p:1': { carrying: bread(2), belt: [axe(10)] } } }, ['unequip', { playerId: 'p:1', tool: 'wooden axe' }], "Can't unequip: armsFull"],
+    ['none there', {}, ['unequip', { playerId: 'p:1', tool: 'wooden axe' }], "Can't unequip: notWorn"],
+  ],
+  make: [
+    ['one, of some of the wood', { placed: [WORKBENCH], players: { 'p:1': { carrying: { kind: 'wood', count: 5 } } } }, ['make', { playerId: 'p:1', food: 'wooden axe', count: 1, because: 'to fell' }], 'done'],
+    ['several, in a mood', { placed: [WORKBENCH], players: { 'p:1': { carrying: { kind: 'wood', count: 5 } } } }, ['make', { playerId: 'p:1', food: 'mallet', count: 9, spirits: 'happy' }], 'done'],
+    ['too little wood', { placed: [WORKBENCH], players: { 'p:1': { carrying: { kind: 'wood', count: 1 } } } }, ['make', { playerId: 'p:1', food: 'wooden axe' }], "Can't make: notCarried"],
+    ['no workbench', { players: { 'p:1': { carrying: { kind: 'wood', count: 5 } } } }, ['make', { playerId: 'p:1', food: 'wooden axe' }], "Can't make: none"],
+  ],
+  saw: [
+    ['all the logs, at their own bench', { placed: [sawBench('p:1')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank', because: 'for a mill' }], 'done'],
+    ['some, in a mood', { placed: [sawBench('p:1')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank', count: 2, spirits: 'happy' }], 'done'],
+    ["at another's, paid for today", { placed: [sawBench('p:2', 3)], players: { 'p:1': wood(5) }, world: { rents: { day: 1, paid: [{ character: 'human p:1', thing: 'saw-bench:10,4' }] } } }, ['saw', { playerId: 'p:1', food: 'plank' }], 'done'],
+    ["at another's, not paid for", { placed: [sawBench('p:2', 3)], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: unpaid"],
+    ["at another's, who lets nobody in", { placed: [sawBench('p:2')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: notLet"],
+    ['no logs', { placed: [sawBench('p:1')] }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: notCarried"],
+    ['what is not sawn', { placed: [sawBench('p:1')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'bread' }], "Can't saw: noRecipe"],
+    ['no bench', { players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: none"],
+  ],
+  stock: [
+    ['some of it, on their own counter', { placed: [counterOf('p:1')], players: { 'p:1': wood(5) } }, ['stock', { playerId: 'p:1', kind: 'wood', count: 3, price: 2 }], 'done'],
+    ['all, with what is there, at a new price', { placed: [counterOf('p:1')], counters: [shelf('p:1', { wares: [forSale('bread', 2, 1)] })], players: { 'p:1': { carrying: bread(5) } } }, ['stock', { playerId: 'p:1', kind: 'bread', count: 5, price: 4 }], 'done'],
+    ['a worn tool, at the market', { players: { 'p:1': { ...AT_BOARD, carrying: axe(40) } } }, ['stock', { playerId: 'p:1', kind: 'wooden axe', count: 1, price: 4 }], 'done'],
+    ['a second kind at the market', { counters: [shelf('p:1', { counter: MARKET, wares: [forSale('bread', 2, 1)] })], players: { 'p:1': { ...AT_BOARD, ...wood(2) } } }, ['stock', { playerId: 'p:1', kind: 'wood', count: 1, price: 4 }], "Can't stock: places"],
+    ["another's counter", { placed: [counterOf('p:2')], players: { 'p:1': wood(5) } }, ['stock', { playerId: 'p:1', kind: 'wood', count: 3, price: 2 }], "Can't stock: notYours"],
+    ['more than they carry', { placed: [counterOf('p:1')], players: { 'p:1': wood(2) } }, ['stock', { playerId: 'p:1', kind: 'wood', count: 3, price: 2 }], "Can't stock: tooMany"],
+    ['another kind is carried now', { placed: [counterOf('p:1')], players: { 'p:1': wood(3) } }, ['stock', { playerId: 'p:1', kind: 'plank', count: 3, price: 2 }], "Can't stock: tooMany"],
+    ['water', { placed: [counterOf('p:1')], players: { 'p:1': { carrying: { kind: 'water', count: 1 } } } }, ['stock', { playerId: 'p:1', kind: 'water', count: 1, price: 2 }], "Can't stock: spills"],
+    ['for nothing', { placed: [counterOf('p:1')], players: { 'p:1': wood(2) } }, ['stock', { playerId: 'p:1', kind: 'wood', count: 1, price: 0 }], "Can't stock: badPrice"],
+    ['no room for so many', { placed: [counterOf('p:1')], counters: [shelf('p:1', { waiting: [{ kind: 'wood', count: 10 * stackLimit('wood') }] })], players: { 'p:1': wood(2) } }, ['stock', { playerId: 'p:1', kind: 'wood', count: 1, price: 1 }], "Can't stock: full"],
+    ['nothing carried', { placed: [counterOf('p:1')] }, ['stock', { playerId: 'p:1', kind: 'wood', count: 1, price: 1 }], "Can't stock: empty"],
+    ['no counter', { players: { 'p:1': wood(2) } }, ['stock', { playerId: 'p:1', kind: 'wood', count: 1, price: 1 }], "Can't stock: noCounter"],
+  ],
+  unstock: [
+    ['all of it, to wait there', { placed: [counterOf('p:1')], counters: [shelf('p:1', { wares: [forSale('bread', 2, 1), forSale('wood', 3, 1)], waiting: [{ kind: 'wood', count: 1 }] })] }, ['unstock', { playerId: 'p:1' }], 'done'],
+    ['nothing for sale', { placed: [counterOf('p:1')] }, ['unstock', { playerId: 'p:1' }], "Can't unstock: nothing"],
+  ],
+  want: [
+    ['the coins are set aside', { placed: [counterOf('p:1')], players: { 'p:1': { coins: 9 } } }, ['want', { playerId: 'p:1', kind: 'wood', count: 4, price: 2 }], 'done'],
+    ['in place of the order before', { placed: [counterOf('p:1')], counters: [shelf('p:1', { orders: [{ kind: 'wood', price: 3, left: 4 }] })], players: { 'p:1': { coins: 0 } } }, ['want', { playerId: 'p:1', kind: 'wood', count: 2, price: 5 }], 'done'],
+    ['too few coins', { placed: [counterOf('p:1')], players: { 'p:1': { coins: 7 } } }, ['want', { playerId: 'p:1', kind: 'wood', count: 4, price: 2 }], "Can't want: coins"],
+    ['none', { placed: [counterOf('p:1')], players: { 'p:1': { coins: 7 } } }, ['want', { playerId: 'p:1', kind: 'wood', count: 0, price: 2 }], "Can't want: badCount"],
+    ['a second kind at the market', { counters: [shelf('p:1', { counter: MARKET, orders: [{ kind: 'bread', price: 1, left: 1 }] })], players: { 'p:1': { ...AT_BOARD, coins: 9 } } }, ['want', { playerId: 'p:1', kind: 'wood', count: 1, price: 1 }], "Can't want: places"],
+  ],
+  unwant: [
+    ['the coins not spent come back', { placed: [counterOf('p:1')], counters: [shelf('p:1', { orders: [{ kind: 'wood', price: 3, left: 4 }, { kind: 'bread', price: 1, left: 2 }] })] }, ['unwant', { playerId: 'p:1' }], 'done'],
+    ['nothing asked for', { placed: [counterOf('p:1')] }, ['unwant', { playerId: 'p:1' }], "Can't unwant: nothing"],
+  ],
+  buyWare: [
+    ['some of it', { placed: [counterOf('p:2')], counters: [shelf('p:2', { wares: [forSale('wood', 5, 2)] })], players: { 'p:1': { coins: 9 } } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 3, price: 2 }], 'done'],
+    ['of one who is away', { counters: [shelf('p:55', { counter: MARKET, wares: [forSale('wood', 5, 2)] })], players: { 'p:1': { ...AT_BOARD, coins: 10 } }, world: { chapter: RUNNING } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 5, price: 2 }], 'done'],
+    ['the cheapest', { counters: [shelf('p:2', { counter: MARKET, wares: [forSale('wood', 5, 3)] }), shelf('p:3', { counter: MARKET, wares: [forSale('wood', 5, 2)] })], players: { 'p:1': { ...AT_BOARD, coins: 10 } } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 1, price: 2 }], 'done'],
+    ['the least worn of two', { placed: [counterOf('p:2')], counters: [shelf('p:2', { wares: [{ kind: 'wooden axe', price: 2, items: [axe(40), axe(10)] }] })], players: { 'p:1': { coins: 9, carrying: bread(1) } } }, ['buyWare', { playerId: 'p:1', kind: 'wooden axe', count: 1, price: 2 }], 'done'],
+    ['it is dearer now', { placed: [counterOf('p:2')], counters: [shelf('p:2', { wares: [forSale('wood', 5, 3)] })], players: { 'p:1': { coins: 9 } } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 1, price: 2 }], "Can't buyWare: dearer"],
+    ['more than there is', { placed: [counterOf('p:2')], counters: [shelf('p:2', { wares: [forSale('wood', 2, 3)] })], players: { 'p:1': { coins: 9 } } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 3, price: 3 }], "Can't buyWare: tooMany"],
+    ['too few coins', { placed: [counterOf('p:2')], counters: [shelf('p:2', { wares: [forSale('wood', 2, 3)] })], players: { 'p:1': { coins: 5 } } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 2, price: 3 }], "Can't buyWare: coins"],
+    ['their own', { placed: [counterOf('p:1')], counters: [shelf('p:1', { wares: [forSale('wood', 2, 3)] })], players: { 'p:1': { coins: 5 } } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 1, price: 3 }], "Can't buyWare: notSold"],
+    ['another kind in the arms', { placed: [counterOf('p:2')], counters: [shelf('p:2', { wares: [forSale('wood', 2, 1)] })], players: { 'p:1': { coins: 5, carrying: bread(1) } } }, ['buyWare', { playerId: 'p:1', kind: 'wood', count: 1, price: 1 }], "Can't buyWare: otherKind"],
+  ],
+  fill: [
+    ['part of an order', { placed: [counterOf('p:2')], counters: [shelf('p:2', { orders: [{ kind: 'wood', price: 3, left: 4 }] })], players: { 'p:1': wood(3) } }, ['fill', { playerId: 'p:1', kind: 'wood', count: 2, price: 3 }], 'done'],
+    ['the rest of the one that pays the most', { counters: [shelf('p:2', { counter: MARKET, orders: [{ kind: 'bread', price: 1, left: 4 }] }), shelf('p:3', { counter: MARKET, orders: [{ kind: 'bread', price: 3, left: 2 }] })], players: { 'p:1': { ...AT_BOARD, carrying: bread(2) } } }, ['fill', { playerId: 'p:1', kind: 'bread', count: 2, price: 3 }], 'done'],
+    ['less is paid now', { placed: [counterOf('p:2')], counters: [shelf('p:2', { orders: [{ kind: 'wood', price: 2, left: 4 }] })], players: { 'p:1': wood(3) } }, ['fill', { playerId: 'p:1', kind: 'wood', count: 2, price: 3 }], "Can't fill: cheaper"],
+    ['fewer are wanted now', { placed: [counterOf('p:2')], counters: [shelf('p:2', { orders: [{ kind: 'wood', price: 3, left: 1 }] })], players: { 'p:1': wood(3) } }, ['fill', { playerId: 'p:1', kind: 'wood', count: 2, price: 3 }], "Can't fill: fewer"],
+    ['nobody wants it', { placed: [counterOf('p:2')], players: { 'p:1': wood(3) } }, ['fill', { playerId: 'p:1', kind: 'wood', count: 2, price: 3 }], "Can't fill: notWanted"],
+  ],
+  fetch: [
+    ['all of the only kind', { placed: [counterOf('p:1')], counters: [shelf('p:1', { waiting: [{ kind: 'wood', count: 3 }] })] }, ['fetch', { playerId: 'p:1' }], 'done'],
+    ['some of one of two', { placed: [counterOf('p:1')], counters: [shelf('p:1', { waiting: [{ kind: 'wood', count: 3 }, bread(2)] })] }, ['fetch', { playerId: 'p:1', kind: 'wood', count: 2 }], 'done'],
+    ['which of two', { placed: [counterOf('p:1')], counters: [shelf('p:1', { waiting: [{ kind: 'wood', count: 3 }, bread(2)] })] }, ['fetch', { playerId: 'p:1' }], "Can't fetch: which"],
+    ["what waits for another", { counters: [shelf('p:2', { counter: MARKET, waiting: [bread(2)] })], players: { 'p:1': AT_BOARD } }, ['fetch', { playerId: 'p:1' }], "Can't fetch: nothing"],
+  ],
+  mine: [
+    ['a rock, with a reason', atRock(), ['mine', { playerId: 'p:1', because: 'for a pan' }], 'done'],
+    ['more than there are, in a mood, in place of tilling', atRock({ tilling: { x: 2, y: 9, left: 9 } }), ['mine', { playerId: 'p:1', count: 9, spirits: 'happy' }], 'done'],
+    ['no pickaxe', atRock({ belt: [axe()] }), ['mine', { playerId: 'p:1' }], "Can't mine: noPickaxe"],
+    ['it is rubble', { ...atRock(), world: { things: [{ id: ROCK.id, minedFor: 9 }] } }, ['mine', { playerId: 'p:1' }], "Can't mine: rubble"],
+    ['no rock by them', {}, ['mine', { playerId: 'p:2' }], "Can't mine: none"],
+    ['asleep', atRock(ASLEEP), ['mine', { playerId: 'p:1' }], "Can't carry while asleep"],
+  ],
+  smelt: [
+    ['as much as there is', atSmithy(), ['smelt', { playerId: 'p:1', food: 'copper' }], 'done'],
+    ['a count, with some carried, in a mood', atSmithy({ carrying: { kind: 'copper', count: 2 } }), ['smelt', { playerId: 'p:1', food: 'copper', count: 2, spirits: 'low', because: 'for an axe' }], 'done'],
+    ["another's furnace", atSmithy({}, OTHERS), ['smelt', { playerId: 'p:1', food: 'copper' }], "Can't smelt: notLet"],
+    ['none of it in there', atSmithy(), ['smelt', { playerId: 'p:1', food: 'iron' }], "Can't smelt: lacks"],
+    ['what is not smelted', atSmithy(), ['smelt', { playerId: 'p:1', food: 'nails' }], "Can't smelt: noRecipe"],
+    ['talking', { ...atSmithy(), world: { conversations: [talk('p:1', 'p:2')] } }, ['smelt', { playerId: 'p:1', food: 'copper' }], "Can't work while in a conversation"],
+  ],
+  forge: [
+    ['nails, with a mallet', atSmithy(MALLET), ['forge', { playerId: 'p:1', food: 'nails', count: 10 }], 'done'],
+    ['a tool, with the arms full, in a mood', atSmithy({ ...MALLET, carrying: bread(1) }), ['forge', { playerId: 'p:1', food: 'copper axe', spirits: 'happy' }], 'done'],
+    ['no hammer', atSmithy(), ['forge', { playerId: 'p:1', food: 'nails' }], "Can't forge: noTool"],
+    ["another's anvil", atSmithy(MALLET, OTHERS), ['forge', { playerId: 'p:1', food: 'nails' }], "Can't forge: notLet"],
+    ['no anvil', { players: { 'p:1': MALLET } }, ['forge', { playerId: 'p:1', food: 'nails' }], "Can't forge: none"],
+  ],
+  gut: [
+    ['all they carry', { players: { 'p:1': { ...KNIFE, carrying: { kind: 'raw fish', count: 3, age: 9 } } } }, ['gut', { playerId: 'p:1', because: 'to keep them' }], 'done'],
+    ['some of them', { players: { 'p:1': { ...KNIFE, carrying: { kind: 'raw fish', count: 3 } } } }, ['gut', { playerId: 'p:1', count: 2 }], 'done'],
+    ['no knife', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 3 } } } }, ['gut', { playerId: 'p:1' }], "Can't gut: noTool"],
+    ['no fish', { players: { 'p:1': KNIFE } }, ['gut', { playerId: 'p:1' }], "Can't gut: notCarried"],
+  ],
   sell: [
     ['all of it', { players: { 'p:1': { carrying: bread(5) } } }, ['sell', { playerId: 'p:1', kind: 'bread', count: 5 }], 'done'],
     ['some, as the limit is near', { players: { 'p:1': { carrying: bread(5), coins: 2 } }, world: { bought: { day: 1, purchases: [{ buyer: 'stand', kind: 'bread', count: 8 }] } } }, ['sell', { playerId: 'p:1', kind: 'bread', count: 3, unsold: 1 }], 'done'],
@@ -145,18 +351,26 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['not in the town', {}, ['sell', { playerId: 'p:77', kind: 'bread', count: 5 }], 'No CLI player p:77'],
   ],
   deposit: [
+    ['a tool, to one there', { players: { 'p:1': { carrying: axe(40) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [axe(10)] }] } }, ['deposit', { playerId: 'p:1', store: 'chest' }], 'done'],
     ['all of it', { players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest' }], 'done'],
     ['some, onto older ones', { players: { 'p:1': { carrying: bread(5) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(1, 90_000)] }] } }, ['deposit', { playerId: 'p:1', store: 'chest', count: 2 }], 'done'],
     ['nothing carried', {}, ['deposit', { playerId: 'p:1', store: 'chest' }], "Can't deposit: empty"],
+    ['in a chest of their own, beside what is there', { placed: inHouse('chest', 'p:1'), stored: [{ store: 'chest:10,4', character: 'human p:1', items: [axe(10), bread(900, 90_000)] }], players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest:10,4' }], 'done'],
+    ["in another's chest", { placed: inHouse('chest', 'p:2'), players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest:10,4' }], "Can't deposit: noStore"],
     ['another kind of store is in reach', { players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'shed' }], "Can't deposit: noStore"],
     ['fainted', { players: { 'p:1': { carrying: bread(5), hunger: { value: 0, faintedFor: 1 } } } }, ['deposit', { playerId: 'p:1', store: 'chest' }], "Can't carry while fainted"],
   ],
   withdraw: [
+    ['a tool, the least worn', { players: { 'p:1': { belt: [axe(20)] } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [axe(40), axe(10)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'wooden axe' }], 'done'],
+    ['a tool, with no place for it', { players: { 'p:1': { carrying: bread(2), belt: [axe(20), axe(30)] } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [axe(10)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'wooden axe' }], "Can't withdraw: beltFull"],
     ['all of it', { world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], 'done'],
     ['some, to what is carried', { players: { 'p:1': { carrying: bread(1, 90_000) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread', count: 2 }], 'done'],
+    ['out of a chest of their own, the least worn', { placed: inHouse('chest', 'p:1'), stored: [{ store: 'chest:10,4', character: 'human p:1', items: [axe(40), axe(10), bread(3)] }] }, ['withdraw', { playerId: 'p:1', store: 'chest:10,4', kind: 'wooden axe' }], 'done'],
+    ["out of another's chest", { placed: inHouse('chest', 'p:2'), stored: [{ store: 'chest:10,4', character: 'human p:2', items: [bread(3)] }] }, ['withdraw', { playerId: 'p:1', store: 'chest:10,4', kind: 'bread' }], "Can't withdraw: noStore"],
     ["another's is not theirs", { world: { stores: [{ store: 'chest', character: 'human p:2', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], "Can't withdraw: none"],
   ],
   grab: [
+    ['a tool, onto the belt', { players: { 'p:1': { carrying: bread(2) } }, world: { stacks: [lies('wooden axe', 1, 9, 6)] } }, ['grab', { playerId: 'p:1' }], 'done'],
     ['all of the nearest', { world: { stacks: [lies('wheat', 7, 9, 6), lies('bread', 2, 10, 5)] } }, ['grab', { playerId: 'p:1' }], 'done'],
     ['some, onto older ones', { players: { 'p:1': { carrying: bread(1, 90_000) } }, world: { stacks: [lies('bread', 4, 9, 5)] } }, ['grab', { playerId: 'p:1', kind: 'bread', count: 2 }], 'done'],
     ['none of that kind', { world: { stacks: [lies('wheat', 7, 9, 5)] } }, ['grab', { playerId: 'p:1', kind: 'bread' }], "Can't grab: none"],
@@ -168,8 +382,17 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['water, and the barrel is empty', {}, ['grab', { playerId: 'p:2', kind: 'water' }], "Can't grab water: none"],
     ['water, with bread in the arms', { players: { 'p:1': { carrying: bread(1) } } }, ['grab', { playerId: 'p:1', kind: 'water' }], "Can't grab water: otherKind"],
     ['water, fainted', { players: { 'p:1': { hunger: { value: 0, faintedFor: 1 } } } }, ['grab', { playerId: 'p:1', kind: 'water' }], "Can't carry while fainted"],
+    ['what they put into an oven, back out of it', { world: FLOUR_OF_CY }, ['grab', { playerId: 'p:3', kind: 'flour', from: 'oven:1' }], 'done'],
+    ['some of it, to what is carried', { players: { 'p:3': { carrying: { kind: 'flour', count: 1 } } }, world: FLOUR_OF_CY }, ['grab', { playerId: 'p:3', kind: 'flour', count: 2, from: 'oven:1' }], 'done'],
+    ['more than they put in, though there is more', { world: FLOUR_OF_CY }, ['grab', { playerId: 'p:3', kind: 'flour', count: 5, from: 'oven:1' }], "Can't grab: fewer"],
+    ['what another put into an oven', { world: { ...FLOUR_OF_CY, putBy: [{ ...FLOUR_OF_CY.putBy[0], shares: [{ character: 'human p:2', count: 9 }] }] } }, ['grab', { playerId: 'p:3', kind: 'flour', from: 'oven:1' }], "Can't grab: notYours"],
+    ['of what is not in there', { world: FLOUR_OF_CY }, ['grab', { playerId: 'p:3', kind: 'pumpkin', from: 'oven:1' }], "Can't grab: none"],
+    ['with something else in the arms', { players: { 'p:3': { carrying: bread(1) } }, world: FLOUR_OF_CY }, ['grab', { playerId: 'p:3', kind: 'flour', from: 'oven:1' }], "Can't grab: otherKind"],
+    ['ore out of their own furnace, which is a use of their smithy', atSmithy(), ['grab', { playerId: 'p:1', kind: 'copper ore', from: 'furnace:3,15' }], 'done'],
+    ['out of an anvil that its owner lets nobody use', { placed: [{ ...anvil('p:2'), state: { holds: [{ kind: 'copper', count: 3 }] } }], world: { putBy: [{ id: 'anvil:10,4', what: 'copper', shares: [{ character: 'human p:1', count: 3 }] }] } }, ['grab', { playerId: 'p:1', kind: 'copper', from: 'anvil:10,4' }], 'done'],
   ],
   drop: [
+    ['a tool off the belt', { players: { 'p:1': { carrying: bread(5), belt: [axe(10), axe(40)] } } }, ['drop', { playerId: 'p:1', tool: 'wooden axe' }], 'done'],
     ['all of it', { players: { 'p:1': { carrying: bread(5) } } }, ['drop', { playerId: 'p:1' }], 'done'],
     ['some, onto older ones', { players: { 'p:1': { carrying: bread(5) } }, world: { stacks: [lies('bread', 1, 9, 5, 90_000)] } }, ['drop', { playerId: 'p:1', count: 2 }], 'done'],
     ['water is gone', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } } }, ['drop', { playerId: 'p:1' }], 'done'],
@@ -189,6 +412,24 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['of a day that has passed, nothing is kept', { players: { 'p:1': { coins: 2 } }, world: { rents: feesPaid(['human p:1'], 7) } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], 'done'],
     ['too few coins', { players: { 'p:1': { coins: 1 } } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], "Can't rent: coins"],
     ['paid already', { players: { 'p:3': { coins: 9 } } }, ['rent', { playerId: 'p:3', thing: 'oven' }], "Can't rent: paid"],
+    ["another's, who is paid", { placed: [anvil('p:2', 3)], players: { 'p:1': { coins: 5 }, 'p:2': { coins: 1 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ['of someone who is away: the coins are kept for them', { placed: [anvil('p:77', 3)], players: { 'p:1': { coins: 5 } }, world: { chapter: RUNNING } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ['so too before the first chapter', { placed: [anvil('p:77', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ['it is cheaper than they were told', { placed: [anvil('p:2', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4', price: 4 }], 'done'],
+    ['it is dearer now', { placed: [anvil('p:2', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4', price: 2 }], "Can't rent: dearer"],
+    ["another's, who lets nobody in", { placed: [anvil('p:2')], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], "Can't rent: notLet"],
+    ['a night in a bed', { placed: inHouse('bed', 'p:2', { price: 3 }), players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'bed:10,4' }], 'done'],
+    ['a bed that another has for the night', { placed: inHouse('bed', 'p:2', { price: 3, guest: { character: 'human p:3', until: 9e9 } }), players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'bed:10,4' }], "Can't rent: taken"],
+    ['their own', { placed: [anvil('p:1', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], "Can't rent: none"],
+  ],
+  price: [
+    ['of their own', { placed: [anvil('p:1')] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], 'done'],
+    ['another one than before', { placed: [anvil('p:1', 9)] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], 'done'],
+    ['none', { placed: [anvil('p:1', 9)] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ["another's", { placed: [anvil('p:2')] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], "Can't price: notYours"],
+    ["the town's", {}, ['price', { playerId: 'p:1', thing: 'windmill:1', price: 3 }], "Can't price: nobodys"],
+    ['no price', { placed: [anvil('p:1')] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 0.5 }], "Can't price: badPrice"],
+    ['nothing there', {}, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], "Can't price: none"],
   ],
   buy: [
     ['a book, beside the one they have', { players: { 'p:3': { coins: 12, books: ['cooking'] } } }, ['buy', { playerId: 'p:3', book: 'farming' }], 'done'],
@@ -197,12 +438,18 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['no bookshelf by them', { players: { 'p:1': { coins: 12 } } }, ['buy', { playerId: 'p:1', book: 'cooking' }], "Can't buy: noShelf"],
   ],
   put: [
+    ['a building site, as much as it wants', { players: { 'p:1': { position: { x: 2, y: 10 }, carrying: { kind: 'wood', count: 9 } } }, placed: [site('workbench', { wood: 4 })] }, ['put', { playerId: 'p:1', into: 'building site' }], 'done'],
+    ['a building site has no use for it', { players: { 'p:1': { position: { x: 2, y: 10 }, carrying: { kind: 'wheat', count: 9 } } }, placed: [site('workbench')] }, ['put', { playerId: 'p:1', into: 'building site' }], "Can't put: wrongKind"],
     ['water into a barrel, as much as it has room for', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { things: [{ id: 'barrel:1', water: 24 }] } }, ['put', { playerId: 'p:1', into: 'barrel' }], 'done'],
     ['wood into an oven, as much as there is room for', { players: { 'p:3': { carrying: { kind: 'wood', count: 5 } } }, world: { things: [{ ...OVEN, burnsFor: 1 }] } }, ['put', { playerId: 'p:3', into: 'oven' }], 'done'],
     ['flour into an oven', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } }, world: { things: [{ id: 'oven:1', flour: 2, water: 1 }] } }, ['put', { playerId: 'p:3', into: 'oven', count: 3 }], 'done'],
     ['more than is carried', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'oven', count: 6 }], "Can't put: tooMany"],
     ['flour into a barrel', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'barrel' }], "Can't put: wrongKind"],
     ['wood into the fire pit, as much as it has room for', { players: { 'p:2': { carrying: { kind: 'wood', count: 5 } } }, world: { things: [{ id: 'fire-pit:1', burnsFor: 1_000_000 }] } }, ['put', { playerId: 'p:2', into: 'fire pit' }], 'done'],
+    // The fire is of the thing's own row, and burnt down since that was saved.
+    ['wood into a fire pit that someone built', { players: { 'p:2': { carrying: { kind: 'wood', count: 5 } } }, placed: [BUILT_PIT] }, ['put', { playerId: 'p:2', into: 'fire pit', count: 1 }], 'done'],
+    ['ore into their own furnace, which is a use of their smithy', atSmithy({ carrying: { kind: 'copper ore', count: 5 } }), ['put', { playerId: 'p:1', into: 'furnace' }], 'done'],
+    ['fish that has aged to what has aged there', { players: { 'p:3': { carrying: { kind: 'cooked fish', count: 2, age: 7000 } } }, world: { things: [{ id: 'oven:1', holds: [{ kind: 'cooked fish', count: 3, age: 9000 }] }] } }, ['put', { playerId: 'p:3', into: 'oven' }], 'done'],
     ['no oven in reach', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:1', into: 'oven' }], "Can't put: none"],
   ],
   pick: [
@@ -271,8 +518,9 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['no raw fish carried', { players: { 'p:3': { carrying: bread(2) } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't cook: notCarried"],
     ['no pit by them', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 3 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:1' }], "Can't cook: none"],
     ['cooking already', { players: { 'p:2': { crafting: COOKING } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:2' }], 'Already cooking'],
-    ['a food by name, some of it', { world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'fish stew', count: 1 }], 'done'],
-    ['what the pit has nothing for', { world: { things: [LIT] } }, ['cook', { playerId: 'p:3', food: 'fish stew' }], "Can't cook: lacks"],
+    ['a food by name, some of it', { world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'baked potato', count: 1 }], 'done'],
+    ['what the pit has nothing for', { world: { things: [LIT] } }, ['cook', { playerId: 'p:3', food: 'baked potato' }], "Can't cook: lacks"],
+    ['what is made at a stove', { world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'fish stew' }], "Can't cook: none"],
     ['where someone makes something of what is in the pit', { players: { 'p:2': { crafting: { doing: 'cooking', makes: 'baked potato', thingId: 'fire-pit:1', left: 9, done: 0 } } }, world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'baked potato' }], "Can't cook: taken"],
     ['asleep', { players: { 'p:3': ASLEEP }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't work while asleep"],
   ],
@@ -305,6 +553,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['to a built-in character', { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:3')] } }, sending('p:1', 'p:9'), 'Only CLI players trade'],
   ],
   answerTrade: [
+    ['accepted, tools of the arms, the belt and the store', { players: { 'p:1': { carrying: axe(40), belt: [axe(10)] }, 'p:2': { belt: [axe(20)], coins: 12 } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [axe(5), axe(6)] }], offers: [offerFrom('p:1', 'p:2', { give: [item(3, 'wooden axe')] })] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
     ['accepted', { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:2'), offerFrom('p:3', 'p:2')] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
     ['accepted, and it fails', { players: { 'p:1': { carrying: bread(5) } }, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
     ['accepted, and the maker is asleep', { players: { ...ROSA_BO, 'p:1': { carrying: bread(5), ...ASLEEP } }, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
@@ -316,6 +565,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['it has ended', { players: ROSA_BO }, answering('p:2', 'from p:1', 'accept'), 'No offer from p:1 to accept'],
   ],
   pay: [
+    ['a tool off the belt', { players: { 'p:1': { belt: [axe(5)] }, 'p:2': { belt: [axe(10)], carrying: axe(40) } }, world: { chapter: RUNNING, debts: [debt({ what: 'wooden axe', count: 2, left: 2 })] } }, paying({ count: 2 }), 'done'],
     ['some of it, in goods', { players: owes(), world: { chapter: RUNNING, debts: [debt()] } }, paying({ count: 2 }), 'done'],
     ['all of it, onto what the other carries', { players: owes({ carrying: { kind: 'flour', count: 5 } }, { carrying: { kind: 'flour', count: 1 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), 'done'],
     ['bread onto bread of another age', { players: owes({ carrying: bread(5) }, { carrying: bread(1, 90_000) }), world: { chapter: RUNNING, debts: [debt({ what: 'bread', count: 2, left: 2 })] } }, paying({ count: 2 }), 'done'],
@@ -341,6 +591,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['coins through the town to one who is away', { players: owes({ ...AT_BOARD, coins: 9 }), world: { chapter: RUNNING, debts: [debt({ what: 'coins', owed: { character: 'human away', name: 'Ann' } })], kept: [{ character: 'human away', items: [], coins: { chapter: 5, count: 3 } }] } }, paying(), 'done'],
   ],
   collect: [
+    ['a tool, beside what is carried', { players: { 'p:1': { ...AT_BOARD, carrying: bread(1) } }, world: { kept: [{ character: 'human p:1', items: [axe(40), axe(10)] }] } }, ['collect', { playerId: 'p:1' }], 'done'],
     ['all of the only kind', { players: { 'p:1': AT_BOARD }, world: { kept: [{ character: 'human p:1', items: [bread(5)] }] } }, ['collect', { playerId: 'p:1' }], 'done'],
     ['some of one, to what is carried', { players: { 'p:1': { ...AT_BOARD, carrying: bread(1, 90_000) } }, world: { kept: [{ character: 'human p:1', items: [bread(5), { kind: 'flour', count: 1 }] }] } }, ['collect', { playerId: 'p:1', kind: 'bread', count: 2 }], 'done'],
     ['what does not fit stays', { players: { 'p:1': { ...AT_BOARD, carrying: { kind: 'flour', count: 24 } } }, world: { kept: [{ character: 'human p:1', items: [{ kind: 'flour', count: 9 }] }] } }, ['collect', { playerId: 'p:1' }], 'done'],
@@ -351,34 +602,83 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   till: [
     ['a cell beside them, as the release before queued it', {}, ['till', { playerId: 'p:1', x: 10, y: 5 }], 'done'],
     ['in the mood it was sent in, for a reason', {}, ['till', { playerId: 'p:1', x: 10, y: 5, because: 'for wheat', spirits: 'low' }], 'done'],
-    ['several, the nearest first', { world: { soil: [soil('bare')] } }, ['till', { playerId: 'p:1', count: 3 }], 'done'],
-    ["next to another's field", { world: { soil: [soil('bare', 'p:2', [11, 5])] } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: beside"],
+    ['several, the nearest first', { soil: [soil('bare')] }, ['till', { playerId: 'p:1', count: 3 }], 'done'],
+    ['a box, with things and another in it', { soil: [soil('bare', 'p:2', [12, 8])] }, ['till', { playerId: 'p:1', box: '6-14 3-9' }], 'done'],
+    ['a box partly outside the town', {}, ['till', { playerId: 'p:1', box: '0-999 4-999' }], 'done'],
+    ['a box of soil', { soil: [soil('bare')] }, ['till', { playerId: 'p:1', box: '9 5' }], "Can't till: noneInBox"],
+    ["next to another's field", { soil: [soil('bare', 'p:2', [11, 5])] }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: beside"],
     ['another is tilling it', { players: { 'p:2': { tilling: { x: 10, y: 5, left: 9 } } } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: taken"],
-    ['it is soil', { world: { soil: [soil('bare')] } }, ['till', { playerId: 'p:1', x: 9, y: 5 }], "Can't till: soil"],
+    ['it is soil', { soil: [soil('bare')] }, ['till', { playerId: 'p:1', x: 9, y: 5 }], "Can't till: soil"],
     ['out of reach', {}, ['till', { playerId: 'p:1', x: 12, y: 7 }], "Can't till: reach"],
     ['with something in the arms', { players: { 'p:1': { carrying: bread(1) } } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: armsFull"],
     ['talking', { world: { conversations: [talk('p:1', 'p:2')] } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't work while in a conversation"],
   ],
   plant: [
-    ['their own soil, as the release before queued it', { world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], 'done'],
-    ["another's", { world: { soil: [soil('bare', 'p:2')] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't plant wheat: notYours"],
-    ["nobody's, saved before soil was anyone's", { world: { soil: [{ id: 'soil:9,5', x: 9, y: 5, bareFor: 9e5 }] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't plant wheat: none"],
-    ['no such crop', { world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'rocks' }], "Can't plant rocks: noCrop"],
-    ['asleep', { players: { 'p:1': ASLEEP }, world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't work while asleep"],
+    ['their own soil, as the release before queued it', { soil: [soil('bare')] }, ['plant', { playerId: 'p:1', crop: 'wheat' }], 'done'],
+    ["another's", { soil: [soil('bare', 'p:2')] }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't plant wheat: notYours"],
+    ["nobody's", { soil: [nobodys(9, 5)] }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't plant wheat: none"],
+    ['no such crop', { soil: [soil('bare')] }, ['plant', { playerId: 'p:1', crop: 'rocks' }], "Can't plant rocks: noCrop"],
+    ['asleep', { players: { 'p:1': ASLEEP }, soil: [soil('bare')] }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't work while asleep"],
   ],
   water: [
-    ["another's field, that waits", { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('sown', 'p:2')] } }, ['water', { playerId: 'p:1' }], 'done'],
-    ['of two in reach, the one they stand on', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('sown', 'p:2', [8, 4]), soil('sown')] } }, ['water', { playerId: 'p:1' }], 'done'],
-    ['nothing in it needs any', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('growing')] } }, ['water', { playerId: 'p:1' }], "Can't water: none"],
+    ["another's field, that waits", { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, soil: [soil('sown', 'p:2')] }, ['water', { playerId: 'p:1' }], 'done'],
+    ['of two in reach, the one they stand on', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, soil: [soil('sown', 'p:2', [8, 4]), soil('sown')] }, ['water', { playerId: 'p:1' }], 'done'],
+    ['nothing in it needs any', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, soil: [soil('growing')] }, ['water', { playerId: 'p:1' }], "Can't water: none"],
     ['no field in reach', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } } }, ['water', { playerId: 'p:1' }], "Can't water: noField"],
-    ['no water', { world: { soil: [soil('sown')] } }, ['water', { playerId: 'p:1' }], "Can't water: noWater"],
+    ['no water', { soil: [soil('sown')] }, ['water', { playerId: 'p:1' }], "Can't water: noWater"],
   ],
   harvest: [
-    ['their own', { world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1' }], 'done'],
-    ['they were tilling, in the mood it was sent in', { players: { 'p:1': { tilling: { x: 10, y: 5, left: 9 } } }, world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1', spirits: 'happy' }], 'done'],
-    ["another's", { world: { soil: [soil('ripe', 'p:2')] } }, ['harvest', { playerId: 'p:1' }], "Can't harvest: notYours"],
-    ['nothing ripe', { world: { soil: [soil('growing')] } }, ['harvest', { playerId: 'p:1' }], "Can't harvest: none"],
-    ['at it already', { players: { 'p:1': { farming: { doing: 'harvesting', crop: 'wheat', left: 9, done: 0 } } }, world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1' }], "Can't harvest: already"],
+    ['their own', { soil: [soil('ripe')] }, ['harvest', { playerId: 'p:1' }], 'done'],
+    ['they were tilling, in the mood it was sent in', { players: { 'p:1': { tilling: { x: 10, y: 5, left: 9 } } }, soil: [soil('ripe')] }, ['harvest', { playerId: 'p:1', spirits: 'happy' }], 'done'],
+    ["another's", { soil: [soil('ripe', 'p:2')] }, ['harvest', { playerId: 'p:1' }], "Can't harvest: notYours"],
+    ['nothing ripe', { soil: [soil('growing')] }, ['harvest', { playerId: 'p:1' }], "Can't harvest: none"],
+    ['at it already', { players: { 'p:1': { farming: { doing: 'harvesting', crop: 'wheat', left: 9, done: 0 } } }, soil: [soil('ripe')] }, ['harvest', { playerId: 'p:1' }], "Can't harvest: already"],
+  ],
+  placeSite: [
+    ['a building, from as far as they see', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], 'done'],
+    ["nobody's", { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'fire pit', x: 3, y: 10 }], 'done'],
+    ['another holds the ground', { players: atSite(), placed: [site('smithy')] }, ['placeSite', { playerId: 'p:1', kind: 'house', x: 5, y: 12 }], "Can't placeSite: misfit"],
+    ['over stumps, with others in the gap round it, and over flowers', { players: atSite(), grove: true, world: { things: stumps() } }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], 'done'],
+    ['another holds the ground, over the same stump', { players: atSite({ position: { x: 3, y: 11 } }), grove: true, world: { things: stumps() }, placed: [site('smithy')] }, ['placeSite', { playerId: 'p:1', kind: 'workbench', x: 4, y: 12 }], "Can't placeSite: misfit"],
+    ['of the trees one still stands', { players: atSite(), grove: true, world: { things: stumps().slice(1) } }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], "Can't placeSite: misfit"],
+    ['too far to see', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 14, y: 14 }], "Can't placeSite: outOfSight"],
+    ['nothing one can build', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'castle', x: 3, y: 9 }], "Can't placeSite: noKind"],
+    ['asleep', { players: atSite(ASLEEP) }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], "Can't carry while asleep"],
+  ],
+  work: [
+    ['a site, with a hammer, in the mood it was sent in', { players: atSite(MALLET), placed: [site('smithy', { wood: 2 }, HERS)] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9', spirits: 'happy', because: 'I need a forge' }], 'done'],
+    ['they were tilling', { players: atSite({ tilling: { x: 2, y: 9, left: 9 } }), placed: [site('workbench', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'workbench:3,9' }], 'done'],
+    ['a campfire, begun with the logs they carry', { players: atSite(wood(5)) }, ['work', { playerId: 'p:1', site: { kind: 'fire pit', x: 3, y: 10 } }], 'done'],
+    ['a campfire on a stump', { players: atSite({ position: { x: 3, y: 11 }, ...wood(5) }), grove: true, world: { things: stumps() } }, ['work', { playerId: 'p:1', site: { kind: 'fire pit', x: 4, y: 12 } }], 'done'],
+    ['a workbench, with too few', { players: atSite(wood(5)) }, ['work', { playerId: 'p:1', site: { kind: 'workbench', x: 3, y: 10 } }], 'done'],
+    ['no hammer', { players: atSite(), placed: [site('smithy', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9' }], "Can't work: noHammer"],
+    ['nothing brought', { players: atSite(MALLET), placed: [site('smithy')] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9' }], "Can't work: noMaterials"],
+    ['no site in reach', { placed: [site('workbench', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'workbench:3,9' }], "Can't work: none"],
+    ['at it already', { players: atSite({ crafting: { doing: 'building', thingId: 'workbench:3,9', what: 'workbench', left: 9, done: 0 } }), placed: [site('workbench', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'workbench:3,9' }], "Can't work: already"],
+    ['talking', { players: atSite(), placed: [site('workbench', { wood: 2 })], world: { conversations: [talk('p:1', 'p:2')] } }, ['work', { playerId: 'p:1', thingId: 'workbench:3,9' }], "Can't work: talking"],
+  ],
+  takeDown: [
+    ['their site: what was brought lies there', { players: atSite(), placed: [site('smithy', { wood: 33 }, HERS)] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ['a site over stumps and flowers, which are there again', { players: atSite(), grove: true, world: { things: stumps() }, placed: [site('smithy', { wood: 33 }, HERS)] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ["nobody's", { players: atSite(), placed: [site('fire pit', { wood: 1 }, { id: 'fire-pit:3,10', y: 10 })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ["another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, HERS)] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
+    ['what stands and is theirs: half of what it was built of lies there', { players: atSite(), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ['what stands and was given up, and what is stored in it is lost', { players: atSite(), placed: ABANDONED, stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }, { kind: 'mallet', count: 1, wear: 40 }] }] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ["what stands and is another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
+    ['what stands and is theirs, with goods in its chest', { players: atSite(), placed: ABANDONED.map((p) => (p.area ? p : { ...p, ...HERS, id: p.id })), stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }] }] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: notEmpty"],
+    ['another repairs it', { players: { ...atSite(), 'p:2': { position: { x: 2, y: 11 }, ...wood(1), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: inUse"],
+    ['a campfire that stands', { players: atSite(), placed: [site('fire pit', {}, { id: 'fire-pit:3,10', y: 10, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
+  ],
+  repair: [
+    ['a building, from outside, with a hammer, in the mood it was sent in', { players: atSite({ ...MALLET, ...wood(9) }), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1', count: 3, spirits: 'happy', because: 'It leaks' }], 'done'],
+    ["another's workbench, with bare hands; they were tilling", { players: atSite({ ...wood(2), tilling: { x: 2, y: 9, left: 9 } }), placed: [site('workbench', {}, { site: undefined, state: { wear: 80 }, owner: { character: 'human p:2', name: 'Bo' } })] }, ['repair', { playerId: 'p:1' }], 'done'],
+    ['no hammer', { players: atSite(wood(9)), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noHammer"],
+    ['nothing to repair it with', { players: atSite(MALLET), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noMaterials"],
+    ['as good as new', { players: atSite({ ...MALLET, ...wood(9) }), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['repair', { playerId: 'p:1' }], "Can't repair: notWorn"],
+    ['nothing in reach that wears', { players: atSite(wood(9)), placed: [site('smithy', {}, HERS)] }, ['repair', { playerId: 'p:1' }], "Can't repair: none"],
+    ['at it already', { players: atSite({ ...MALLET, ...wood(9), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } }), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: already"],
+    ['talking', { players: atSite({ ...MALLET, ...wood(9) }), placed: [WORN_SMITHY], world: { conversations: [talk('p:1', 'p:2')] } }, ['repair', { playerId: 'p:1' }], "Can't repair: talking"],
+    ['asleep', { players: atSite(ASLEEP), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't carry while asleep"],
   ],
   startChapter: [
     ['the first', { players: ROSA_BO }, ['startChapter', {}], 'done'],
@@ -405,12 +705,101 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
   });
 
   test.each(Object.values(CASES).flat().map((c) => [c[2][0], ...c] as const))('%s: %s', async (_name, _what, start, input, answer) => {
-    const { before, answers, engine, replayed } = await both(start, [input]);
+    const { before, answers, engine, replayed, maps } = await both(start, [input]);
     expect(answers).toEqual([answer]);
     // One applied changes something, so that a replay that leaves it out can't pass.
     if (answer === 'done') expect(engine).not.toEqual(before);
     else expect(engine).toEqual(before);
     expect(replayed).toEqual(engine);
+    if (maps.replayed) expect(maps.replayed).toEqual(maps.engine);
+  });
+
+  test('no command of building closes any ground as it is applied: that takes work, in the engine (town-beo.4)', async () => {
+    for (const [, start, input, answer] of [...CASES.placeSite, ...CASES.work, ...CASES.takeDown]) {
+      if (answer !== 'done') continue;
+      const { maps } = await both(start, [input]);
+      expect(maps.engine.objectTiles).toEqual(mapNow(meadow(start), new Map(), new Map(start.world?.things?.map((t) => [t.id, t]))).objectTiles);
+      expect(maps.replayed).toEqual(maps.engine);
+    }
+  });
+
+  test('two hold ground that overlaps before the engine has taken in the first: both leave the first alone (town-beo.3)', async () => {
+    const at = (playerId: string, x: number): Input => ['placeSite', { playerId, kind: 'smithy', x, y: 9 }];
+    const { answers, engine, replayed } = await both({ players: { ...atSite(), 'p:2': { position: { x: 2, y: 11 } } } }, [at('p:1', 3), at('p:2', 5), ['takeDown', { playerId: 'p:1' }], at('p:2', 5)]);
+    expect(answers).toEqual(['done', "Can't placeSite: misfit", 'done', 'done']);
+    expect(replayed).toEqual(engine);
+  });
+
+  test('what is put up is on the same map for both, and taken down leaves the same world: by the rule that a command for it is made of (town-beo)', async () => {
+    const bakery = [...standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'fire pit', x: 11, y: 6 }).values()].map((p) => ({ ...p, asOf: 0 }));
+    const [{ id }] = bakery;
+    const stacks = [{ ...lies('wheat', 3, 128, 6), area: id }];
+    const start = { placed: bakery, world: { stacks }, players: { 'p:1': { inside: id, position: { x: 125, y: 8 }, carrying: bread(5) } } };
+    const { answers, engine, replayed, maps, towns } = await both(start, [['drop', { playerId: 'p:1', count: 2 }]]);
+    expect(answers).toEqual(['done']);
+    expect(replayed).toEqual(engine);
+    expect(maps.replayed).toEqual(maps.engine);
+    expect(maps.engine.areas).toMatchObject([{ id }]);
+    const down = (town: Town) => {
+      const happened = takeDown(town, id);
+      const { placed, stacks: lying } = town.world;
+      return JSON.parse(JSON.stringify({ happened, placed: [...placed.values()], stacks: [...lying.values()], who: [...town.players()].map((p) => [p.id, p.position, p.inside, p.carrying]), map: mapSeen(town.map!) }));
+    };
+    const after = down(towns.engine);
+    expect(down(towns.replayed)).toEqual(after);
+    expect(after.placed).toHaveLength(1);
+    expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
+  });
+
+  test('a bed is begun in a house and worked on in one queue, by its owner and by another (town-mzt.2)', async () => {
+    const house = [...standing({ kind: 'house', x: 2, y: 9, owner: { character: 'human p:1', name: 'Rosa' } }).values()].map((p) => ({ ...p, asOf: 0 }));
+    const [x0, y0] = roomRect(0, LAYOUTS.houseRoom);
+    const { at: [dx, dy] } = LAYOUTS.houseRoom.spots.find((s) => s.kind === 'bed')!;
+    const [x, y] = [x0 + dx, y0 + dy];
+    const inIt = { inside: house[0].id, position: { x: x + 1, y: y + 2 } };
+    const start = { placed: house, players: { 'p:1': inIt, 'p:2': { ...inIt, position: { x, y: y + 2 }, ...MALLET, carrying: { kind: 'plank', count: 8 } } } };
+    const { answers, engine, replayed, maps } = await both(start, [['placeSite', { playerId: 'p:2', kind: 'bed', x, y }], ['placeSite', { playerId: 'p:1', kind: 'bed', x, y }], ['put', { playerId: 'p:2', into: 'building site' }], ['work', { playerId: 'p:2', thingId: `bed:${x},${y}` }]]);
+    expect(answers).toEqual(["Can't placeSite: notYourHouse", 'done', 'done', 'done']);
+    expect(replayed).toEqual(engine);
+    expect(maps.replayed).toEqual(maps.engine);
+    expect(engine.placed.at(-1)).toMatchObject({ kind: 'bed', area: house[0].id, site: { brought: [{ kind: 'plank', count: 6 }] } });
+  });
+
+  test('one that takes down an abandoned building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
+    const [building, another] = ['bakery:2,9', 'bakery:8,9'];
+    const placed = standing({ kind: 'bakery', x: 2, y: 9, owner: undefined }, { kind: 'bakery', x: 8, y: 9 });
+    const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
+    // On a cell of its floor that is free.
+    const [dx, dy] = [4, 4];
+    const chest = addPlaced({ placed }, { kind: 'chest', x: x0 + dx, y: y0 + dy, area: building });
+    const stored = [{ store: chest.id, character: 'human p:1', items: [axe(40), { kind: 'flour', count: 9 }, axe(10), bread(400), axe(70)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
+    const [ex, ey] = LAYOUTS.bakeryRoom.entry;
+    const start = { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), stored, players: { 'p:1': { inside: building, position: { x: x0 + ex, y: y0 + ey }, carrying: bread(5) } } };
+    const takesDown = command({
+      args: { playerId: v.string() },
+      stores: () => [chest.id, another, 'no such store'],
+      plan: (): { ok: true } | { ok: false; reason: string } => ({ ok: true }),
+      apply: (town) => takeDown(town, building),
+    });
+    const [declared, queued] = [COMMANDS, inputs] as Array<Record<string, unknown>>;
+    Object.assign(declared, { takesDown });
+    Object.assign(queued, engineInputs({ takesDown }));
+    try {
+      const p = { playerId: 'p:1' };
+      const { answers, engine, replayed, maps } = await both(start, [['drop', { ...p, count: 1 }], ['takesDown', p], ['drop', p], ['grab', { ...p, count: 1 }], ['drop', p]]);
+      expect(answers.slice(0, 2)).toEqual(['done', 'done']);
+      expect(answers.slice(2)).toContain('done');
+      expect(replayed).toEqual(engine);
+      expect(maps.replayed).toEqual(maps.engine);
+      expect(engine.stores).toEqual([]);
+      const count = (kind: string) => [...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items), engine.players[0].carrying].reduce((sum: number, g) => sum + (g?.kind === kind ? g.count : 0), 0);
+      // What was in the chest and on the floor is lost.
+      expect([count('flour'), count('bread')]).toEqual([0, 4]);
+      expect(worn(engine.stacks)).toEqual([]);
+    } finally {
+      delete declared.takesDown;
+      delete queued.takesDown;
+    }
   });
 
   test('a second start in the queue is refused, and takes nothing of what is earned after the first (town-gko.3 criterion 4)', async () => {
@@ -423,50 +812,84 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(coins[0]).toBeGreaterThan(0);
   });
 
-  test('queues of them, made up at random, each applied on what the ones before it leave', async () => {
+  test('queues of them, made up at random, each applied on what the ones before it leave; and of some, one more once time has passed, in which trees have grown back or were held back', async () => {
     let seed = 11;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
-    const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'cooked fish', 'wood'];
+    const TOOLS = ['wooden axe', 'wooden hoe'];
+    const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'cooked fish', 'wood', ...TOOLS];
+    // What lies in things that they may take their own back out of.
+    const PUT_IN = [{ kind: 'flour', from: 'oven:1' }, { kind: 'potato', from: 'fire-pit:1' }, { kind: 'copper ore', from: 'furnace:3,15' }, { kind: 'copper', from: 'anvil:5,15' }];
+    // No two tools are as worn as each other, but by chance.
+    const BELT = [...TOOLS, 'mallet', 'wooden pickaxe', 'copper knife'];
+    const some = (kind: string, count: number) => (BELT.includes(kind) ? { kind, count: 1, wear: 1 + random(90) } : { kind, count });
     // More wheat, for the windmill.
     const ARMS = [...KINDS, 'wheat', 'wheat', 'potato', 'water'];
-    const armful = (kind: string, count: number) => ({ kind, count: Math.min(count, stackLimit(kind)) });
+    const armful = (kind: string, count: number) => some(kind, Math.min(count, stackLimit(kind)));
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
-    for (let round = 0; round < 600; round++) {
+    // Of the felled trees whose time ran out between two queues, how many are trees again and how many were in the way.
+    const trees = { grown: 0, held: 0 };
+    for (let round = 0; round < 900; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
-        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: armful(pick(ARMS), 1 + random(5)) } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
+        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: armful(pick(ARMS), 1 + random(5)) } : {}), ...(random(2) ? { belt: Array.from({ length: 1 + random(2) }, () => some(pick(BELT), 1)) } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }), ...(random(10) ? {} : pick([{ position: BY_ROCK }, { position: IN_SMITHY, carrying: pick([undefined, { kind: 'copper ore', count: 2 }, { kind: 'wood', count: 2 }]) }])) }]),
       );
-      const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(15) }] }));
+      // A round that goes on once time has passed is for the trees too: often one of them is where these can be built over.
+      const goesOn = round % 6 === 0;
+      if (goesOn && random(2)) Object.assign(players['p:1'], { position: BY_GROVE });
+      const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [some(pick(KINDS), 1 + random(15))] }));
       const debts = [1, 2, 3].map((number) => {
         const [a, b] = random(2) ? [pick(CLI), 'p:1'] : ['p:2', 'p:3'];
         const count = 1 + random(4);
         return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count });
       });
+      const putBy = PUT_IN.map(({ kind: what, from: id }) => ({ id, what, shares: CLI.map((c) => ({ character: `human ${c}`, count: 1 + random(3) })) }));
       // The last offer made, for its answers.
       let last = { offer: '', to: 'p:1' };
-      const queue = Array.from({ length: 12 }, (_, n): Input => {
+      const queueOf = (length: number) => Array.from({ length }, (_, n): Input => {
         const playerId = pick(CLI);
         const count = random(2) ? { count: 1 + random(4) } : {};
         const mood = random(2) ? { spirits: pick(['happy', 'content', 'low', 'miserable']) } : {};
+        // Mostly what they had in their arms at first.
+        const carried = () => (random(4) && (players[playerId] as Partial<SerializedPlayer>).carrying?.kind) || pick(KINDS);
         const make: Record<keyof typeof COMMANDS, () => object> = {
-          sell: () => ({ kind: pick(KINDS), count: 1 + random(5) }),
+          sell: () => ({ kind: carried(), count: 1 + random(5) }),
           deposit: () => ({ store: 'chest', ...count }),
           withdraw: () => ({ store: 'chest', kind: pick(KINDS), ...count }),
-          grab: () => ({ ...(random(3) ? { kind: pick([...KINDS, 'water']) } : {}), ...count }),
-          drop: () => count,
+          grab: () => ({ ...(random(4) ? (random(3) ? { kind: pick([...KINDS, 'water']) } : {}) : pick(PUT_IN)), ...count }),
+          drop: () => (random(4) ? count : { tool: pick(TOOLS) }),
+          equip: () => ({ tool: pick(TOOLS) }),
+          unequip: () => ({ tool: pick(TOOLS) }),
+          make: () => ({ food: pick([...TOOLS, 'mallet']), ...count, ...mood }),
+          saw: () => ({ food: 'plank', ...count, ...mood }),
+          stock: () => ({ kind: pick(KINDS), count: 1 + random(3), price: random(4) }),
+          unstock: () => ({}),
+          want: () => ({ kind: pick(KINDS), count: 1 + random(3), price: 1 + random(3) }),
+          unwant: () => ({}),
+          buyWare: () => ({ kind: pick(KINDS), count: 1 + random(3), price: 1 + random(3) }),
+          fill: () => ({ kind: carried(), count: 1 + random(3), price: 1 + random(3) }),
+          fetch: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
+          mine: () => ({ ...count, ...mood }),
+          smelt: () => ({ food: pick(['copper', 'copper', 'iron']), ...count, ...mood }),
+          forge: () => ({ food: pick(['nails', 'copper axe', 'copper blade']), ...count, ...mood }),
+          gut: () => ({ ...count, ...mood }),
           pick: () => count,
           eat: () => (random(3) ? { food: pick(['bread', 'cooked fish']) } : { thingId: 'bush:1' }),
-          put: () => ({ into: pick(['barrel', 'oven', 'fire pit']), ...count }),
+          put: () => ({ into: pick(['barrel', 'oven', 'fire pit', 'building site', 'furnace', 'anvil']), ...count }),
           fish: () => ({ seed: random(1000), ...mood }),
           chop: () => ({ seed: random(1000), ...mood }),
           bake: () => ({ ...(random(2) ? { food: pick(['bread', 'fish tacos', 'pumpkin pie']) } : {}), ...count, ...mood }),
           mill: () => mood,
+          placeSite: () => ({ kind: pick(['smithy', 'house', 'workbench']), x: 2 + random(6), y: 8 + random(5) }),
+          work: () => ({ ...(random(2) ? { thingId: 'workbench:9,6' } : { site: { kind: pick(['fire pit', 'workbench']), x: 14, y: 5 } }), ...mood }),
+          takeDown: () => ({}),
+          repair: () => ({ ...count, ...mood }),
           buy: () => ({ book: pick(['farming', 'cooking']) }),
-          rent: () => ({ thing: pick(['oven', 'windmill']) }),
+          rent: () => ({ thing: pick(['oven', 'windmill', 'anvil:10,4']) }),
+          price: () => ({ thing: 'anvil:10,4', ...(random(4) ? { price: 1 + random(3) } : {}) }),
           cook: () => ({ ...(random(2) ? { food: pick(['cooked fish', 'baked potato', 'fish stew']) } : {}), ...mood }),
-          till: () => ({ ...(random(2) ? { x: 8 + random(5), y: 5 + random(2) } : { count: 1 + random(4) }), ...mood }),
+          till: () => ({ ...pick([{ x: 8 + random(5), y: 5 + random(2) }, { count: 1 + random(4) }, { box: `${6 + random(3)}-${9 + random(4)} ${3 + random(3)}-${6 + random(4)}` }]), ...mood }),
           plant: () => ({ crop: pick(['wheat', 'potato', 'pumpkin']), ...mood }),
           harvest: () => mood,
           water: () => mood,
@@ -479,16 +902,51 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         };
         // A host's now and then, so that coins are there to trade with.
         const hosts = ['startChapter', 'endChapter'] as const;
-        const name = random(10) ? pick((Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k))) : pick(hosts);
+        const { position } = players[playerId] as { position?: Point };
+        // One by a rock, in a smithy, or by the grove, does mostly what is done there.
+        const there = position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : position === BY_GROVE ? ['placeSite' as const] : [];
+        if (there.length && random(2)) {
+          const name = pick(there);
+          return [name, { playerId, ...make[name]() }];
+        }
+        const names = (Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k));
+        // Those that were not done yet, as so much has to be as it has to be for them, are tried the more often.
+        const undone = names.filter((k) => !applied.has(k));
+        const name = random(10) ? pick(undone.length && !random(3) ? undone : names) : pick(hosts);
         return [name, { playerId, ...make[name]() }];
       });
-      const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
+      const queue = queueOf(12);
+      const lying = (x: number, y: number) => ({ ...lies('', 1, x, y), ...some(pick(KINDS), 1 + random(9)) });
+      // On open ground, as goods always are: as ground is held, the engine sees to it.
+      const stacks = [lying(10, 5), lying(12, 5)];
       const things = [{ id: 'barrel:1', water: 1 + random(25) }, { ...readyOven({ flour: 1 + random(25), water: random(3) }), holds: [{ kind: 'pumpkin', count: 1 }] }, { id: 'fire-pit:1', burnsFor: 1 + random(4_000_000), water: 1, holds: [{ kind: 'potato', count: 2 }] }];
       const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'sown']), id, [9 + i, 5])] : []));
-      const { answers, engine, replayed } = await both({ players, world: { soil: field, rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
+      const shelves = CLI.flatMap((id) => ['counter:10,4', MARKET].map((counter) => {
+        const [sold, waits] = [pick(KINDS), pick(KINDS)];
+        return shelf(id, { counter, wares: [{ kind: sold, price: 1 + random(3), items: [some(sold, 1 + random(4))] }], orders: [{ kind: pick(KINDS), price: 1 + random(3), left: 1 + random(4) }], waiting: [some(waits, 1 + random(4))] });
+      }));
+      // It stands, or is being built.
+      const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6, state: { wear: 1 + random(90) } };
+      // In the place of the stand: with it there, nothing is sold.
+      const theirs = random(2) ? [pick([anvil, sawBench, sawBench, counterOf])(pick(CLI))] : [];
+      // Those that grow back do so before the second queue.
+      const cut = stumps(TIME_BETWEEN / 2).filter(() => random(8));
+      things.push(...(cut as typeof things));
+      const start: Start = { grove: true, players, placed: [bench, ...smithyThings(random(3) ? undefined : { character: `human ${pick(CLI)}`, name: 'Rosa' }), ...theirs], soil: field, counters: shelves, world: { putBy, rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } };
+      const { answers, engine, replayed, maps, later } = await both(start, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
+      if (!goesOn) continue;
+      if (maps.replayed) expect(maps.replayed).toEqual(maps.engine);
+      const then = later(TIME_BETWEEN);
+      const states = new Map(then.saved.things?.map((t) => [t.id, t]));
+      for (const { id } of cut) trees[isFelled(states, id) ? 'held' : 'grown']++;
+      const after = queueOf(6);
+      const second = await bothFrom(then, meadow(start), after);
+      expect({ after, ...second.replayed }).toEqual({ after, ...second.engine });
+      after.forEach(([name], i) => second.answers[i] === 'done' && applied.add(name));
     }
+    for (const often of [trees.grown, trees.held]) expect(often).toBeGreaterThan(10);
     expect([...applied].sort()).toEqual(Object.keys(COMMANDS).sort());
   });
 });

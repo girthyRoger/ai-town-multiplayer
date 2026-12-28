@@ -1,6 +1,8 @@
 import { Infer, ObjectType, v } from 'convex/values';
 import { ThingDef, ThingState, thingDef } from './things';
-import { openedTiles } from './trees';
+import { treesInTheWay } from './gap';
+import { mapNow } from './mapNow';
+import type { Placed } from './placed';
 
 // `layer[position.x][position.y]` is the tileIndex or -1 if empty.
 const tileLayer = v.array(v.array(v.number()));
@@ -65,7 +67,10 @@ export const serializedWorldMap = {
 };
 export type SerializedWorldMap = ObjectType<typeof serializedWorldMap>;
 
+/** The map as it is now (mapNow.ts): with what is placed on it, and its felled trees open. */
 export class WorldMap {
+  /** The map without either, which is what is saved. */
+  private committed: SerializedWorldMap;
   width: number;
   height: number;
 
@@ -76,16 +81,20 @@ export class WorldMap {
   tileDim: number;
 
   bgTiles: TileLayer[];
-  // What blocks a cell now; `standing`: as the map has it, with every tree standing, which is what is saved.
   objectTiles: TileLayer[];
-  private standing: TileLayer[];
   animatedSprites: AnimatedSprite[];
   places: Place[];
   things: ThingDef[];
   areas: AreaDef[];
   townWidth: number;
+  /** The trees that would be in the way of what players have put up: while felled, they do not grow back (trees.ts). */
+  heldTrees: ReadonlySet<string> = new Set();
+  /** Whether a thing, by its id, stands in a room, where food keeps longer (stacks.ts). */
+  readonly isIndoors = (id: string) => this.inRooms.has(id);
+  private inRooms: ReadonlySet<string> = new Set();
 
   constructor(serialized: SerializedWorldMap) {
+    this.committed = serialized;
     this.width = serialized.width;
     this.height = serialized.height;
     this.tileSetUrl = serialized.tileSetUrl;
@@ -93,7 +102,7 @@ export class WorldMap {
     this.tileSetDimY = serialized.tileSetDimY;
     this.tileDim = serialized.tileDim;
     this.bgTiles = serialized.bgTiles;
-    this.objectTiles = this.standing = serialized.objectTiles;
+    this.objectTiles = serialized.objectTiles;
     this.animatedSprites = serialized.animatedSprites;
     this.places = serialized.places ?? [];
     this.things = serialized.things ?? [];
@@ -101,26 +110,15 @@ export class WorldMap {
     this.townWidth = serialized.townWidth ?? serialized.width;
   }
 
-  /** Opens the ground of the trees that are felled now (town-8lk.2), and closes that of all others. */
-  setFelled(states: Map<string, ThingState>) {
-    this.objectTiles = openedTiles(this.standing, this.things, states);
+  /** As what is placed and the states of things are now. Whoever stands in the way is another matter: `Game.rejoin`. */
+  rejoin(placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>) {
+    const { width, bgTiles, objectTiles, places = [], things = [], areas = [] } = mapNow(this.committed, placed, states);
+    Object.assign(this, { width, bgTiles, objectTiles, places, things, areas });
+    this.heldTrees = treesInTheWay(this.committed.things ?? [], placed);
+    this.inRooms = new Set(things.filter((t) => t.area !== undefined).map((t) => t.id));
   }
 
   serialize(): SerializedWorldMap {
-    return {
-      width: this.width,
-      height: this.height,
-      tileSetUrl: this.tileSetUrl,
-      tileSetDimX: this.tileSetDimX,
-      tileSetDimY: this.tileSetDimY,
-      tileDim: this.tileDim,
-      bgTiles: this.bgTiles,
-      objectTiles: this.standing,
-      animatedSprites: this.animatedSprites,
-      places: this.places,
-      things: this.things,
-      areas: this.areas,
-      townWidth: this.townWidth,
-    };
+    return this.committed;
   }
 }

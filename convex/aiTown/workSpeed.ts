@@ -8,6 +8,10 @@
 // replay and what the player was answered agree. Without a word the work takes its usual time: a neutral mood, a player who
 // has none (a built-in character, an older CLI), and a job or a command saved before this.
 //
+// A tool on the belt makes its job faster too (town-p59.8, belt.ts), and the two multiply. That is not kept with the job: it
+// is asked for each piece as it begins (`speed`, which is `toolSpeed`), so a tool that breaks, or is put down, counts until
+// the piece at hand is done.
+//
 // To add timed work: give its state `spirits`, begin it with `timed(MS, args)`, and give each piece
 // after the first `workTime(MS, job)`. A new recipe is a row in RECIPES (recipes.ts) and needs neither.
 import { Infer, v } from 'convex/values';
@@ -34,11 +38,14 @@ export function spiritsOf({ mood }: { mood?: SavedMood }): InSpirits {
   return word === 'neutral' ? {} : { spirits: word };
 }
 
+/** What a piece of work goes by: the mood its job was begun in, and how many times as fast as bare hands the tool for it is. */
+export type Pace = InSpirits & { speed?: number };
+
 /** The game time that a piece of work of `ms` takes in this job. */
-export const workTime = (ms: number, { spirits }: InSpirits): number => (spirits ? ms * WORK_SPEED[spirits].share : ms);
+export const workTime = (ms: number, { spirits, speed = 1 }: Pace): number => (spirits ? ms * WORK_SPEED[spirits].share : ms) / speed;
 
 /** A job as it begins: the game time left on its first piece, of `ms`, and the mood it is begun in. */
-export const timed = (ms: number, { spirits }: InSpirits): InSpirits & { left: number } => ({ left: workTime(ms, { spirits }), ...(spirits ? { spirits } : {}) });
+export const timed = (ms: number, { spirits, speed }: Pace): InSpirits & { left: number } => ({ left: workTime(ms, { spirits, speed }), ...(spirits ? { spirits } : {}) });
 
 /** What the player is told of it: of `work` as the job starts, of how fast rest came as they wake (`slept`). Nothing says what would lift their mood. */
 export const spiritsText = ({ spirits }: InSpirits, of: 'work' | 'slept'): string | undefined => spirits && WORK_SPEED[spirits][of];

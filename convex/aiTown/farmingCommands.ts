@@ -2,12 +2,15 @@
 // what each cell becomes in soil.ts. The player API refuses first, with the reason; the engine's refusal covers what
 // changed in between.
 import { v } from 'convex/values';
+import { toolSpeed } from './belt';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
-import { FarmWork, Ground, Run, TillProblem, beginTilling, cellsToTill, nextToTill, tillProblem } from './farming';
+import { townWidth } from './areas';
+import { Box, boxCells, boxText, parseBox, shapeText } from './cells';
+import { FarmWork, Ground, Passed, Run, TillProblem, beginTilling, cellsToTill, nextInBox, nextToTill, tillProblem } from './farming';
 import { besideOf, cellOf, reaches } from './fields';
 import { beginField, planReap, planSow, planWater } from './fieldWork';
-import { harvestRefusal, plantRefusal, tillRefusal, waterRefusal } from './refusals';
+import { harvestRefusal, plantRefusal, sortForTilling, tillRefusal, waterRefusal } from './refusals';
 import { CROPS, Owner } from './soil';
 import type { Carrying } from './stacks';
 import { beginWorkOf } from './work';
@@ -26,26 +29,62 @@ function farmer(town: Town, playerId: string, doing: FarmWork) {
 
 export type TillPlan =
   // The first cell; and how they go on from it, if they set out to till several (town-8lk.10).
-  | { ok: true; x: number; y: number; run?: Run }
+  // Of a box, also what will be passed over, as things are now, and whether some of it is outside the town (town-zy8.5).
+  | { ok: true; x: number; y: number; run?: Run; passed?: Passed[]; outside?: boolean }
   | (TillProblem & { ok: false })
   // Why not, besides what is wrong with the one cell they chose: something in the arms; no map; the cell is not next to
   // them; or, where they chose none, no cell here can be tilled (`owner`: for being too near this one's field).
   | { ok: false; reason: 'armsFull'; holding: Carrying }
   | { ok: false; reason: 'nowhere' | 'reach' }
-  | { ok: false; reason: 'noGrass'; owner?: Owner };
+  | { ok: false; reason: 'noGrass'; owner?: Owner }
+  // What they typed is no box; none of it is in the town, which ends at `last`; or none of it can be tilled.
+  | { ok: false; reason: 'noBox'; box: string }
+  | { ok: false; reason: 'outsideTown'; last: { x: number; y: number } }
+  | { ok: false; reason: 'noneInBox'; box: string; passed: Passed[] };
 
 const groundFor = ({ world: { soil, stacks }, players }: Town, map: Ground['map'], playerId: string): Ground => ({ map, soil, stacks, others: [...players()].filter((p) => p.id !== playerId) });
 
 /** How many cells a run will come to in all, as things are now: as many as they set out to till, or fewer (town-8lk.10). */
 export const cellsOfRun = (town: Town, playerId: string, run: Run) =>
-  run.done + (town.map ? cellsToTill(groundFor(town, town.map, playerId), town.playerOf(playerId)!, run, run.count - run.done) : 0);
+  run.box ? run.count : run.done + (town.map ? cellsToTill(groundFor(town, town.map, playerId), town.playerOf(playerId)!, run, run.count - run.done) : 0);
 
-/** `x` and `y`: the one cell they chose, theirs or one next to it. With none, `count` of them, the nearest first. */
-export function planTill(town: Town, playerId: string, { x, y, count = 1 }: { x?: number; y?: number; count?: number }): TillPlan {
+/** As much of a box as is in the town. */
+function boxInTown(map: Ground['map'], { x0, y0, x1, y1 }: Box) {
+  const last = { x: townWidth(map) - 1, y: map.height - 1 };
+  const box = { x0, y0, x1: Math.min(x1, last.x), y1: Math.min(y1, last.y) };
+  return { box: box.x0 <= box.x1 && box.y0 <= box.y1 ? box : undefined, last, outside: box.x1 < x1 || box.y1 < y1 };
+}
+/** What of a box is tilled as it was typed: which cells that is, in a word, for asking for the same again. */
+export function boxAsked(map: Ground['map'], typed: string): string | undefined {
+  const parsed = parseBox(typed);
+  const { box } = parsed ? boxInTown(map, parsed) : { box: undefined };
+  return box && boxText(box);
+}
+/**
+ * All of a box that can be tilled now (town-zy8.5), wherever it is; the rest is passed over. What they find no way to is known only
+ * as they come to it, and what someone does to the ground before then.
+ */
+function planTillBox(town: Town, ground: Ground, playerId: string, typed: string): TillPlan {
+  const who = town.playerOf(playerId)!;
+  const parsed = parseBox(typed);
+  if (!parsed) return { ok: false, reason: 'noBox', box: typed };
+  const { box, last, outside } = boxInTown(ground.map, parsed);
+  if (!box) return { ok: false, reason: 'outsideTown', last };
+  const { able, passed } = sortForTilling(ground, who, town.nameOf, boxCells(box));
+  const from = cellOf(who.position);
+  const first = nextInBox(ground, who, able, from);
+  if (!first) return { ok: false, reason: 'noneInBox', box: boxText(box), passed };
+  const run = { from, count: able.length, done: 0, box: { asked: boxText(box), left: shapeText(able) } };
+  return { ok: true, ...first, run, passed, ...(outside ? { outside } : {}) };
+}
+
+/** `x` and `y`: the one cell they chose, theirs or one next to it. `box`: all of a box, as they typed it. With neither, `count` of them, the nearest first. */
+export function planTill(town: Town, playerId: string, { x, y, count = 1, box }: { x?: number; y?: number; count?: number; box?: string }): TillPlan {
   const who = town.playerOf(playerId)!;
   if (who.carrying) return { ok: false, reason: 'armsFull', holding: who.carrying };
   if (!town.map) return { ok: false, reason: 'nowhere' };
   const ground = groundFor(town, town.map, playerId);
+  if (box !== undefined) return planTillBox(town, ground, playerId, box);
   if (x !== undefined && y !== undefined) {
     if (!reaches(who.position, { x, y })) return { ok: false, reason: 'reach' };
     const problem = tillProblem(ground, who, { x, y });
@@ -66,14 +105,14 @@ const failed = (what: string, reason: string) => {
 };
 
 export const farmingCommands = {
-  // Till the cell of grass they chose, their own or one next to it (town-ryd.2), or several, one after another (town-8lk.10).
+  // Till the cell of grass they chose, their own or one next to it (town-ryd.2), or several, one after another (town-8lk.10), or a box of them (town-zy8.5).
   till: answeredAtOnce({
-    args: { playerId: v.string(), x: v.optional(v.number()), y: v.optional(v.number()), count: v.optional(v.number()), ...begun },
-    plan: (town, { playerId, x, y, count }) => {
+    args: { playerId: v.string(), x: v.optional(v.number()), y: v.optional(v.number()), count: v.optional(v.number()), box: v.optional(v.string()), ...begun },
+    plan: (town, { playerId, x, y, count, box }) => {
       const hands = farmer(town, playerId, 'tilling');
-      return hands.ok ? planTill(town, playerId, { x, y, count }) : hands;
+      return hands.ok ? planTill(town, playerId, { x, y, count, box }) : hands;
     },
-    apply: (town, { playerId, because, spirits }, cell) => beginWorkOf(town, playerId, { tilling: beginTilling(cell, { spirits }) }, { because, towards: cell }),
+    apply: (town, { playerId, because, spirits }, cell) => beginWorkOf(town, playerId, { tilling: beginTilling(cell, { spirits, speed: toolSpeed(town.playerOf(playerId)!, 'tilling') }) }, { because, towards: cell }),
     error: (_, { reason }) => failed('till', reason),
     refusal: (_, plan, town) => tillRefusal(plan, town.nameOf),
   }),
@@ -97,7 +136,7 @@ export const farmingCommands = {
       const hands = farmer(town, playerId, 'watering');
       return hands.ok ? planWater(town.world.soil, hands.who, [...town.players()].filter((p) => p.id !== playerId)) : hands;
     },
-    apply: (town, { playerId, because, spirits }, { plot }) => beginWorkOf(town, playerId, { farming: beginField('watering', plot, { spirits }) }, { because, towards: plot }),
+    apply: (town, { playerId, because, spirits }, { plot }) => beginWorkOf(town, playerId, { farming: beginField('watering', plot, { spirits, speed: toolSpeed(town.playerOf(playerId)!, 'watering') }) }, { because, towards: plot }),
     error: (_, { reason }) => failed('water', reason),
     refusal: (_, plan) => waterRefusal(plan),
   }),

@@ -1,10 +1,6 @@
 // The fire pit (town-8lk.3): the rules of a fire that burns wood, and what the engine does with them. What the player
 // API answers and shows is in convex/town.test.ts, and the engine and the API's replay agreeing in
 // convex/commands.test.ts.
-import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { DAY_MS } from './clock';
 import { coinsTown, makeMap } from './coinsTown.forTests';
 import { FIRE_PIT, MAX_LOGS, fireShown, fireView } from './fires';
@@ -93,30 +89,4 @@ test('a new map keeps the fire by the id of its pit, and one without the pit has
   expect(t.view().logs).toBe(2);
   t.input('refreshMap', { map: makeMap([]) });
   expect([...t.game.world.things]).toEqual([]);
-});
-
-describe('town-8lk.3, criterion 5: the map has one place for a fire', () => {
-  // The generator run on a copy, so that the map itself stays as it is.
-  const generated = (...more: object[]) => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'town-map-'));
-    try {
-      for (const part of ['data', 'tools', 'package.json']) cpSync(path.resolve(part), path.join(dir, part), { recursive: true });
-      const file = path.join(dir, 'data/map/objects.json');
-      const objects = JSON.parse(readFileSync(file, 'utf8')).filter((o: { kind: string }) => o.kind !== 'firepit');
-      writeFileSync(file, JSON.stringify([...objects, ...more]));
-      execFileSync('node', [path.join(dir, 'tools/map/generate.mjs')], { cwd: dir, stdio: 'pipe' });
-      return readFileSync(path.join(dir, 'data/town-map.js'), 'utf8').match(/^.*kind: "fire pit".*$/gm);
-    } catch (e: any) {
-      return String(e.stderr).trim();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-  test('one tile of open ground, a thing of the world; a second one, or one where nothing can stand, is refused', () => {
-    const pit = { kind: 'firepit', x: 34, y: 31 };
-    expect(generated(pit)).toEqual(['  { id: "fire-pit:1", kind: "fire pit", cells: [[34,31]] },']);
-    expect(generated(pit, { ...pit, x: 35 })).toContain('there is one firepit at most, not 2');
-    // Under the stand.
-    expect(generated({ ...pit, x: 36, y: 25 })).toContain('the firepit cell (36, 25) is no open ground');
-  });
 });

@@ -9,6 +9,12 @@ export const SOMEONE = 'someone';
 /** The game itself, as the author of notices in a conversation (town-a6y). Not a player. */
 export const TOWN_VOICE = 'The town';
 
+/**
+ * What stands for whoever it is, or for the game or its host, where the server's sentences have a name for others: "Somebody took
+ * down the smithy", "Others paid you". No character is called so, nor by any other word that this module exports (reservedNames.ts).
+ */
+export const NO_NAMES: readonly string[] = ['you', 'they', 'them', 'somebody', 'no one', 'nobody', 'anyone', 'anybody', 'everyone', 'everybody', 'others', 'the host', 'the game'];
+
 type Lookup =
   | ReadonlyMap<string, { name: string }>
   | ((playerId: string) => { name: string } | null | undefined);
@@ -23,5 +29,7 @@ export function playerName(lookup: Lookup, playerId: string): string {
 /** "Ada, Bo and Rosa" */
 export const listNames = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-/** "a barrel", "an oven" */
-export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
+export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+/** "a barrel", "an oven", "an 11th barrel" */
+export const aThing = (kind: string) => `${/^([aeiou]|8|1[18](?!\d))/.test(kind) ? 'an' : 'a'} ${kind}`;

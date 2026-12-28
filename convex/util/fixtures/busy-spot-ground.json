@@ -1,0 +1,1015 @@
+{
+  "serverTime": 1798286400000,
+  "me": {
+    "name": "Tess",
+    "inWorld": true,
+    "commitments": {
+      "open": 0,
+      "shown": [],
+      "trust": "untrusted"
+    },
+    "playerId": "p:1",
+    "position": {
+      "x": 39,
+      "y": 21
+    },
+    "moving": false,
+    "carrying": {
+      "kind": "wheat",
+      "count": 3,
+      "told": "3 wheat"
+    },
+    "coins": 14,
+    "standing": {
+      "coins": 14,
+      "chapter": {
+        "day": 12,
+        "days": 28
+      },
+      "text": "Coins: 14. Day 12 of 28."
+    },
+    "doing": {
+      "kind": "nothing",
+      "text": "doing nothing"
+    },
+    "needs": {
+      "hunger": "hungry",
+      "health": "healthy",
+      "social": "fine",
+      "energy": "fine",
+      "mood": "neutral"
+    },
+    "feelings": []
+  },
+  "map": {
+    "width": 64,
+    "height": 48
+  },
+  "worldId": "worlds:12",
+  "mine": [
+    {
+      "what": "your field",
+      "where": "20: 38, 41-42; 21: 38-42; 22: 38-41; 23: 40"
+    }
+  ],
+  "water": "15-16: 29; 17-19: 28-29",
+  "trees": "9: 39; 10-11: 37-40; 12: 32-33, 36-39; 13: 31-33, 36-39",
+  "open": [
+    "17-30: 45-55",
+    "9-16: 43-47"
+  ],
+  "time": {
+    "phase": "afternoon"
+  },
+  "vision": {
+    "baseRange": 8,
+    "rangePerHeight": 3,
+    "rangePerWidth": 1,
+    "playerRange": 12,
+    "headingLookahead": 3,
+    "headingMinChange": 0.5
+  },
+  "players": [
+    {
+      "playerId": "p:2",
+      "name": "Theo",
+      "kind": "player",
+      "controlledBy": "player",
+      "description": "Theo is slow to trust, and never late.",
+      "position": {
+        "x": 35,
+        "y": 20
+      },
+      "status": "free",
+      "movement": {
+        "kind": "standing"
+      },
+      "where": "(35, 20)",
+      "activity": "watering",
+      "actions": [
+        "invite"
+      ],
+      "hereSince": 1798285800000
+    },
+    {
+      "playerId": "p:3",
+      "name": "Rosa",
+      "kind": "player",
+      "controlledBy": "player",
+      "description": "Rosa collects gossip.",
+      "position": {
+        "x": 43,
+        "y": 23
+      },
+      "status": "talking",
+      "role": "inviter",
+      "withName": "Finn",
+      "movement": {
+        "kind": "standing"
+      },
+      "where": "(43, 23)",
+      "actions": [
+        "join-in"
+      ],
+      "hereSince": 1798285800000
+    },
+    {
+      "playerId": "p:4",
+      "name": "Finn",
+      "kind": "player",
+      "controlledBy": "player",
+      "description": "Finn fishes, and says little.",
+      "position": {
+        "x": 44,
+        "y": 23
+      },
+      "status": "talking",
+      "role": "invitee",
+      "withName": "Rosa",
+      "movement": {
+        "kind": "standing"
+      },
+      "where": "(44, 23)",
+      "actions": [
+        "join-in"
+      ],
+      "hereSince": 1798285800000
+    },
+    {
+      "playerId": "p:5",
+      "name": "Moss",
+      "kind": "player",
+      "controlledBy": "player",
+      "description": "Moss is always on the way somewhere.",
+      "position": {
+        "x": 34,
+        "y": 26
+      },
+      "status": "free",
+      "movement": {
+        "kind": "walking",
+        "heading": "north",
+        "relative": "towards"
+      },
+      "where": "(34, 26)",
+      "carrying": {
+        "kind": "wheat",
+        "count": 12,
+        "told": "12 wheat"
+      },
+      "actions": [
+        "invite"
+      ],
+      "hereSince": 1798285800000
+    }
+  ],
+  "places": [
+    {
+      "id": "meadow",
+      "name": "the meadow",
+      "kind": "grass",
+      "classId": "ground.grass",
+      "description": "Open grass with flowers in it.",
+      "height": 0,
+      "cells": 92,
+      "range": 17.59,
+      "where": "15-16: 36, 42-49; 17-19: 36, 42-50; 20: 36-38, 41-50; 21: 36-51",
+      "inReach": true
+    },
+    {
+      "id": "east-house",
+      "name": "the east house",
+      "kind": "house",
+      "classId": "structure.house",
+      "description": "A small orange house.",
+      "height": 2,
+      "cells": 30,
+      "range": 19.48,
+      "where": "14: 38-40; 15-19: 37-41; 20: 39-40",
+      "inReach": true
+    },
+    {
+      "id": "north-road",
+      "name": "the north road",
+      "kind": "dirt path",
+      "classId": "ground.path",
+      "description": "A dirt road along a wood.",
+      "height": 0,
+      "cells": 62,
+      "range": 15.87,
+      "route": {
+        "onRoad": false,
+        "from": {
+          "x": 35,
+          "y": 21
+        },
+        "ways": [
+          {
+            "direction": "south",
+            "length": 4,
+            "past": [
+              {
+                "id": "bakery",
+                "name": "the bakery",
+                "where": "20: 30-32; 21-25: 29-33"
+              },
+              {
+                "id": "meadow",
+                "name": "the meadow",
+                "where": "15-16: 36, 42-49; 17-19: 36, 42-50; 20: 36-38, 41-50; 21: 36-51"
+              }
+            ],
+            "to": {
+              "id": "crossroads",
+              "name": "the crossroads",
+              "where": "26-27: 34-35"
+            }
+          },
+          {
+            "direction": "north",
+            "length": 24,
+            "past": [
+              {
+                "id": "bakery",
+                "name": "the bakery",
+                "where": "20: 30-32; 21-25: 29-33"
+              },
+              {
+                "id": "east-house",
+                "name": "the east house",
+                "where": "14: 38-40; 15-19: 37-41; 20: 39-40"
+              },
+              {
+                "id": "meadow",
+                "name": "the meadow",
+                "where": "15-16: 36, 42-49; 17-19: 36, 42-50; 20: 36-38, 41-50; 21: 36-51"
+              },
+              {
+                "id": "copse",
+                "name": "the copse",
+                "where": "9: 39; 10: 36-40; 11: 33, 36-40; 12: 32-33, 36-40; 13: 31-33, 36-40; 14: 30-33, 36-37"
+              },
+              {
+                "id": "north-east-woods",
+                "name": "the north-east woods",
+                "where": "(52, 14)"
+              },
+              {
+                "id": "cliffs-at-the-falls",
+                "name": "the cliffs at the falls",
+                "where": "(31, 11)"
+              },
+              {
+                "id": "east-green",
+                "name": "the east green",
+                "where": "10: 41-43; 11: 41-45; 12: 41-46; 13: 41-47; 14: 41-48"
+              }
+            ],
+            "to": null,
+            "edge": "north"
+          }
+        ]
+      },
+      "where": "10: 35; 11-25: 34-35"
+    },
+    {
+      "id": "west-windmill",
+      "name": "the windmill",
+      "kind": "windmill",
+      "classId": "structure.windmill",
+      "description": "A windmill.",
+      "height": 4,
+      "cells": 15,
+      "range": 23.87,
+      "where": "25-29: 41-43"
+    },
+    {
+      "id": "south-road",
+      "name": "the south road",
+      "kind": "dirt path",
+      "classId": "ground.path",
+      "description": "A winding dirt road.",
+      "height": 0,
+      "cells": 61,
+      "range": 15.81,
+      "route": {
+        "onRoad": false,
+        "from": {
+          "x": 39,
+          "y": 26
+        },
+        "ways": [
+          {
+            "direction": "south",
+            "length": 29,
+            "past": [
+              {
+                "id": "west-windmill",
+                "name": "the windmill",
+                "where": "25-29: 41-43"
+              },
+              {
+                "id": "south-woods",
+                "name": "the south woods",
+                "where": "(41, 34)"
+              }
+            ],
+            "to": null,
+            "edge": "south"
+          },
+          {
+            "direction": "west",
+            "length": 3,
+            "past": [],
+            "to": {
+              "id": "crossroads",
+              "name": "the crossroads",
+              "where": "26-27: 34-35"
+            }
+          }
+        ]
+      },
+      "where": "26-27: 36-39; 28: 38-39; 29: 38-40; 30: 39-43; 31: 39-45; 32: 43"
+    },
+    {
+      "id": "bakery",
+      "name": "the bakery",
+      "kind": "house",
+      "classId": "structure.house",
+      "description": "A small bakery, with a loaf on its hanging sign.",
+      "height": 2,
+      "cells": 28,
+      "range": 19.29,
+      "where": "20: 30-32; 21-25: 29-33"
+    },
+    {
+      "id": "crossroads",
+      "name": "the crossroads",
+      "kind": "dirt path",
+      "classId": "ground.path",
+      "description": "Where the town's roads meet.",
+      "height": 0,
+      "cells": 4,
+      "range": 10,
+      "where": "26-27: 34-35"
+    },
+    {
+      "id": "copse",
+      "name": "the copse",
+      "kind": "trees",
+      "classId": "vegetation.tree",
+      "description": "A small wood.",
+      "height": 2,
+      "cells": 60,
+      "range": 21.75,
+      "where": "9: 39; 10: 36-40; 11: 33, 36-40; 12: 32-33, 36-40; 13: 31-33, 36-40; 14: 30-33, 36-37"
+    },
+    {
+      "id": "east-green",
+      "name": "the east green",
+      "kind": "grass",
+      "classId": "ground.grass",
+      "description": "Open grass among woods.",
+      "height": 0,
+      "cells": 129,
+      "range": 19.36,
+      "where": "10: 41-43; 11: 41-45; 12: 41-46; 13: 41-47; 14: 41-48"
+    },
+    {
+      "id": "pond",
+      "name": "the pond",
+      "kind": "open water",
+      "classId": "water.open",
+      "description": "A wide pond under a waterfall.",
+      "height": 0,
+      "cells": 75,
+      "range": 16.66,
+      "where": "15-16: 29; 17-19: 28-29"
+    },
+    {
+      "id": "cliffs-at-the-falls",
+      "name": "the cliffs at the falls",
+      "kind": "cliff top",
+      "classId": "rock.cliffTop",
+      "description": "Tall rocky cliffs, with water falling over them.",
+      "height": 2,
+      "cells": 101,
+      "range": 24.05,
+      "where": "(31, 11)",
+      "far": true
+    },
+    {
+      "id": "lake",
+      "name": "the lake",
+      "kind": "open water",
+      "classId": "water.open",
+      "description": "The largest water in the town.",
+      "height": 0,
+      "cells": 105,
+      "range": 18.25,
+      "where": "(37, 34)",
+      "far": true
+    },
+    {
+      "id": "south-woods",
+      "name": "the south woods",
+      "kind": "trees",
+      "classId": "vegetation.tree",
+      "description": "A forest split in two by a road.",
+      "height": 2,
+      "cells": 69,
+      "range": 22.31,
+      "where": "(41, 34)",
+      "far": true
+    },
+    {
+      "id": "north-east-woods",
+      "name": "the north-east woods",
+      "kind": "trees",
+      "classId": "vegetation.tree",
+      "description": "A wide forest.",
+      "height": 2,
+      "cells": 211,
+      "range": 28.53,
+      "where": "(52, 14)",
+      "far": true
+    },
+    {
+      "id": "waterfall",
+      "name": "the waterfall",
+      "kind": "waterfall",
+      "classId": "water.waterfall",
+      "description": "Water tumbling down a cliff.",
+      "height": 2,
+      "cells": 16,
+      "range": 18,
+      "where": "(26, 13)",
+      "far": true
+    },
+    {
+      "id": "high-pool",
+      "name": "the high pool",
+      "kind": "open water",
+      "classId": "water.open",
+      "description": "A pool on top of a cliff, fed by a brook.",
+      "height": 2,
+      "cells": 59,
+      "range": 21.68,
+      "where": "(28, 8)",
+      "far": true
+    }
+  ],
+  "things": [
+    {
+      "id": "soil:38,20",
+      "kind": "tilled soil",
+      "state": "tilled",
+      "owner": "Tess",
+      "mine": true,
+      "tiles": 13,
+      "states": {
+        "bare": 1,
+        "sown": 4,
+        "tall and green": 5,
+        "ripe": 3
+      },
+      "waiting": 4,
+      "text": "13 cells.",
+      "actions": [
+        "harvest"
+      ],
+      "cells": [
+        [
+          38,
+          20
+        ],
+        [
+          38,
+          21
+        ],
+        [
+          39,
+          21
+        ],
+        [
+          38,
+          22
+        ],
+        [
+          40,
+          21
+        ],
+        [
+          39,
+          22
+        ],
+        [
+          41,
+          21
+        ],
+        [
+          40,
+          22
+        ],
+        [
+          41,
+          20
+        ],
+        [
+          42,
+          21
+        ],
+        [
+          41,
+          22
+        ],
+        [
+          40,
+          23
+        ],
+        [
+          42,
+          20
+        ]
+      ],
+      "plots": [
+        {
+          "x": 38,
+          "y": 20,
+          "state": "ripe",
+          "crop": "wheat"
+        },
+        {
+          "x": 38,
+          "y": 21,
+          "state": "tall and green",
+          "crop": "wheat"
+        },
+        {
+          "x": 39,
+          "y": 21,
+          "state": "tall and green",
+          "crop": "wheat"
+        },
+        {
+          "x": 38,
+          "y": 22,
+          "state": "sown",
+          "crop": "potato",
+          "waiting": true
+        },
+        {
+          "x": 40,
+          "y": 21,
+          "state": "tall and green",
+          "crop": "wheat"
+        },
+        {
+          "x": 39,
+          "y": 22,
+          "state": "sown",
+          "crop": "potato",
+          "waiting": true
+        },
+        {
+          "x": 41,
+          "y": 21,
+          "state": "tall and green",
+          "crop": "wheat"
+        },
+        {
+          "x": 40,
+          "y": 22,
+          "state": "sown",
+          "crop": "potato",
+          "waiting": true
+        },
+        {
+          "x": 41,
+          "y": 20,
+          "state": "ripe",
+          "crop": "wheat"
+        },
+        {
+          "x": 42,
+          "y": 21,
+          "state": "tall and green",
+          "crop": "wheat"
+        },
+        {
+          "x": 41,
+          "y": 22,
+          "state": "sown",
+          "crop": "potato",
+          "waiting": true
+        },
+        {
+          "x": 40,
+          "y": 23,
+          "state": "bare"
+        },
+        {
+          "x": 42,
+          "y": 20,
+          "state": "ripe",
+          "crop": "wheat"
+        }
+      ],
+      "name": "your field",
+      "where": "20: 38, 41-42; 21: 38-42; 22: 38-41; 23: 40",
+      "inReach": true,
+      "parts": [
+        {
+          "text": "bare soil",
+          "where": "(40, 23)"
+        },
+        {
+          "text": "tall and green wheat",
+          "where": "21: 38-42"
+        },
+        {
+          "text": "ripe wheat",
+          "where": "20: 38, 41-42"
+        },
+        {
+          "text": "potatoes waiting for water",
+          "where": "22: 38-41"
+        }
+      ]
+    },
+    {
+      "id": "door:east-house:in",
+      "kind": "door",
+      "state": "in",
+      "leadsTo": "the east house",
+      "actions": [
+        "door"
+      ],
+      "cells": [
+        [
+          40,
+          20
+        ]
+      ],
+      "where": "(40, 20)",
+      "inReach": true
+    },
+    {
+      "id": "stack:39,23",
+      "kind": "wheat",
+      "state": "on the ground",
+      "count": 6,
+      "told": "6 wheat",
+      "actions": [],
+      "cells": [
+        [
+          39,
+          23
+        ]
+      ],
+      "where": "(39, 23)"
+    },
+    {
+      "id": "soil:36,14",
+      "kind": "tilled soil",
+      "state": "tilled",
+      "owner": "Theo",
+      "mine": false,
+      "tiles": 10,
+      "states": {
+        "sown": 3,
+        "growing": 7
+      },
+      "waiting": 3,
+      "text": "10 cells: 7 growing; 3 waiting for water.",
+      "actions": [],
+      "cells": [
+        [
+          36,
+          14
+        ],
+        [
+          37,
+          14
+        ],
+        [
+          36,
+          15
+        ],
+        [
+          36,
+          16
+        ],
+        [
+          36,
+          17
+        ],
+        [
+          36,
+          18
+        ],
+        [
+          36,
+          19
+        ],
+        [
+          36,
+          20
+        ],
+        [
+          36,
+          21
+        ],
+        [
+          36,
+          22
+        ]
+      ],
+      "plots": [
+        {
+          "x": 36,
+          "y": 14,
+          "state": "growing",
+          "crop": "wheat"
+        },
+        {
+          "x": 37,
+          "y": 14,
+          "state": "growing",
+          "crop": "wheat"
+        },
+        {
+          "x": 36,
+          "y": 15,
+          "state": "growing",
+          "crop": "wheat"
+        },
+        {
+          "x": 36,
+          "y": 16,
+          "state": "growing",
+          "crop": "wheat"
+        },
+        {
+          "x": 36,
+          "y": 17,
+          "state": "growing",
+          "crop": "wheat"
+        },
+        {
+          "x": 36,
+          "y": 18,
+          "state": "growing",
+          "crop": "wheat"
+        },
+        {
+          "x": 36,
+          "y": 19,
+          "state": "growing",
+          "crop": "wheat"
+        },
+        {
+          "x": 36,
+          "y": 20,
+          "state": "sown",
+          "crop": "wheat",
+          "waiting": true
+        },
+        {
+          "x": 36,
+          "y": 21,
+          "state": "sown",
+          "crop": "wheat",
+          "waiting": true
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "state": "sown",
+          "crop": "wheat",
+          "waiting": true
+        }
+      ],
+      "name": "Theo's field",
+      "where": "14: 36-37; 15-22: 36"
+    },
+    {
+      "id": "stack:43,20",
+      "kind": "wood",
+      "state": "on the ground",
+      "count": 9,
+      "told": "9 wood",
+      "actions": [],
+      "cells": [
+        [
+          43,
+          20
+        ]
+      ],
+      "where": "(43, 20)"
+    },
+    {
+      "id": "stand:1",
+      "kind": "stand",
+      "actions": [],
+      "cells": [
+        [
+          36,
+          25
+        ],
+        [
+          37,
+          25
+        ],
+        [
+          38,
+          25
+        ]
+      ],
+      "where": "25: 36-38"
+    },
+    {
+      "id": "windmill:west-windmill",
+      "kind": "windmill",
+      "actions": [],
+      "cells": [
+        [
+          41,
+          25
+        ],
+        [
+          41,
+          26
+        ],
+        [
+          41,
+          27
+        ],
+        [
+          41,
+          28
+        ],
+        [
+          41,
+          29
+        ],
+        [
+          42,
+          25
+        ],
+        [
+          42,
+          26
+        ],
+        [
+          42,
+          27
+        ],
+        [
+          42,
+          28
+        ],
+        [
+          42,
+          29
+        ],
+        [
+          43,
+          25
+        ],
+        [
+          43,
+          26
+        ],
+        [
+          43,
+          27
+        ],
+        [
+          43,
+          28
+        ],
+        [
+          43,
+          29
+        ]
+      ],
+      "rent": {
+        "price": 2,
+        "paid": false,
+        "text": "2 coins a day, not paid for today"
+      },
+      "where": "25-29: 41-43"
+    },
+    {
+      "id": "stack:44,22",
+      "kind": "bread",
+      "state": "on the ground",
+      "count": 3,
+      "told": "3 bread",
+      "freshness": "fresh",
+      "actions": [],
+      "cells": [
+        [
+          44,
+          22
+        ]
+      ],
+      "where": "(44, 22)"
+    },
+    {
+      "id": "bush:6",
+      "kind": "berry bush",
+      "state": "berries",
+      "actions": [
+        "eat berries"
+      ],
+      "cells": [
+        [
+          30,
+          16
+        ],
+        [
+          30,
+          17
+        ],
+        [
+          31,
+          16
+        ],
+        [
+          31,
+          17
+        ],
+        [
+          32,
+          16
+        ],
+        [
+          32,
+          17
+        ]
+      ],
+      "where": "16-17: 30-32"
+    },
+    {
+      "id": "door:bakery:in",
+      "kind": "door",
+      "state": "in",
+      "leadsTo": "the bakery",
+      "actions": [
+        "door"
+      ],
+      "cells": [
+        [
+          30,
+          25
+        ],
+        [
+          31,
+          25
+        ]
+      ],
+      "where": "25: 30-31"
+    },
+    {
+      "id": "water:29,19",
+      "kind": "water",
+      "actions": [],
+      "cells": [
+        [
+          29,
+          19
+        ]
+      ],
+      "where": "(29, 19)"
+    },
+    {
+      "id": "fire-pit:1",
+      "kind": "fire pit",
+      "state": "lit",
+      "holds": [],
+      "actions": [],
+      "cells": [
+        [
+          34,
+          31
+        ]
+      ],
+      "burns": "up to a quarter of a day",
+      "name": "campfire",
+      "where": "(34, 31)"
+    }
+  ],
+  "conversation": null,
+  "invites": [],
+  "myInvite": null,
+  "left": [],
+  "endings": [],
+  "lastConversation": null,
+  "eventLog": {
+    "last": 0,
+    "delivered": 0,
+    "following": false
+  }
+}

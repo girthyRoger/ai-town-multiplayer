@@ -5,7 +5,7 @@
 // action and writes it back to the `maps` document whenever descriptions are
 // modified (e.g. on every join), and it rewrites the whole `worlds` document
 // every step. So neither document can be safely edited from outside the
-// engine. Instead `convex/map.ts:refresh` queues a `refreshMap` input carrying
+// engine. Instead `convex/map.ts` (`map:refresh`) queues a `refreshMap` input carrying
 // the new map, and the engine applies it here: it swaps the in-memory map,
 // moves anyone standing on a now-blocked cell, makes anyone whose path crosses
 // one re-plan, and saves the new map in the same mutation as the moved players.
@@ -20,24 +20,31 @@ import { blockedWithPositions } from './movement';
 import { inputHandler } from './inputHandler';
 import { SerializedWorldMap, WorldMap, serializedWorldMap } from './worldMap';
 import type { Game } from './game';
-import type { Pathfinding } from './player';
-import { areaAt } from './areas';
+import type { Moved, Pathfinding } from './player';
+import { areaAt, townWidth } from './areas';
 import { CONTAINERS } from './containers';
-import { settle } from './stacks';
-import { lying, noteLaid, noteTaken } from './putBy';
+import { moveStack } from './putBy';
+import { townOf } from './command';
+import { footprint, isBuild } from './builds';
+import { listNames } from './names';
+import { canBeBuiltOn } from './gap';
+import { mapNow } from './mapNow';
+import { ownerOf } from './homes';
+import { mustEmpty, nameOf, takeDown } from './takeDown';
 import { chairAt } from './seating';
 import { pointsEqual } from '../util/geometry';
-import { groundProblem } from './farming';
+import { groundProblem, thingsByCell } from './farming';
+import { plotId } from './soil';
 import { isTree } from './trees';
 
-type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
+type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'> & { townWidth?: number };
 
 // Deep equality of two serialized maps (plain JSON-like values).
 // Maps saved before places (or things) existed have no such field; treat that as none.
 export function worldMapsEqual(a: SerializedWorldMap, b: SerializedWorldMap): boolean {
   return valuesEqual(
-    { ...a, places: a.places ?? [], things: a.things ?? [], areas: a.areas ?? [], townWidth: a.townWidth ?? a.width },
-    { ...b, places: b.places ?? [], things: b.things ?? [], areas: b.areas ?? [], townWidth: b.townWidth ?? b.width },
+    { ...a, places: a.places ?? [], things: a.things ?? [], areas: a.areas ?? [], townWidth: townWidth(a) },
+    { ...b, places: b.places ?? [], things: b.things ?? [], areas: b.areas ?? [], townWidth: townWidth(b) },
   );
 }
 
@@ -102,6 +109,12 @@ export function groundOf(map: MapShape & Pick<SerializedWorldMap, 'areas'>, area
   return (x: number, y: number) => isWalkable(map, { x, y }) && areaAt(map.areas, { x, y })?.id === area;
 }
 
+/** Where goods can lie that nobody has put there themselves: ground of the area that players can get to, to fetch them. */
+export function openGround(map: MapShape & Pick<SerializedWorldMap, 'areas'>, area: string | undefined) {
+  const ground = groundOf(map, area);
+  return (x: number, y: number) => ground(x, y) && (area !== undefined || inMainArea(map, { x, y }));
+}
+
 // The town's main walkable area (town-mim): the largest set of walkable cells connected by the
 // engine's steps (one cell east, west, north or south; see findRoute in movement.ts). A cell
 // outside it, such as a bare forest cell walled in by trees, can't be walked out of, so
@@ -119,11 +132,14 @@ export function inMainArea(map: MapShape, cell: Point): boolean {
     area = mainWalkableArea(map);
     mainAreas.set(map.objectTiles, area);
   }
+  // Past the town's own columns, undefined.
   return area[x * height + y] === 1;
 }
 
 function mainWalkableArea(map: MapShape): Uint8Array {
-  const { width, height } = map;
+  const { height } = map;
+  // A room is no part of it, and there is a room for every building that players put up.
+  const width = townWidth(map);
   const component = new Int32Array(width * height).fill(-1);
   const sizes: number[] = [];
   for (let sx = 0; sx < width; sx++) {
@@ -178,8 +194,8 @@ export function nearestWalkable(
   inside?: string,
 ): Point | null {
   const { width, height } = map;
-  const ground = groundOf(map, inside);
-  const allowed = ({ x, y }: Point) => ground(x, y) && (!!inside || inMainArea(map, { x, y }));
+  const ground = openGround(map, inside);
+  const allowed = ({ x, y }: Point) => ground(x, y);
   const start = {
     x: Math.min(Math.max(Math.floor(position.x), 0), width - 1),
     y: Math.min(Math.max(Math.floor(position.y), 0), height - 1),
@@ -316,7 +332,7 @@ export function planMapRefresh(map: MapShape, players: PlayerSnapshot[], now: nu
 
 /**
  * Ground has been blocked: whoever stands on it goes to the nearest free cell, with what lies on it, and whoever's path
- * crosses it plans again. For a new map, and for a tree that has grown back (forest.ts). It tells nobody.
+ * crosses it plans again. It tells nobody: `makeWay` does, but for a new map.
  */
 export function clearBlocked(game: Game, now: number): RefreshPlan {
   const map = game.worldMap;
@@ -338,64 +354,84 @@ export function clearBlocked(game: Game, now: number): RefreshPlan {
   }
   // A stack on a tile that is now blocked goes to the nearest ground that can take it, where
   // players can get to it (town-ryd.1).
-  const { stacks, putBy } = game.world;
-  for (const stack of [...stacks.values()]) {
-    const ground = groundOf(map, stack.area);
-    if (ground(stack.x, stack.y)) continue;
-    const reachable = (x: number, y: number) => ground(x, y) && (!!stack.area || inMainArea(map, { x, y }));
-    const before = lying(stacks.values(), stack.kind);
-    const moved = settle(stacks, stack, stack, stack.area, reachable);
-    const left = stack.count - moved;
-    noteLaid(putBy, before, stacks.values(), stack.kind, noteTaken(putBy, stack.id, stack.kind, stack.count, moved));
-    if (left > 0) stacks.set(stack.id, { ...stack, count: left });
-    else stacks.delete(stack.id);
+  for (const stack of [...game.world.stacks.values()]) {
+    if (!groundOf(map, stack.area)(stack.x, stack.y)) moveStack(game.world, stack, stack, stack.area, openGround(map, stack.area));
   }
   return plan;
+}
+
+/** The map as it is now has blocked some ground: `clearBlocked`, and whoever is moved is told so, and is not at what they were any more. */
+export function makeWay(game: Game, now: number, why: Moved) {
+  for (const { playerId } of clearBlocked(game, now).relocations) game.world.players.get(playerId as any)!.movedAside(game, now, why);
 }
 
 export type RefreshResult = {
   changed: boolean;
   relocated: Array<{ playerId: string; from: Point; to: Point }>;
   replanned: string[];
+  // What players had put up on ground that is no longer plain grass on the new map: gone, as when it is taken down.
+  takenDown: string[];
 };
 
+/**
+ * The ids of what players put up that a new map has no ground for, which is taken down as it comes. It throws, with whose it is, if
+ * anything of someone's is still in one: it is not for the new map to lose that, so the town keeps the map it has until they have
+ * emptied it, or left it for so long that it is nobody's. `map:refresh` waits for that answer, so that whoever deploys it is told.
+ */
+export function groundLost(game: Game, now: number, serialized: SerializedWorldMap): string[] {
+  const { placed, things } = game.world;
+  // What players put up fits among itself, so each is held against the map alone, and only by the ground that it stands on: it is not
+  // for a new barrel beside it to take a house from someone. A tree that is felled is not in its way either.
+  const bare = mapNow(serialized, new Map(), things);
+  const thingAt = thingsByCell(bare);
+  const lost = [...placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
+  const before = townOf(game, now);
+  const full = lost.filter((id) => mustEmpty(before, id).length);
+  const called = (id: string) => `${nameOf(before, placed.get(id)!)} (${id}, owner: ${ownerOf(placed, { id })!.name})`;
+  if (full.length) throw new Error(`The map stays as it is: the new one has no ground for ${listNames(full.map(called))}, and there is something in it. Once its owner has emptied it, or it is abandoned, run map:refresh again.`);
+  return lost;
+}
+
 // Apply a new map to the running game. A no-op if the map is unchanged.
-// Players are not notified: no message, no wait state.
+// Players who are moved are not told so: no message, no wait state. Of what is taken down for it, those are who were in it, and its owner.
 export function applyMapRefresh(game: Game, now: number, serialized: SerializedWorldMap): RefreshResult {
   if (worldMapsEqual(game.worldMap.serialize(), serialized)) {
-    return { changed: false, relocated: [], replanned: [] };
+    return { changed: false, relocated: [], replanned: [], takenDown: [] };
   }
   validateWorldMap(serialized);
+  const takenDown = groundLost(game, now, serialized);
   const map = new WorldMap(serialized);
+  // A tree felled stays so where the new map has it too; of one that is gone, or stands somewhere else now, nothing
+  // is kept (town-8lk.2). An id is its tree's place.
+  const { things, placed, soil } = game.world;
+  const trees = new Set(map.things.filter(isTree).map((t) => t.id));
+  for (const { id, felledFor } of [...things.values()]) if (felledFor !== undefined && !trees.has(id)) things.delete(id);
+  map.rejoin(placed, things);
   // A table that is gone or has moved: whoever sits at it gets up, back to the floor (town-7lw.1).
   for (const p of game.world.players.values()) {
     const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);
     const chair = table?.kind === p.seat?.kind && table && chairAt(table, p.seat!.chair);
     if (p.seat && !(chair && pointsEqual(chair.position, p.position))) p.standUp(game, 'moved');
   }
-  // A tree felled stays so where the new map has it too; of one that is gone, or stands somewhere else now, nothing
-  // is kept (town-8lk.2). An id is its tree's place.
-  const { things } = game.world;
-  const trees = new Set(map.things.filter(isTree).map((t) => t.id));
-  for (const { id, felledFor } of [...things.values()]) if (felledFor !== undefined && !trees.has(id)) things.delete(id);
-  map.setFelled(things);
 
   game.worldMap = map;
   // Makes `takeDiff` write the new map to the `maps` document in the same
   // mutation that saves the moved players.
   game.descriptionsModified = true;
   const plan = clearBlocked(game, now);
+  for (const id of takenDown) game.happened(takeDown(townOf(game, now), id, true));
+  if (takenDown.length) console.log(`Taken down, as their ground is gone on the new map: ${takenDown.join(', ')}`);
   // Soil on a tile that is no longer plain grass is gone, with what grew in it (town-ryd.2).
-  for (const { id, x, y } of [...game.world.soil.values()]) {
-    if (groundProblem(map, x, y)) game.world.soil.delete(id);
+  for (const { id, x, y } of [...soil.values()]) {
+    if (groundProblem(map, x, y)) soil.delete(id);
   }
   // A barrel, an oven or a fire keeps what is in it by its id, wherever it stands now; one that is no
   // longer on the map is gone, with what was in it (town-ryd.4, town-ryd.6).
   const kinds = new Map(map.things.map((t) => [t.id, t.kind]));
-  for (const { id, water, flour, holds, burnsFor } of [...game.world.things.values()]) {
-    if ((water || flour || holds || burnsFor) && !((kinds.get(id) ?? '') in CONTAINERS)) game.world.things.delete(id);
+  for (const { id, water, flour, holds, burnsFor } of [...things.values()]) {
+    if ((water || flour || holds || burnsFor) && !((kinds.get(id) ?? '') in CONTAINERS)) things.delete(id);
   }
-  return { changed: true, relocated: plan.relocations, replanned: plan.replan };
+  return { changed: true, relocated: plan.relocations, replanned: plan.replan, takenDown };
 }
 
 export const mapInputs = {

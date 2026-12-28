@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics, Sprite, Text } from '@pixi/react';
 import { useCallback } from 'react';
-import { COOKED_FISH, RAW_FISH, Stack, WATER, WOOD, freshness } from '../../convex/aiTown/stacks.ts';
+import { COOKED_FISH, GUTTED_FISH, RAW_FISH, Stack, WATER, WOOD, freshness } from '../../convex/aiTown/stacks.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { goodsPicture } from '../pictures.ts';
 
@@ -15,7 +15,8 @@ const COLOURS: Record<string, number> = {
   wheat: 0xe3b83f,
   flour: 0xf4eedd,
   bread: 0x9c6233,
-  [RAW_FISH]: 0x7fb2c9,
+  [RAW_FISH]: 0xe49696,
+  [GUTTED_FISH]: 0x7fb2c9,
   [COOKED_FISH]: 0xc9803a,
   [WOOD]: 0x7a4e2a,
   potato: 0xb98a4e,

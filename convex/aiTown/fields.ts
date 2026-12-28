@@ -7,9 +7,12 @@
 
 import { Point } from '../util/types';
 import type { Actor } from './actor';
-import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, pass, plotId, soilWord, thirst, waits } from './soil';
+import type { Cells } from './cells';
+import { capital } from './names';
+import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, isBare, pass, plotId, soilWord, thirst, waits } from './soil';
 import { some } from './stacks';
 import { sightRange } from './vision';
+import type { WitheredHappened } from './withered';
 
 // Its id is that of its northernmost cell, of those the westernmost.
 export type Field = { id: string; owner?: Owner; plots: Plot[] };
@@ -79,13 +82,17 @@ export class Soil extends Map<string, Plot> {
   }
 }
 
-/** Game time passing over the soil. */
-export function tickSoil(soil: Soil, dt: number) {
+/** Game time passing over the soil. It answers which of someone's crops withered, each as it was. */
+export function tickSoil(soil: Soil, dt: number): WitheredHappened[] {
+  const withered = new Map<string, Plot[]>();
   for (const plot of soil.values()) {
     const next = pass(plot.cell, dt);
+    // The soil it was in may be grass already.
+    if (plot.owner && !isBare(plot.cell) && (!next || isBare(next))) withered.set(plot.owner.character, [...(withered.get(plot.owner.character) ?? []), { ...plot }]);
     if (next) plot.cell = next;
     else soil.delete(plot.id);
   }
+  return [...withered].map(([character, plots]) => ({ what: 'withered' as const, character, plots }));
 }
 
 /** What reaping a cell would give, as the soil is now. */
@@ -98,16 +105,19 @@ export const cellOf = ({ x, y }: Point): Spot => ({ x: Math.round(x), y: Math.ro
 export const reaches = (from: Point, { x, y }: Spot) => Math.max(Math.abs(x - Math.round(from.x)), Math.abs(y - Math.round(from.y))) <= 1;
 export const distanceTo = (from: Point, p: Spot) => Math.hypot(p.x - from.x, p.y - from.y);
 
+/** Whether they can see any of some cells of soil, which lie together. */
+export function seesSoil({ position, inside }: Viewer, cells: Cells): boolean {
+  if (inside) return false;
+  const range = sightRange(0, cells.length);
+  return cells.some(([x, y]) => distanceTo(position, { x, y }) <= range);
+}
+
 /**
  * The fields a player can see. Soil lies flat, so it is seen from as far as a stack, and a larger field from further.
  * With any of it in view they are told of the whole field. There is none in a room.
  */
 export function fieldsInView(soil: Soil, who: Viewer): Field[] {
-  if (who.inside) return [];
-  return soil.fields().filter(({ plots }) => {
-    const range = sightRange(0, plots.length);
-    return plots.some((p) => distanceTo(who.position, p) <= range);
-  });
+  return soil.fields().filter(({ plots }) => seesSoil(who, plots.map(({ x, y }) => [x, y])));
 }
 
 /** Whether a ripe crop of a kind is in a field in a player's view. */
@@ -136,6 +146,7 @@ export const fieldName = ({ owner }: { owner?: Owner }, who?: Pick<Actor, 'human
 /** Who did something to the soil, as someone is told: "you", or their name. */
 export const doneBy = ({ character, name }: Who, who?: Pick<Actor, 'human'>) => (who?.human === character ? 'you' : name);
 
+const WAITING = 'waiting for water';
 /** Some of a field's cells that are told as one: how many, at what, of which crop (none: bare), and who watered those that grow. */
 export type FieldPart = { count: number; what: string; crop?: string; by?: string; plots: Plot[] };
 /** A field's cells as they are told, in the order of SOIL_WORDS, and those that wait for water last. */
@@ -144,7 +155,7 @@ export function fieldParts({ plots }: Field, who?: Pick<Actor, 'human'>): FieldP
   for (const plot of plots) {
     const { cell } = plot;
     const word = soilWord(cell);
-    const what = waits(cell) ? 'waiting for water' : word;
+    const what = waits(cell) ? WAITING : word;
     const crop = cropOf(cell);
     const by = cell.is === 'growing' && cell.by ? doneBy(cell.by, who) : undefined;
     const key = JSON.stringify([what, crop, by]);
@@ -154,19 +165,37 @@ export function fieldParts({ plots }: Field, who?: Pick<Actor, 'human'>): FieldP
   return [...parts.values()].sort((a, b) => a.rank - b.rank).map(({ rank: _, ...part }) => part);
 }
 
+/** What is in a field, without whose it is: "12 cells: 8 growing, watered by Clover; 4 waiting for water." */
+export function unnamedFieldText(field: Field, who?: Pick<Actor, 'human'>): string {
+  const parts = fieldParts(field, who);
+  const several = new Set(parts.flatMap(({ crop }) => crop ?? [])).size > 1;
+  const told = parts.map(({ count, what, crop, by }) => `${count}${several && crop ? ` of ${some(crop)}` : ''} ${what}${wateredBy(by)}`);
+  return `${cellsText(field)}: ${told.join('; ')}.${runningLow(field)}`;
+}
+const wateredBy = (by: string | undefined) => (by ? `, watered by ${by}` : '');
+function runningLow({ plots }: Field): string {
+  const low = plots.filter(({ cell }) => !waits(cell) && thirst(cell) !== undefined).length;
+  return low ? ` ${low} of the watered cells ${low === 1 ? 'is' : 'are'} running low.` : '';
+}
+
 /**
  * A field in words, for someone who sees it: "Rowan's field, 12 cells: 8 growing, watered by Clover; 4 waiting for water."
  * Where several crops grow in it, each is named: "8 of potatoes growing". After those that wait come the watered cells that
  * could take water now too (`thirst`): "3 of the watered cells are running low." So it says all that `water` would do.
  */
-export function fieldText(field: Field, who?: Pick<Actor, 'human'>): string {
-  const parts = fieldParts(field, who);
-  const several = new Set(parts.flatMap(({ crop }) => crop ?? [])).size > 1;
-  const told = parts.map(({ count, what, crop, by }) => `${count}${several && crop ? ` of ${some(crop)}` : ''} ${what}${by ? `, watered by ${by}` : ''}`);
-  const name = fieldName(field, who);
-  const low = field.plots.filter(({ cell }) => !waits(cell) && thirst(cell) !== undefined).length;
-  const running = low ? ` ${low} of the watered cells ${low === 1 ? 'is' : 'are'} running low.` : '';
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)}, ${cellsText(field)}: ${told.join('; ')}.${running}`;
+export const fieldText = (field: Field, who?: Pick<Actor, 'human'>) => `${capital(fieldName(field, who))}, ${unnamedFieldText(field, who)}`;
+
+/** Of one's own field, which is told part by part (town-zy8.2), what no part says: "13 cells. 3 of the watered cells are running low." */
+export const ownFieldText = (field: Field) => `${cellsText(field)}.${runningLow(field)}`;
+/** What grows where in a field: "ripe wheat", "potatoes waiting for water", "bare soil". Every cell is in one of them. */
+export function partsByCells(field: Field, who: Pick<Actor, 'human'>): Array<{ text: string; cells: Cells }> {
+  return fieldParts(field, who).map(({ what, crop, by, plots }) => ({
+    text: `${crop ? (AFTER_CROP.includes(what) ? `${some(crop)} ${what}` : `${what} ${some(crop)}`) : BARE_SOIL[what]}${wateredBy(by)}`,
+    cells: plots.map(({ x, y }) => [x, y]),
+  }));
 }
+// The states said after the crop, "wheat turning gold", and not before it, "ripe wheat"; and of soil with none in it.
+const AFTER_CROP = [WAITING, 'turning gold', 'in flower'];
+const BARE_SOIL: Record<string, string> = { bare: 'bare soil', 'growing over': 'bare soil growing over' };
 /** "1 cell", "12 cells". */
 export const cellsText = ({ plots }: Pick<Field, 'plots'>) => (plots.length === 1 ? '1 cell' : `${plots.length} cells`);

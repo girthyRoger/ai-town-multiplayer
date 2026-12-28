@@ -9,15 +9,18 @@
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Actor } from './actor';
-import { areaAt } from './areas';
+import { areaAt, townWidth } from './areas';
+import { Cells, cellText, keyed, parseShape, shapeText, whereText } from './cells';
 import { DAY_MS } from './clock';
 import { Field, Soil, aroundOf, besideOf, fieldName, isOwn, nearestTo } from './fields';
 import { listNames } from './names';
 import { CROPS, CropDef, Owner, plotId } from './soil';
 import { Stack, areSeveral, stackId, told, wordFor } from './stacks';
-import { cellProps } from './tileClasses';
+import { GRASS, cellProps } from './tileClasses';
 import { DIRECTIONS, Direction } from './vision';
 import { InSpirits, inSpirits, timed } from './workSpeed';
+import { SoilWork, WORKS, WORK_KINDS } from './works';
+import type { ThingDef } from './things';
 import type { SerializedWorldMap } from './worldMap';
 
 // Placeholders for the playtest to tune (town-ryd.9).
@@ -30,8 +33,20 @@ export const TILL_ENERGY = 2;
 // mood it was begun in, which says how long it takes (workSpeed.ts).
 //
 // `run`: they till `count` cells one after another (town-8lk.10), the nearest first to where they stood as they began
-// (`from`); `done`: how many they have; `passed`: those they found no way to (plotId). Absent: one cell that they chose.
-const runValidator = v.object({ from: v.object({ x: v.number(), y: v.number() }), count: v.number(), done: v.number(), passed: v.optional(v.array(v.string())) });
+// (`from`); `done`: how many they have; `tilled`: which (absent: none yet, or saved by an older release); `passed`: those they
+// found no way to (plotId). Absent: one cell that they chose.
+//
+// `box`: they till the cells of a box they named (town-zy8.5), wherever in the town it is: `left` is what is still to till of it,
+// and `noWay` what they found no way to. Cells are kept as shapes (cells.ts), so that a large box is a short text and not a long list:
+// the world is saved every second.
+const runValidator = v.object({
+  from: v.object({ x: v.number(), y: v.number() }),
+  count: v.number(),
+  done: v.number(),
+  tilled: v.optional(v.string()),
+  passed: v.optional(v.array(v.string())),
+  box: v.optional(v.object({ asked: v.string(), left: v.string(), noWay: v.optional(v.string()) })),
+});
 export type Run = Infer<typeof runValidator>;
 export const tillingValidator = v.object({ x: v.number(), y: v.number(), left: v.number(), run: v.optional(runValidator), ...inSpirits });
 export type Tilling = Infer<typeof tillingValidator>;
@@ -53,10 +68,10 @@ export const farmingValidator = v.object({
 export type Farming = Infer<typeof farmingValidator>;
 
 /** Farm work as it begins, in the engine and in the player API's replay. */
-export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: InSpirits): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
+export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: Parameters<typeof timed>[1]): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
 
-export type FarmWork = 'tilling' | Farming['doing'];
-export const FARM_WORK: ReadonlySet<string> = new Set<FarmWork>(['tilling', 'planting', 'harvesting', 'watering']);
+export type FarmWork = SoilWork;
+export const FARM_WORK: ReadonlySet<string> = new Set(WORK_KINDS.filter((work) => WORKS[work].on !== 'crafting'));
 /** The farm work a player is at, if any: how it is told, and what others see. */
 export const farmWorkOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] } }): FarmWork | undefined =>
   p.tilling ? 'tilling' : p.farming?.doing;
@@ -68,7 +83,7 @@ export const farmWorkOf = (p: { tilling?: unknown; farming?: { doing: Farming['d
 type Spot = { x: number; y: number };
 type MapLike = Pick<
   SerializedWorldMap,
-  'width' | 'height' | 'bgTiles' | 'objectTiles' | 'animatedSprites' | 'tileDim' | 'things' | 'areas' | 'townWidth'
+  'width' | 'height' | 'bgTiles' | 'objectTiles' | 'animatedSprites' | 'tileDim' | 'things' | 'places' | 'areas' | 'townWidth'
 >;
 export type GroundProblem =
   | { reason: 'outside' }
@@ -79,14 +94,19 @@ export type GroundProblem =
   | { reason: 'notGrass'; classId: string | null }
   | { reason: 'blocked' };
 
+
+export type ThingAt = ReadonlyMap<string, ThingDef>;
+/** What stands on each cell (plotId), for whoever asks about many cells. Where two things do, the first of them. */
+export const thingsByCell = ({ things = [] }: Pick<MapLike, 'things'>): ThingAt => new Map([...things].reverse().flatMap((t) => t.cells.map(([x, y]) => [plotId(x, y), t] as const)));
+
 /** Why a tile can't be soil as the map has it: only plain grass out in the town can. */
-export function groundProblem(map: MapLike, x: number, y: number): GroundProblem | undefined {
+export function groundProblem(map: MapLike, x: number, y: number, thingAt?: ThingAt): GroundProblem | undefined {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return { reason: 'outside' };
-  if (areaAt(map.areas, { x, y }) || x >= (map.townWidth ?? map.width)) return { reason: 'indoors' };
-  const thing = (map.things ?? []).find((t) => t.cells.some(([cx, cy]) => cx === x && cy === y));
+  if (areaAt(map.areas, { x, y }) || x >= townWidth(map)) return { reason: 'indoors' };
+  const thing = thingAt ? thingAt.get(plotId(x, y)) : (map.things ?? []).find((t) => t.cells.some(([cx, cy]) => cx === x && cy === y));
   if (thing) return { reason: 'thing', kind: thing.kind };
   const { classId, walkable } = cellProps(map as Parameters<typeof cellProps>[0], x, y);
-  if (classId !== 'ground.grass') return { reason: 'notGrass', classId };
+  if (classId !== GRASS) return { reason: 'notGrass', classId };
   return walkable ? undefined : { reason: 'blocked' };
 }
 
@@ -101,13 +121,13 @@ export type TillProblem =
   | { reason: 'besideWork'; by: string };
 
 type Others = Array<{ id: string; tilling?: Tilling }>;
-/** What tilling is planned on. `others`: every player but the tiller. */
-export type Ground = { map: MapLike; soil: Soil; stacks: Map<string, Stack>; others: Others };
+/** What tilling is planned on. `others`: every player but the tiller; `thingAt`: made once by whoever asks about many cells. */
+export type Ground = { map: MapLike; soil: Soil; stacks: Map<string, Stack>; others: Others; thingAt?: ThingAt };
 
 /** Why someone can't till a cell now, or undefined when they can. */
-export function tillProblem({ map, soil, stacks, others }: Ground, who: Pick<Actor, 'human'>, { x, y }: Spot): TillProblem | undefined {
+export function tillProblem({ map, soil, stacks, others, thingAt }: Ground, who: Pick<Actor, 'human'>, { x, y }: Spot): TillProblem | undefined {
   if (soil.has(plotId(x, y))) return { reason: 'soil' };
-  const ground = groundProblem(map, x, y);
+  const ground = groundProblem(map, x, y, thingAt);
   if (ground) return ground;
   const stack = stacks.get(stackId(x, y));
   if (stack) return { reason: 'stack', stack };
@@ -158,6 +178,49 @@ export function cellsToTill(ground: Ground, who: Pick<Actor, 'human'>, { from, p
   }
   return count;
 }
+
+const cellsIn = (shape: string | undefined): Cells => parseShape(shape ?? '') ?? [];
+const shapeWith = (shape: string | undefined, { x, y }: Spot) => shapeText([...cellsIn(shape), [x, y]]);
+const shapeWithout = (shape: string, { x, y }: Spot) => shapeText(cellsIn(shape).filter(([cx, cy]) => cx !== x || cy !== y));
+
+/** Rows, or the cells of one, from the end that is nearer. */
+const nearEndFirst = <T>(line: T[], at: (item: T) => number, from: number) => (Math.abs(at(line[0]) - from) <= Math.abs(at(line[line.length - 1]) - from) ? line : [...line].reverse());
+
+/**
+ * The cell of a box to till next, of those `left` that can be: row by row, from the edge that is nearer to `from`, and each row
+ * from its nearer end. `from` is where they stand as they begin, and then the cell they were at last, so they walk to and fro
+ * over it, as one tills a field.
+ */
+export function nextInBox(ground: Ground, who: Pick<Actor, 'human'>, left: Cells, from: Spot): Spot | undefined {
+  const rows = new Map<number, number[]>();
+  for (const [x, y] of left) rows.set(y, [...(rows.get(y) ?? []), x]);
+  if (!rows.size) return undefined;
+  for (const [y, xs] of nearEndFirst([...rows], ([row]) => row, from.y)) {
+    const x = nearEndFirst(xs, (column) => column, from.x).find((column) => !tillProblem(ground, who, { x: column, y }));
+    if (x !== undefined) return { x, y };
+  }
+  return undefined;
+}
+
+/** The next cell of a run after one, as things are now; undefined: it is at its end. */
+export function nextOfRun(ground: Ground, who: Pick<Actor, 'human'>, run: Run, last: Spot): Spot | undefined {
+  if (run.done >= run.count) return undefined;
+  return run.box ? nextInBox(ground, who, cellsIn(run.box.left), last) : nextToTill(ground, who, run);
+}
+/** A cell of a run is soil now. */
+export function noteTilled(run: Run, cell: Spot) {
+  run.done += 1;
+  run.tilled = shapeWith(run.tilled, cell);
+  if (run.box) run.box.left = shapeWithout(run.box.left, cell);
+}
+/** There is no way to a cell of a run. */
+export function noteNoWay(run: Run, cell: Spot) {
+  const { box } = run;
+  if (!box) run.passed = [...new Set([...(run.passed ?? []), plotId(cell.x, cell.y)])];
+  else Object.assign(box, { left: shapeWithout(box.left, cell), noWay: shapeWith(box.noWay, cell) });
+}
+/** What is left of a run's box, and what of it they found no way to. */
+export const cellsOfBox = ({ left, noWay }: NonNullable<Run['box']>) => ({ left: cellsIn(left), noWay: cellsIn(noWay) });
 
 /** The tile a player stands on, or the one next to them in a direction. */
 export function tileAt(position: Point, direction?: Direction): { x: number; y: number } {
@@ -224,6 +287,32 @@ const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
 };
 const cells = (n: number) => (n === 0 ? 'no cells' : n === 1 ? '1 cell' : `${n} cells`);
 
+/** Cells that were asked for and are not tilled, and what they are, as said after "is": "the east house". */
+export type Passed = { where: string; why: string };
+/** "Not tilled: 20: 39-40 is the east house; (42, 22) is a stack of 3 bread." */
+export const notTilledText = (passed: Passed[]) => `Not tilled: ${passed.map(({ where, why }) => `${where} is ${why}`).join('; ')}.`;
+
+/** As a run or one cell is begun (town-zy8.4). `asked`: how many were asked for, if that is more; `outside`: some of the box is outside the town. */
+export function tillingText({ x, y, run, asked, passed = [], outside }: Spot & { run?: Run; asked?: number; passed?: Passed[]; outside?: boolean }): string {
+  if (!run) return `You start tilling ${cellText({ x, y })}. You are told when it is done; if you move, talk or stop before that, no soil is made.`;
+  const { count, box } = run;
+  const which = box ? `${count === 1 ? '' : ', one after another'}: ${whereText(cellsIn(box.left))}` : `${count === 1 ? ' at' : ', one after another, from'} ${cellText({ x, y })}`;
+  return keyed([
+    `You start tilling ${cells(count)}${which}${asked ? `; no more of the ${asked} you asked for can be tilled here` : ''}.`,
+    passed.length ? notTilledText(passed) : '',
+    outside ? 'The rest of the box is outside the town.' : '',
+    'You are told when you stop, and why; what is tilled by then stays tilled.',
+  ].filter(Boolean).join(' '));
+}
+/** Asked for what they are at already. */
+export const alreadyTillingText = ({ x, y, run }: Spot & { run?: Run }) =>
+  keyed(`You are already tilling ${!run ? cellText({ x, y }) : run.box ? `the box ${run.box.asked}; still to till: ${whereText(cellsIn(run.box.left))}` : cells(run.count)}.`);
+
+/** How tilling ended, as a CLI that knows the ground is told it: `where` they tilled, and what of a box was `passed` over. */
+export function tilledByCellsText(reason: FarmEndReason, { where, passed = [], tiles, asked }: { where?: string; passed?: Passed[]; tiles: number; asked: number }): string {
+  const why = reason !== 'done' ? WHY[reason] : passed.length ? notTilledText(passed) : asked > tiles ? `${asked - tiles}${tiles ? ' more' : ''} could not be tilled here.` : '';
+  return keyed(`You tilled ${cells(tiles)}${where ? `: ${where}` : ''}.${why && ` ${why}`}`);
+}
 /** `run`: how many they set out to till and how many they did; absent: one that they chose. */
 export function tilledText(reason: FarmEndReason, run?: { asked: number; tiles: number }): string {
   if (!run || (!run.tiles && reason !== 'done')) return oneTilledText(reason);

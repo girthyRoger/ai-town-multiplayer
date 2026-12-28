@@ -1,5 +1,11 @@
+import { WORKBENCH } from '../convex/aiTown/builds';
+import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
+import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import { CropStage } from '../convex/aiTown/soil';
 import { WATER } from '../convex/aiTown/stacks';
+import { CHEST } from '../convex/aiTown/stores';
+import { BED, ThingDef, ThingState } from '../convex/aiTown/things';
+import { COPPER_ROCK, IRON_ROCK, RUBBLE } from '../convex/aiTown/toldKinds';
 
 // Which of the page's pictures (data/art/manifest.json, `ui.images`) shows what.
 
@@ -11,6 +17,49 @@ export const goodsPicture = (kind: string, stale = false) => (kind === WATER ? '
 
 /** How big it is, px: a bucket is cut to its own pixels, as it hangs from a hand. */
 export const goodsSize = (kind: string) => (kind === WATER ? { w: 7, h: 9 } : { w: 16, h: 16 });
+
+/** How a building is drawn: as its site is worked on, standing, and once it is abandoned. */
+export type BuildingStage = 'marked' | 'frame' | 'walls' | 'standing' | 'overgrown';
+
+/** The picture of a building, named as its kind is. Each is as big as the building's cells, so it is drawn from the top left one. */
+export const buildingPicture = (kind: string, stage: BuildingStage) => kind.replaceAll(' ', '-') + (stage === 'standing' ? '' : `-${stage}`);
+
+/** A picture and where it is drawn: px from the top left of a thing's first cell. */
+export type Drawn = { name: string; x: number; y: number; w: number; h: number };
+/**
+ * The pictures of things that are no building and have no fire: what players put up or fit into a building, and the map's own
+ * that it leaves to the page (components/Placed.tsx).
+ */
+export const THING_PICTURES: Record<string, Drawn> = {
+  [WORKBENCH]: { name: 'workbench', x: 0, y: -2, w: 16, h: 18 },
+  [ANVIL]: { name: 'anvil', x: -1, y: 3, w: 18, h: 12 },
+  [MILLSTONE]: { name: 'millstone', x: 0, y: 1, w: 17, h: 15 },
+  // Under a sawmill's roof, which is drawn without it.
+  [SAW_BENCH]: { name: 'saw-bench', x: 0, y: 1, w: 17, h: 15 },
+  // It has no picture of its own yet: a plain table is the nearest there is.
+  [COUNTER]: { name: 'draughts-table', x: -6, y: -6, w: 22, h: 22 },
+  [BED]: { name: 'bed', x: -1, y: -2, w: 18, h: 34 },
+  // The public building's is in the picture of its room as well, in the same place.
+  [CHEST]: { name: 'chest', x: 1, y: -2, w: 16, h: 16 },
+  [COPPER_ROCK]: { name: 'copper-rock', x: 0, y: 0, w: 16, h: 16 },
+  [IRON_ROCK]: { name: 'iron-rock', x: 0, y: 0, w: 16, h: 16 },
+  [RUBBLE]: { name: 'mined-rock', x: 0, y: 0, w: 16, h: 16 },
+};
+/** How one is drawn now: a rock that was mined is rubble until its ore is back (town-beo.6). */
+export const thingPicture = ({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: ReadonlyMap<string, ThingState>): Drawn | undefined =>
+  THING_PICTURES[states.get(id)?.minedFor === undefined ? kind : RUBBLE];
+
+/** The picture of a thing with a fire while it is out, and the one while it burns, whose `frames` are side by side. */
+export type FirePicture = Drawn & { lit: string; frames: number };
+const OF_STONE: FirePicture = { name: 'oven', lit: 'oven-lit', frames: 4, x: -8, y: -18, w: 32, h: 32 };
+// Every kind of FIRES has a row, and the furnace, which burns only while someone smelts (fires.ts).
+export const FIRE_PICTURES: Record<string, FirePicture> = {
+  [FIRE_PIT]: { name: 'campfire', lit: 'campfire-lit', frames: 6, x: 0, y: -16, w: 16, h: 32 },
+  [STOVE]: { name: 'stove', lit: 'stove-lit', frames: 4, x: 0, y: -16, w: 32, h: 32 },
+  [OVEN]: OF_STONE,
+  [FURNACE]: OF_STONE,
+  [FIREPLACE]: { name: 'fireplace', lit: 'fireplace-lit', frames: 4, x: 0, y: -32, w: 32, h: 48 },
+};
 
 /** A crop's picture: 16x16 ones side by side, and which of them, from 0, shows each of its stages. */
 export type CropPicture = { name: string; shows: Partial<Record<CropStage, number>> };

@@ -35,7 +35,7 @@ const THINGS = [
 type Player = Partial<Parameters<typeof coinsTown>[0][number]>;
 /** One player at (9, 5), with all there is to work at in reach. */
 const workshop = (player: Player = {}, soil: Array<ReturnType<typeof plotIn>> = []) => {
-  const t = coinsTown([{ id: 'p:1', ...player }], { things: THINGS, world: { rents: feesPaid(['human p:1']), soil, things: [readyOven({ flour: 5, water: 5 }), { id: 'fire-pit:1', burnsFor: DAY_MS }] } });
+  const t = coinsTown([{ id: 'p:1', ...player }], { things: THINGS, soil, world: { rents: feesPaid(['human p:1']), things: [readyOven({ flour: 5, water: 5 }), { id: 'fire-pit:1', burnsFor: DAY_MS }] } });
   t.events();
   return t;
 };
@@ -160,7 +160,7 @@ describe('sleep goes by the mood they fell asleep in (town-eno.8 criterion 8)', 
       return told.text;
     };
     const wakes = 'You wake up, only half rested due to sleeping on the ground.';
-    const ground = 'You slept on the ground: it lowers your mood a lot.';
+    const ground = 'You slept on the ground: it lowers your mood somewhat.';
     expect(woken(moodOf('content'))).toBe(`${wakes} You were in good spirits and rest came quickly. It is morning. ${ground}`);
     expect(woken(moodOf('low'))).toBe(`${wakes} Your spirits were low and rest came slowly. It is morning. ${ground}`);
     expect(woken(moodOf('neutral'))).toBe(`${wakes} It is morning. ${ground}`);

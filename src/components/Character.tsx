@@ -7,7 +7,7 @@ import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
 import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
-import { Work } from '../../convex/aiTown/crafting.ts';
+import type { WorkKind } from '../../convex/aiTown/works.ts';
 import { Carrying, WATER } from '../../convex/aiTown/stacks.ts';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
@@ -44,9 +44,9 @@ const DROPS: Record<string, number[]> = {
   carrywalk: WALK_DROP,
   lift: [4, 3, 1, 1],
 };
-// The pack's animation for each work (town-ryd.7). It has none for planting, milling, baking or cooking:
-// bending down to the ground, and lifting, stand in for them.
-const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
+// The pack's animation for each work (town-ryd.7), of all that there are, so that work the server begins to send is drawn. It has
+// none for planting, milling, baking, cooking and the like: bending down to the ground, and lifting, stand in for them.
+const WORK_ANIMATIONS: Record<WorkKind, { kind: string; frames?: number }> = {
   tilling: { kind: 'hoe' },
   planting: { kind: 'lift', frames: 2 },
   harvesting: { kind: 'sickle' },
@@ -54,10 +54,19 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   milling: { kind: 'lift' },
   baking: { kind: 'lift' },
   cooking: { kind: 'lift' },
+  toolmaking: { kind: 'lift' },
   fishing: { kind: 'fish' },
   chopping: { kind: 'axe' },
+  // The nearest that the pack has to hammering.
+  building: { kind: 'axe' },
+  repairing: { kind: 'axe' },
+  forging: { kind: 'axe' },
+  smelting: { kind: 'lift' },
+  sawing: { kind: 'lift' },
+  gutting: { kind: 'lift' },
+  mining: { kind: 'pickaxe' },
 };
-const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14, water: 0.1 } as Record<string, number>;
+const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14, pickaxe: 0.14, water: 0.1 } as Record<string, number>;
 // The sack that fills beside a miller, relative to (x, y).
 const SACK_AT = { x: 12, y: 7 };
 // Where the fish caught so far lie, on the ground behind someone fishing, as both hands are on the rod.
@@ -154,7 +163,7 @@ export const Character = ({
   carrying?: Carrying;
   // Working the soil (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6), fishing (town-8lk.1), or cutting
   // a tree (town-8lk.2).
-  working?: Work;
+  working?: WorkKind;
   // Highlights the player.
   isViewer?: boolean;
   // The speed of the walk animation.
@@ -170,9 +179,9 @@ export const Character = ({
   // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
   const lying = fainted || asleep === 'ground';
   const atWork = lying || inBed ? undefined : working;
-  // A kind of work the sheets have no frames of yet is drawn standing.
-  const drawn = !atWork || !!spriteSheet?.animations[`${WORK_ANIMATIONS[atWork].kind}_${direction}`];
-  const work = atWork && drawn ? WORK_ANIMATIONS[atWork] : undefined;
+  // Work that the sheets have no frames of, or that a newer server sends, is drawn standing.
+  const how: (typeof WORK_ANIMATIONS)[WorkKind] | undefined = atWork && WORK_ANIMATIONS[atWork];
+  const work = how && spriteSheet?.animations[`${how.kind}_${direction}`] ? how : undefined;
   const fishing = atWork === 'fishing';
   const overhead = carrying?.kind === WATER || fishing ? undefined : carrying;
   const sitting = seated && !lying && !inBed;

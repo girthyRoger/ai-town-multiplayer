@@ -1,25 +1,28 @@
 import { Container, Graphics, useApp } from '@pixi/react';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Player, SelectElement } from './Player.tsx';
-import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
+import { PixiStaticMap } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
 import { DraughtsHands, DraughtsTables, draughtsTableAt } from './DraughtsTable.tsx';
 import { MarketHands, MarketTops } from './Market.tsx';
 import { Containers } from './Containers.tsx';
-import { Campfires } from './Campfire.tsx';
+import { Fires } from './Fires.tsx';
 import { Firelight } from './Firelight.tsx';
 import { FishingSpots } from './FishingSpots.tsx';
-import { isFelled } from '../../convex/aiTown/trees.ts';
+import { Placed } from './Placed.tsx';
 import { Stacks } from './Stacks.tsx';
 import { Soil } from './Farming.tsx';
 import PixiViewport from './PixiViewport.tsx';
 import { DebugPath } from './DebugPath.tsx';
 import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
-import { SHOW_DEBUG_UI } from './Game.tsx';
+import { SHOW_DEBUG_UI } from '../debug.ts';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { Sky } from './Sky.tsx';
 import { panelAt } from '../panels.ts';
+import { isBurning } from '../fires.ts';
+import { Region, felledTrees } from '../ground.ts';
+import type { ThingDef } from '../../convex/aiTown/things.ts';
 import { plotId } from '../../convex/aiTown/soil.ts';
 
 // A tap that selected a character this recently is not also a tap on the house behind them.
@@ -56,8 +59,11 @@ export const PixiGame = (props: {
   const worldHeight = (region.y1 - region.y0 + 1) * tileDim;
   const players = [...props.game.world.players.values()].filter((p) => p.inside === room?.id);
   const { setViewing, setSelectedElement } = props;
-  const { soil } = props.game.world;
-  const firelight = <Firelight things={map.things} states={props.game.world.things} area={room?.id} tileDim={tileDim} />;
+  const { soil, things: states } = props.game.world;
+  // The map is put together again as a tree is felled or has grown back (serverGame.ts).
+  const felled = useMemo(() => felledTrees(map, states), [map]);
+  const burns = (thing: ThingDef) => isBurning(props.game.world, thing);
+  const firelight = <Firelight things={map.things} burns={burns} area={room?.id} tileDim={tileDim} />;
 
   const onTap = useCallback(
     (at: { x: number; y: number }) => {
@@ -67,14 +73,17 @@ export const PixiGame = (props: {
       const y = Math.floor(at.y / tileDim) + region.y0;
       const onMap = { x: at.x + region.x0 * tileDim, y: at.y + region.y0 * tileDim };
       // The draughts table opens its board, close up (town-7lw.3).
-      if (draughtsTableAt(map.things, room?.id, onMap, tileDim)) {
-        setSelectedElement({ kind: 'draughts' });
+      const table = draughtsTableAt(map.things, room?.id, onMap, tileDim);
+      if (table) {
+        setSelectedElement({ kind: 'draughts', id: table.id });
         return;
       }
       // A thing with a panel opens it (town-3fb.9), and soil that of its field (town-8lk.17).
-      const thing = panelAt(map.things, room?.id, onMap, tileDim);
+      const thing = panelAt(map.things, states, room?.id, onMap, tileDim);
       if (thing) {
-        setSelectedElement({ kind: 'thing', thing });
+        setSelectedElement({ kind: 'thing', id: thing.id });
+        // A player's building that has a room is shown from inside as well, as one of the map's is.
+        if (map.areas.some((a) => a.id === thing.id)) setViewing(thing.id);
         return;
       }
       if (!room && soil.has(plotId(x, y))) {
@@ -96,7 +105,7 @@ export const PixiGame = (props: {
       const doormat = map.things.some((t) => t.leads === room.id && t.to?.[0] === x && t.to?.[1] === y);
       if (!drawn || doormat) setViewing(undefined);
     },
-    [map, soil, room, region.x0, region.y0, region.x1, region.y1, tileDim, setViewing, setSelectedElement],
+    [map, soil, states, room, region.x0, region.y0, region.x1, region.y1, tileDim, setViewing, setSelectedElement],
   );
 
   const drawVoid = useCallback(
@@ -126,20 +135,22 @@ export const PixiGame = (props: {
       {room && <Graphics draw={drawVoid} />}
       {/* Everything is placed by its position on the grid; the area's corner is the view's. */}
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
-        <PixiStaticMap map={map} region={region} felled={new Set([...props.game.world.things.keys()].filter((id) => isFelled(props.game.world.things, id)))} />
+        <PixiStaticMap map={map} region={region} felled={felled}>
+          <Placed map={map} placed={props.game.world.placed} states={states} area={room?.id} />
+        </PixiStaticMap>
         {!room && <Soil soil={soil} tileDim={tileDim} />}
-        {!room && <BerryBushes map={map} states={props.game.world.things} />}
-        {/* A room is always bright: the light is on its floor and wall, behind the oven that gives it. */}
+        {!room && <BerryBushes map={map} states={states} />}
+        {/* A room is always bright: the light is on its floor and wall, behind what gives it. */}
         {room && firelight}
         <Containers
           things={map.things}
-          states={props.game.world.things}
+          states={states}
           area={room?.id}
           tileDim={tileDim}
         />
         <FishingSpots map={map} area={room?.id} />
-        <Campfires layer="under" things={map.things} states={props.game.world.things} area={room?.id} tileDim={tileDim} players={players} />
-        <MarketHands things={map.things} area={room?.id} tileDim={tileDim} />
+        <Fires layer="under" things={map.things} burns={burns} area={room?.id} tileDim={tileDim} players={players} />
+        <MarketHands things={map.things} states={states} area={room?.id} tileDim={tileDim} />
         <DraughtsTables part="chairs" things={map.things} area={room?.id} tileDim={tileDim} />
         <Stacks stacks={props.game.world.stacks} area={room?.id} tileDim={tileDim} />
         {!room && (SHOW_PLACES || SHOW_DEBUG_UI) && map.places.length > 0 && (
@@ -158,7 +169,7 @@ export const PixiGame = (props: {
         ))}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsHands things={map.things} area={room?.id} tileDim={tileDim} />
-        <Campfires layer="over" things={map.things} states={props.game.world.things} area={room?.id} tileDim={tileDim} players={players} />
+        <Fires layer="over" things={map.things} burns={burns} area={room?.id} tileDim={tileDim} players={players} />
         <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>
       {/* The day's light, over the town and everyone in it (town-4rn.11). A room is lit. */}

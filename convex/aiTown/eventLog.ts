@@ -21,18 +21,21 @@ import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, shownDoing, viewFrom, visiblePlayerIds } from './vision';
-import { playerName, SOMEONE } from './names';
+import { playerName, SOMEONE, TOWN_VOICE } from './names';
 import { fadingCount, hasMemoriesOf, hasOpenCommitmentOf, readTownClock } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
+import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
-import { StopEatingReason, whereIs } from './things';
+import type { StopEatingReason } from './things';
+import { cellText } from './cells';
+import { knowsGround, whereIs } from './telling';
 import type { Direction } from './vision';
-import { FarmEndReason, harvestedText, plantedText, tilledText, wateredText } from './farming';
+import { FarmEndReason, Passed, harvestedText, plantedText, tilledByCellsText, tilledText, wateredText } from './farming';
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { Worn, wornText } from './foodWear';
@@ -41,19 +44,28 @@ import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, knowsTerms, offerText, overText, owesLater, tradedText } from './trades';
 import { spoiledText } from './stores';
+import { loadMap } from './loadMap';
+import { toolBrokeText, toolWornText } from './belt';
+import { Lapsed, MOVED_ASIDE, builtText, lapsedText } from './builds';
 import { TREE_GREW } from './trees';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
 import type { DebtNews, DebtState } from './debt';
 import type { Overdue } from './debts';
+import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
-import { keptSpoiledText } from './kept';
+import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
+import { counterSpoiledText } from './shelves';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
-import { NotDone, notDoneText } from './refusals';
+import { NotDone, inWordsOf, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 import { Spirits, spiritsText } from './workSpeed';
+import { Takings, withTakings } from './takings';
+import { takingsText } from './takingsWords';
+import { Withered, witheredText } from './withered';
+import { WORKS, WorkKind } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -79,6 +91,8 @@ export type LogData =
   // offer; `characters`: both, in that order.
   | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
   | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
+  // A deal at a counter (town-beo.21): `playerId` bought there, or brought what was asked for; `characters`: theirs, and whose the wares or the order were.
+  | { kind: 'dealt'; playerId: string; characters: string[]; counter: string; gave: Side; got: Side }
   // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
   // the day of the chapter; `offer`: the trade it came from.
   | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by: number; offer: string }
@@ -91,8 +105,8 @@ export type LogData =
   | { kind: 'keptLost'; character: string; what: string; count: number }
   // Into and out of their own store (town-3fb.4).
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
-  // A thing's fee paid for the day (town-0jt.3); `thing`: its kind.
-  | (Doer & { kind: 'rented'; thing: string; coins: number })
+  // A thing's fee paid for the day (town-0jt.3); `thing`: its kind; `to`: the character whose it is, if not the town's (town-r1r.4).
+  | (Doer & { kind: 'rented'; thing: string; coins: number; to?: string })
   // A book bought, and one read (town-0jt.2).
   | (Doer & { kind: 'bookBought'; book: string; coins: number })
   | (Doer & { kind: 'bookRead'; book: string })
@@ -123,6 +137,11 @@ export type LogData =
   // weak, or dying, of game time: given as that ends, and as the day does.
   | (Doer & { kind: 'death'; coins: number; what?: string; count?: number })
   | (Doer & { kind: 'unwell'; state: 'weak' | 'dying'; ms: number })
+  // What players built (town-beo): it stands, of which `by` worked on it as it was finished; it was given up, as nobody cared
+  // for it, and what it is `now` (builds.ts); and someone took it down, a site or what stood. `character`: whose it was, if anyone's.
+  | { kind: 'builtUp'; character?: string; what: string; thing: string; by: string[] }
+  | { kind: 'givenUp'; character?: string; what: string; thing: string; now: Lapsed }
+  | (Doer & { kind: 'pulledDown'; what: string; thing: string; site?: true; owner?: string })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -215,8 +234,9 @@ export type EventData =
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
-  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; talking?: boolean }
-  | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number }
+  // `belt`: the tools that were on their belt, by kind, which lie there too (town-p59.6).
+  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean }
+  | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number; spot?: Point }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
       kind: 'stoppedEating';
@@ -229,7 +249,7 @@ export type EventData =
     }
   // Farm work ended: the cell being tilled (town-ryd.2), and of several how many were `asked` for and are done (town-8lk.10); or the tiles within reach sown or reaped,
   // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
-  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number }
+  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number; where?: string; passed?: Passed[] }
   | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
   | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
   // Watering a field ended (town-8lk.11): `tiles` watered; `waiting`: how many cells of it still wait; `spilt`: an open bucket was not empty.
@@ -240,12 +260,32 @@ export type EventData =
   // they carry with it. Cutting a tree ended (town-8lk.2): `count` wood left where it stood; 0: it still stands.
   // `food`, here and on `cooked`: what was made, if not bread or cooked fish (town-eno.9).
   | { kind: 'milled' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
-  | { kind: 'baked'; playerId: string; count: number; reason: CraftEndReason; food?: string }
+  // `book`: where it is told what it is made of, as that ran out.
+  | { kind: 'baked'; playerId: string; count: number; reason: CraftEndReason; food?: string; book?: string }
   // Cooking ended (town-8lk.4): `count` cooked; of the raw fish that was not, `held` are in their arms again and `lies` on the ground.
-  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string }
+  // `raw`: what fish `held` and `lies` are of, where it is not raw fish.
+  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string; raw?: string; book?: string }
   | { kind: 'caught'; playerId: string; what: string; count: number }
+  // Any other work ending, of the kinds that came with building or after (works.ts): what they were `doing`, at which
+  // kind of thing, how much came of it and why it is over, in the words of the work's own module.
+  | { kind: 'worked'; playerId: string; doing: WorkKind; thing?: string; count: number; reason: string; text: string }
+  // A building stands (town-beo.4): told to its owner (`mine`), and to those who worked on it as it was finished.
+  | { kind: 'built'; playerId: string; thingId: string; what: string; mine: boolean }
+  // What they built was left too long (town-b4k.11): what it is, and what becomes of it.
+  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed; coins?: number }
+  // A tool on their belt has a quarter of its life left (town-p59), once; and it broke, and left `scrap` at their feet.
+  | { kind: 'toolWorn'; playerId: string; tool: string }
+  | { kind: 'toolBroke'; playerId: string; tool: string; scrap?: { kind: string; count: number } }
   // A tree grew back where they were (town-8lk.2), and they were moved beside it (forest.ts).
   | { kind: 'treeGrew'; playerId: string }
+  // Something was put up where they were, and they were moved beside it; or the building they were in was taken down.
+  | { kind: 'movedAside'; playerId: string; why: 'putUp' | 'takenDown' }
+  // Something was taken down that was theirs, or in which something of theirs was that is kept for them since (kept.ts).
+  | ({ kind: 'takenDown'; playerId: string } & Omit<TakenDownTold, 'news'>)
+  // What they were paid, or was brought for them (takings.ts); `there`: while they were in the town.
+  | ({ kind: 'takings'; playerId: string; there?: true } & Takings)
+  // Crops of theirs that withered (withered.ts).
+  | ({ kind: 'withered'; playerId: string } & Withered)
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
   // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
@@ -296,7 +336,8 @@ export type EventData =
       asleep?: boolean;
     }
   | { kind: 'outOfView'; viewer: string; other: string }
-  // Perception (town-a4x.7, perception.ts). `direction` and `cells`: where it is from the viewer.
+  // Perception (town-a4x.7, perception.ts). `direction` and `cells`: where it is from the viewer; `spot`: the cell it is on
+  // (town-zy8), missing on events from before it.
   // A line of a conversation the viewer is not in, said within the social zone.
   | {
       kind: 'overheard';
@@ -307,9 +348,10 @@ export type EventData =
       text: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
     }
   // A conversation came within earshot, in the public zone: only that its members are talking.
-  | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number }
+  | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number; spot?: Point }
   // Someone in view went through a door (town-4rn.4): `seen` leaving the viewer's area, or
   // arriving in it; `way`: into the building `place`, or out of it.
   | {
@@ -321,6 +363,7 @@ export type EventData =
       place: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
     }
   // Someone in view started or stopped walking, eating, working, or talking, or fainted or came round.
   | {
@@ -331,6 +374,7 @@ export type EventData =
       was: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
       heading?: string;
       // What lies ahead of a walker, in the viewer's view: a place or thing, or a player.
       towards?: string;
@@ -350,14 +394,18 @@ export type EventData =
       crop?: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
     }
   // Something of use came into view as the viewer moved (town-ntj): the fishing spot, the stand.
   // `since`: the contract that is told of that kind of thing, where it came after `seen` itself.
-  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; direction: string | null; cells: number }
+  // `thing`: in the words of older CLIs. `named`: as one that knows the ground is told it; `room`: the building whose room they
+  // are in, told in place of the cell.
+  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; named?: string; room?: string; direction: string | null; cells: number; spot?: Point }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
-  | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
-  | { kind: 'arrived'; playerId: string; position: Point; destination: Point }
+  | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number; spot?: Point } & DraughtsNews)
+  // `front`: what they stand in front of, if anything (telling.ts, town-zy8.8).
+  | { kind: 'arrived'; playerId: string; position: Point; destination: Point; front?: string }
   // Someone they walked to where they last saw them, not in view from there (town-9uw).
   | { kind: 'notThere'; playerId: string; other: string }
   | {
@@ -614,25 +662,28 @@ type Named = { playerId: string; name: string };
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
-const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
+const SINCE_FARMING = ['ateBread', 'spoiled'];
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
 const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
-const SINCE_FISHING = ['caught', 'fished'];
-const SINCE_WOOD = ['chopped', 'treeGrew'];
-const SINCE_FIELDS = ['watered'];
-const SINCE_FIRE = ['cooked', 'ateCookedFish'];
+const SINCE_FISHING = ['caught'];
+const SINCE_WOOD = ['treeGrew'];
+const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
+const SINCE_SAWMILL = ['takings', 'withered'];
+const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
-// So did `notThere` (town-9uw).
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere'];
+// So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
  */
 export const KIND_SINCE: Record<string, string> = Object.fromEntries([
+  // How work ends (works.ts).
+  ...Object.values(WORKS).map(({ ended, since }) => [ended, since]),
   ...SINCE_EPIC.map((k) => [k, EPIC_CONTRACT]),
   ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
   ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
@@ -644,9 +695,10 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FISHING.map((k) => [k, FISHING_CONTRACT]),
   ...SINCE_WOOD.map((k) => [k, WOOD_CONTRACT]),
   ...SINCE_FIRE.map((k) => [k, FIRE_CONTRACT]),
-  ...SINCE_FIELDS.map((k) => [k, FIELDS_CONTRACT]),
   ...SINCE_HEALTH.map((k) => [k, HEALTH_CONTRACT]),
   ...SINCE_FOODS.map((k) => [k, FOODS_CONTRACT]),
+  ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
+  ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -682,8 +734,8 @@ function knowsEvent(contract: string | undefined, data: EventData) {
 export type TellOptions = { bandsOnly: boolean; contract?: string };
 const OLD_CLI: TellOptions = { bandsOnly: false };
 
-/** A told event's row (with its scores) and what happened. */
-type Raw = { row: Doc<'playerEvents'>; data: EventData };
+/** A told event's row (with its scores) and what happened; `with`: the rows before it that are told in it. */
+type Raw = { row: Doc<'playerEvents'>; data: EventData; with?: Doc<'playerEvents'>[] };
 
 /** An event as one player is told it. */
 export type PlayerEvent = { seq: number; at: number; kind: EventData['kind'] } & Record<string, unknown>;
@@ -816,11 +868,28 @@ async function tellRows(
   rows.forEach((row, i) => {
     const doc = docs[i];
     if (doc && knowsEvent(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data as EventData)) {
-      events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell, today));
-      raw.set(row.seq, { row, data: doc.data as EventData });
+      const all = withEarlier({ row, data: doc.data as EventData }, raw);
+      const told = tellEvent(row.seq, { ...doc, data: all.data }, row.playerId, named, now, tell, today);
+      // In place of those before it.
+      const at = all.with ? events.findIndex((e) => e.seq === all.with!.at(-1)!.seq) : -1;
+      if (at >= 0) raw.delete(events.splice(at, 1)[0].seq);
+      events.push(told);
+      raw.set(row.seq, all);
     }
   });
   return { events, raw };
+}
+
+/** What someone in the town was paid, together with what they were paid before it for the same and are told at the same time: one line, not one for each deal. */
+function withEarlier(last: Raw, raw: ReadonlyMap<number, Raw>): Raw {
+  const { row, data } = last;
+  if (data.kind !== 'takings' || !data.there) return last;
+  for (const before of raw.values()) {
+    if (before.data.kind !== 'takings' || !before.data.there || before.data.for !== data.for || before.row.deliveredAt !== row.deliveredAt) continue;
+    const { news: _, ...sum } = withTakings({ news: 'takings', ...before.data }, data);
+    return { row, data: { ...data, ...sum }, with: [...(before.with ?? []), before.row] };
+  }
+  return last;
 }
 
 /** How near an arrival point a place must be for the player to be at it (approach spots: 2 out). */
@@ -846,13 +915,10 @@ async function addFamiliarity(
         if (await hasOpenCommitmentOf(db, player, 'person', name)) e.familiarOpen = true;
       }
     } else if (e.kind === 'arrived') {
-      places ??=
-        (
-          await db
-            .query('maps')
-            .withIndex('worldId', (q) => q.eq('worldId', worldId))
-            .first()
-        )?.places ?? [];
+      if (!places) {
+        const world = await db.get(worldId);
+        places = (world && (await loadMap(db, world))?.places) ?? [];
+      }
       // Places overlap (the hollow among the cliffs): the nearest one it has memories of.
       const near = places
         .map((p) => ({
@@ -891,6 +957,8 @@ async function addFading(db: DatabaseReader, player: string, events: PlayerEvent
 /** "You have 6 fading memories to go over while you sleep." */
 export const fadingText = (fading: number) => `You have ${fading} fading memories to go over while you sleep.`;
 
+type SeenAt = { direction: string | null; cells: number; spot?: Point };
+
 // An event from the point of view of `me` (the engine id the player had when it happened).
 export function tellEvent(
   seq: number,
@@ -909,6 +977,7 @@ export function tellEvent(
     dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count, ...toldTo(tell.contract, dropped) }, droppedText: droppedText(dropped) } : undefined;
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
+  const withBook = (text: string, book: string | undefined) => (book && isSentToBooks(tell.contract ?? UNVERSIONED_CLI_CONTRACT) ? `${text} ${book}` : text);
   const withFeeling = (feeling: FeelingKind | undefined, who?: string) => {
     const told = feeling && tellsFeelings ? feelingText(feeling, who) : undefined;
     return told ? { feelingText: told } : {};
@@ -919,6 +988,12 @@ export function tellEvent(
     const told = feeling && knows(tell.contract, MOOD_CONTRACT) ? (tellsFeelings ? feelingText : oldFeelingText)(feeling) : undefined;
     return told ? { text: `${text} ${told}`, moodText: told, ...withFeeling(feeling) } : { text };
   };
+  // Where something is: its cell, for a CLI that knows the ground (town-zy8.8); for an older one, and of an event from before
+  // its cell was kept, how far off it was and which way.
+  const ground = knowsGround(tell.contract);
+  const placed = (e: SeenAt): e is SeenAt & { spot: Point } => ground && !!e.spot;
+  const awayFrom = ({ direction, cells }: SeenAt) => ({ distance: cells, direction: direction as Direction | null, near: null });
+  const seenAt = (e: SeenAt) => (placed(e) ? { where: cellText(e.spot) } : { direction: e.direction, cells: e.cells });
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -948,6 +1023,8 @@ export function tellEvent(
         ...base,
         conversationId: data.conversationId,
         with: named(data.author),
+        // Whether the game says it, or a player, whatever they are called (town-b4k).
+        ...(knows(tell.contract, NEW_TOWN_CONTRACT) ? { saidBy: data.author === TOWN_VOICE ? 'town' : 'player' } : {}),
         text: data.text,
         afterLeave: data.leaver === me,
       };
@@ -1004,11 +1081,12 @@ export function tellEvent(
     case 'died': {
       const { at: position, coins, talking } = data;
       const drop = dropping(data.dropped);
-      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText) };
+      const belt = knows(tell.contract, TOOLS_CONTRACT) ? data.belt : undefined;
+      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(belt ? { belt } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText, belt) };
     }
     case 'deathSeen': {
       const who = named(data.other);
-      return { ...base, with: who, direction: data.direction, cells: data.cells, text: `${who.name} died.` };
+      return { ...base, with: who, ...seenAt(data), text: `${who.name} died.` };
     }
     case 'fellAsleep': {
       const drop = dropping(data.dropped);
@@ -1061,8 +1139,12 @@ export function tellEvent(
       };
     // Farm work (town-ryd.2, town-ryd.3): each carries its sentence.
     case 'tilled': {
-      const { x, y, reason, tiles, asked } = data;
+      const { x, y, reason, tiles, asked, where, passed } = data;
       const run = tiles === undefined || asked === undefined ? undefined : { tiles, asked };
+      if (ground && (where || passed)) {
+        const told = { ...(where ? { where } : {}), ...(passed ? { passed } : {}) };
+        return { ...base, position: { x, y }, reason, ...run, ...told, text: tilledByCellsText(reason, { ...(run ?? { tiles: 1, asked: 1 }), ...told }) };
+      }
       return { ...base, position: { x, y }, reason, ...run, text: tilledText(reason, run) };
     }
     case 'planted':
@@ -1085,18 +1167,46 @@ export function tellEvent(
     case 'chopped':
       return { ...base, count: data.count, reason: data.reason, text: choppedText(data.count, data.reason) };
     case 'cooked': {
-      const { count, reason, held, lies, food } = data;
-      if (food) return { ...base, food, count, reason, text: cookedFoodText(count, reason, food) };
-      return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies) };
+      const { count, reason, held, lies, food, raw } = data;
+      if (food) return { ...base, food, count, reason, text: withBook(cookedFoodText(count, reason, food), data.book) };
+      return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies, raw) };
     }
+    case 'worked': {
+      const { doing, thing, count, reason, text } = data;
+      return { ...base, doing, ...(thing ? { thing } : {}), count, reason, text };
+    }
+    case 'built':
+      return { ...base, thingId: data.thingId, what: data.what, mine: data.mine, text: builtText(data.what, data.mine) };
+    case 'lapsed': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: lapsedText(told.what, told.now, told) };
+    }
+    case 'toolWorn':
+      return { ...base, tool: data.tool, text: toolWornText(data.tool) };
+    case 'toolBroke':
+      return { ...base, tool: data.tool, ...(data.scrap ? { scrap: data.scrap } : {}), text: toolBrokeText(data.tool, data.scrap) };
     case 'treeGrew':
       return { ...base, text: TREE_GREW };
+    case 'movedAside':
+      return { ...base, why: data.why, text: MOVED_ASIDE[data.why] };
+    case 'takenDown': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: takenDownText(told) };
+    }
+    case 'takings': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: takingsText(told) };
+    }
+    case 'withered': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: witheredText(told) };
+    }
     case 'caught':
       return { ...base, what: data.what, count: data.count, text: caughtText(data.count) };
     case 'milled':
       return { ...base, count: data.count, reason: data.reason, text: milledText(data.count, data.reason) };
     case 'baked':
-      return { ...base, ...(data.food ? { food: data.food } : {}), count: data.count, reason: data.reason, text: bakedText(data.count, data.reason, data.food) };
+      return { ...base, ...(data.food ? { food: data.food } : {}), count: data.count, reason: data.reason, text: withBook(bakedText(data.count, data.reason, data.food), data.book) };
     case 'ateBread':
     case 'ateCookedFish':
     case 'ateFood': {
@@ -1117,6 +1227,7 @@ export function tellEvent(
     // Only in the history (its `to` is empty): never in a player's list.
     case 'sold':
     case 'traded':
+    case 'dealt':
     case 'debtMade':
     case 'debtPaid':
     case 'debtMoved':
@@ -1143,6 +1254,9 @@ export function tellEvent(
     case 'foodEaten':
     case 'death':
     case 'unwell':
+    case 'builtUp':
+    case 'givenUp':
+    case 'pulledDown':
     case 'dayEnded':
       return base;
     case 'tradeOffer': {
@@ -1172,7 +1286,7 @@ export function tellEvent(
       return { ...base, ...told, text: chapterText(data) };
     }
     case 'storeSpoiled':
-      return { ...base, store: data.store, what: data.what, count: data.count, text: spoiledText(data.what, data.count) };
+      return { ...base, store: data.store, what: data.what, count: data.count, text: (data.store === COUNTER ? counterSpoiledText : spoiledText)(data.what, data.count) };
     case 'keptSpoiled':
       return { ...base, what: data.what, count: data.count, text: keptSpoiledText(data.what, data.count) };
     case 'notDone': {
@@ -1186,8 +1300,7 @@ export function tellEvent(
         ...base,
         with: named(data.other),
         position: data.position,
-        distance: data.distance,
-        direction: data.direction,
+        ...(ground ? { where: cellText(data.position) } : { distance: data.distance, direction: data.direction }),
         status: data.status,
         ...(data.role ? { role: data.role } : {}),
         ...(data.withPlayer
@@ -1209,16 +1322,14 @@ export function tellEvent(
         speaker: named(data.author),
         members: data.members.filter((m) => m !== data.author).map(named),
         text: data.text,
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
       };
     case 'talkingNearby':
       return {
         ...base,
         conversationId: data.conversationId,
         members: data.members.map(named),
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
       };
     case 'door': {
       const who = named(data.other);
@@ -1233,8 +1344,7 @@ export function tellEvent(
         way: data.way,
         seen: data.seen,
         place: data.place,
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         text: `${who.name} ${did}.`,
       };
     }
@@ -1244,8 +1354,7 @@ export function tellEvent(
         with: named(data.other),
         activity: seenDoing(tell.contract, data.activity),
         was: seenDoing(tell.contract, data.was),
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         ...(data.heading ? { heading: data.heading } : {}),
         ...(data.towardsPlayer
           ? { towards: data.towardsPlayer === me ? 'you' : named(data.towardsPlayer).name }
@@ -1263,14 +1372,13 @@ export function tellEvent(
     case 'draughtsNews': {
       const members = data.members.map(named);
       const winner = data.what === 'over' && data.winner ? named(data.winner).name : undefined;
-      const at = data.direction ? `${data.cells} ${data.cells === 1 ? 'cell' : 'cells'} ${data.direction}` : 'right here';
+      const at = placed(data) ? ` at ${cellText(data.spot)}` : ` (${whereIs(awayFrom(data))})`;
       return {
         ...base,
         what: data.what,
         members,
         ...(winner ? { winner } : {}),
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         text: draughtsNewsText(data, members.map((m) => m.name), winner, at),
       };
     }
@@ -1280,13 +1388,17 @@ export function tellEvent(
         thingId: data.thingId,
         thing: data.thing,
         change: data.change,
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         ...(data.change === 'ripe' ? { text: `${data.thing.charAt(0).toUpperCase()}${data.thing.slice(1)} is ripe.` } : {}),
       };
     case 'seen': {
-      const { thingId, thing, direction, cells } = data;
-      return { ...base, thingId, thing, direction, cells, text: `You see ${thing}, ${whereIs({ distance: cells, direction: direction as Direction | null, near: null })}.` };
+      const { thingId, named: called, room } = data;
+      if (ground && called) {
+        const where = room ? `in ${room}` : placed(data) ? `at ${cellText(data.spot)}` : whereIs(awayFrom(data));
+        return { ...base, thingId, thing: called, ...(room ? { room } : seenAt(data)), text: `You see ${called}${room || placed(data) ? ' ' : ', '}${where}.` };
+      }
+      const thing = inWordsOf(tell.contract, data.thing);
+      return { ...base, thingId, thing, ...seenAt(data), text: `You see ${thing}${placed(data) ? ` at ${cellText(data.spot)}` : `, ${whereIs(awayFrom(data))}`}.` };
     }
     case 'joining':
       return { ...base, conversationId: data.conversationId, with: named(data.joiner) };
@@ -1320,7 +1432,7 @@ export function tellEvent(
         members: data.remaining.filter((m) => m !== me).map(named),
       };
     case 'arrived':
-      return { ...base, position: data.position, destination: data.destination };
+      return { ...base, position: data.position, destination: data.destination, ...(ground && data.front ? { front: data.front } : {}) };
     case 'notThere': {
       const other = named(data.other);
       return { ...base, with: other, text: `${other.name} is not in view here now.` };
@@ -1578,12 +1690,14 @@ async function recordDelivery(
     if (f.data.kind === 'inView') await noteHere(db, player, f.data.other, now);
   }
   for (const [i, f] of fresh.entries()) {
-    await db.patch(f.row._id, {
-      novelty: novelty[i],
-      ...(f.row.score ? { final: f.row.score.base * novelty[i] } : {}),
-      deliveredAt: now,
-      woke: f.woke,
-    });
+    for (const row of [...(f.with ?? []), f.row]) {
+      await db.patch(row._id, {
+        novelty: novelty[i],
+        ...(row.score ? { final: row.score.base * novelty[i] } : {}),
+        deliveredAt: now,
+        woke: f.woke,
+      });
+    }
   }
 }
 

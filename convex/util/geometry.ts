@@ -6,6 +6,24 @@ export function distance(p0: Point, p1: Point): number {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
+type Cells = ReadonlyArray<readonly number[]>;
+const boxes = new WeakMap<Cells, { left: number; right: number; top: number; bottom: number }>();
+/**
+ * How far a point is from the box round some cells: from none of them is it nearer than that. To be asked before each of the cells
+ * is, as a wood has thousands and is mostly far off. The box is worked out once for a list of cells, which must not change.
+ */
+export function boxDistance(cells: Cells, { x, y }: Point): number {
+  let box = boxes.get(cells);
+  if (!box) {
+    box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+    for (const [cx, cy] of cells) {
+      box = { left: Math.min(box.left, cx), right: Math.max(box.right, cx), top: Math.min(box.top, cy), bottom: Math.max(box.bottom, cy) };
+    }
+    boxes.set(cells, box);
+  }
+  return distance({ x, y }, { x: Math.min(Math.max(x, box.left), box.right), y: Math.min(Math.max(y, box.top), box.bottom) });
+}
+
 export function pointsEqual(p0: Point, p1: Point): boolean {
   return p0.x == p1.x && p0.y == p1.y;
 }
@@ -42,6 +60,10 @@ export function pathPosition(
     const segmentStart = queryPath(path, i);
     const segmentEnd = queryPath(path, i + 1);
     if (segmentStart.t <= time && time <= segmentEnd.t) {
+      // A segment too short to take any time (a rounding error long): it is over as it begins.
+      if (segmentStart.t === segmentEnd.t) {
+        return { position: segmentEnd.position, facing: segmentStart.facing, velocity: 0 };
+      }
       const interp = (time - segmentStart.t) / (segmentEnd.t - segmentStart.t);
       return {
         position: {

@@ -9,10 +9,9 @@ import {
 } from './_generated/server';
 import { v } from 'convex/values';
 import schema from './schema';
-import { DELETE_BATCH_SIZE } from './constants';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 import { insertInput } from './aiTown/insertInput';
-import { detectMismatchedLLMProvider, fetchEmbedding } from './util/llm';
+import { fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
@@ -24,16 +23,26 @@ import { CHEST, storeHolds } from './aiTown/stores';
 import { groundProblem } from './aiTown/farming';
 import { CROPS, soilStateValidator } from './aiTown/soil';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
-import { FIRE_PIT } from './aiTown/fires';
+import { rowsNow } from './aiTown/asOf';
+import { BUILDS } from './aiTown/builds';
+import { whyNotThere } from './aiTown/ground';
+import { loadMap } from './aiTown/loadMap';
+import { placedId } from './aiTown/placed';
+import { loadSoil } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
+import { isTool } from './aiTown/tools';
 import { isTree } from './aiTown/trees';
 import { waterEdge } from './aiTown/water';
+import { WORN_OUT } from './aiTown/wear';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
 import { dayOf, loadChapter } from './aiTown/chapter';
-import { newCharacter } from './auth';
+import { HOST_KEEPS, isOldEdition } from './aiTown/edition';
+import { humansOf, startTownAgain } from './startAgain';
+import { deleteBatch } from './util/deleteBatch';
+import { validatePlayerName } from './util/playerToken';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -44,29 +53,17 @@ export const wipeAllTables = internalMutation({
       if (excludedTables.includes(tableName as TableNames)) {
         continue;
       }
-      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, cursor: null });
+      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName });
     }
   },
 });
 
+// Deletes a table, a batch at a time.
 export const deletePage = internalMutation({
-  args: {
-    tableName: v.string(),
-    cursor: v.union(v.string(), v.null()),
-  },
-  handler: async (ctx, args) => {
-    const results = await ctx.db
-      .query(args.tableName as TableNames)
-      .paginate({ cursor: args.cursor, numItems: DELETE_BATCH_SIZE });
-    for (const row of results.page) {
-      await ctx.db.delete(row._id);
-    }
-    if (!results.isDone) {
-      await ctx.scheduler.runAfter(0, internal.testing.deletePage, {
-        tableName: args.tableName,
-        cursor: results.continueCursor,
-      });
-    }
+  args: { tableName: v.string(), from: v.optional(v.number()) },
+  handler: async (ctx, { tableName, from }) => {
+    const last = await deleteBatch(ctx.db, tableName as TableNames, { from });
+    if (last !== undefined) await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, from: last });
   },
 });
 
@@ -180,7 +177,7 @@ export const randomPositions = internalMutation({
       await insertInput(ctx, world._id, 'moveTo', {
         playerId: player.id,
         destination: {
-          x: 1 + Math.floor(Math.random() * (map.width - 2)),
+          x: 1 + Math.floor(Math.random() * ((map.townWidth ?? map.width) - 2)),
           y: 1 + Math.floor(Math.random() * (map.height - 2)),
         },
       });
@@ -307,10 +304,10 @@ export const setBought = internalMutation({
   },
 });
 
-// For tests and trials on a map without one: a stand, a chest, a board or a fire pit on one tile out in the town, or
+// For tests and trials on a map without one: a stand, a chest or a board on one tile out in the town, or
 // moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`, `testing:placeChest`,
-// `testing:placeBoard`, `testing:placeFirePit`. The town map has its own of each (town-3fb.9), and there this refuses.
-// It blocks its tile. The page draws a chest or a fire pit put there this way; of a stand or a board only the top, and
+// `testing:placeBoard`. The town map has its own of each (town-3fb.9), and there this refuses.
+// It blocks its tile. The page draws a chest put there this way; of a stand or a board only the top, and
 // only while someone is behind it. The next `map:refresh` takes it away.
 type Tile = { x: number; y: number };
 async function mapForTrial(ctx: MutationCtx, kind: string) {
@@ -329,7 +326,9 @@ async function mapForTrial(ctx: MutationCtx, kind: string) {
   if (others.some((t) => t.kind === kind)) {
     throw new Error(`The map has a ${kind} of its own`);
   }
-  const isOpen = ({ x, y }: Tile) => [x, y].every(Number.isInteger) && groundOf(map, undefined)(x, y) && inMainArea(map, { x, y });
+  // Not where players have put something up.
+  const now = (await mapOf(ctx.db, worldId))!;
+  const isOpen = ({ x, y }: Tile) => [x, y].every(Number.isInteger) && groundOf(now, undefined)(x, y) && inMainArea(now, { x, y });
   return { trial, worldId, map, others, isOpen };
 }
 async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: Tile) {
@@ -351,8 +350,42 @@ export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) 
 export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
 /** The bookshelf (town-0jt.2): one tile, as the others. */
 export const placeBookshelf = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOOKSHELF, args) });
-/** The fire pit (town-8lk.3): one tile, as the others. */
-export const placeFirePit = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, FIRE_PIT, args) });
+
+/** The map as it is now, with what players have put up on it. */
+async function mapOf(db: DatabaseReader, worldId: Id<'worlds'>) {
+  const world = await db.get(worldId);
+  return world && loadMap(db, world);
+}
+
+// For tests and playtests (town-beo): something that players build stands on open grass from now on, by the rule that holds for
+// theirs: `npx convex run testing:place '{"kind":"smithy","x":30,"y":20,"name":"Sam"}'`; (x, y) is its top left cell. `name`: the
+// character whose it is, in the town or not; a fire pit is nobody's. `site`: it is only being built there. `gone`: what
+// is there is taken down. A `map:refresh` leaves it.
+export const place = internalMutation({
+  args: { kind: v.string(), ...onTile, name: v.optional(v.string()), site: v.optional(v.boolean()), gone: v.optional(v.boolean()) },
+  handler: async (ctx, { name, ...placed }) => {
+    const { kind, x, y, gone } = placed;
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const character = name === undefined ? undefined : (await ctx.db.query('characters').collect()).find((c) => c.name === name);
+    if (name !== undefined && !character) {
+      throw new Error(`No character named ${name}`);
+    }
+    const world = await ctx.db.get(worldId);
+    const map = await mapOf(ctx.db, worldId);
+    if (!world || !map) {
+      throw new Error('The world has no map');
+    }
+    if (gone) {
+      if (!map.things?.some((t) => t.id === placedId(kind, x, y))) throw new Error(`There is no ${kind} with its corner on (${x}, ${y})`);
+    } else {
+      const { soil } = rowsNow({ soil: await loadSoil(ctx.db, world) }, world.clock);
+      const whyNot = whyNotThere({ kind, x, y, owned: !!character }, { map, soil });
+      if (whyNot) throw new Error(whyNot);
+    }
+    await insertInput(ctx, worldId, 'setPlaced', { ...placed, ...(character && BUILDS[kind]?.owned ? { owner: { character: character._id, name: character.name } } : {}) });
+  },
+});
 
 // For tests and trials on a map without one: a fishing spot (town-8lk.1), or moved there:
 // `npx convex run testing:placeFishingSpot '{"x":30,"y":20}'`. It is two tiles of open ground, each next to open
@@ -522,7 +555,7 @@ export const clearFeelings = internalMutation({
 // For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
 // of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
 // or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6) and raw fish: the share of the time it keeps
-// that has gone, from 0 (just made) to just under 1 (about to spoil).
+// that has gone, from 0 (just made) to just under 1 (about to spoil). `wear`, for a tool (town-p59.6): from 0 to under 100.
 export const placeStack = internalMutation({
   args: {
     kind: v.string(),
@@ -531,8 +564,9 @@ export const placeStack = internalMutation({
     y: v.optional(v.number()),
     name: v.optional(v.string()),
     age: v.optional(v.number()),
+    wear: v.optional(v.number()),
   },
-  handler: async (ctx, { kind, count, x, y, name, age }) => {
+  handler: async (ctx, { kind, count, x, y, name, age, wear }) => {
     if (!isStackKind(kind)) {
       throw new Error(`No such kind of stack: ${kind}. Kinds: ${Object.keys(STACK_KINDS).join(', ')}`);
     }
@@ -543,7 +577,10 @@ export const placeStack = internalMutation({
     if (age !== undefined && (keepsMs === undefined || !(age >= 0 && age < 1))) {
       throw new Error(keepsMs === undefined ? `${kind} never spoils, so it has no age` : 'An age is from 0 to just under 1');
     }
-    const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}) };
+    if (wear !== undefined && !(isTool(kind) && wear >= 0 && wear < WORN_OUT)) {
+      throw new Error(isTool(kind) ? `Wear is from 0 to just under ${WORN_OUT}` : `${kind} never wears`);
+    }
+    const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}), ...(wear ? { wear } : {}) };
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
     if (name !== undefined) {
@@ -570,10 +607,7 @@ export const placeStack = internalMutation({
     if (spills(kind)) {
       throw new Error(`${kind} can't lie on the ground: give a player (name)`);
     }
-    const map = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', worldId))
-      .unique();
+    const map = await mapOf(ctx.db, worldId);
     const onGrid = Number.isInteger(x) && Number.isInteger(y);
     if (!map || !onGrid || !groundOf(map, areaAt(map.areas, { x, y })?.id)(x, y)) {
       throw new Error(`Nothing can lie on (${x}, ${y})`);
@@ -592,10 +626,7 @@ export const setContents = internalMutation({
   handler: async (ctx, { id, goods, ...held }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
-    const map = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', worldId))
-      .unique();
+    const map = await mapOf(ctx.db, worldId);
     const holders = (map?.things ?? []).filter((t) => t.kind in CONTAINERS);
     const thing = holders.find((t) => t.id === id);
     if (!thing) {
@@ -637,10 +668,7 @@ export const setSoil = internalMutation({
     }
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
-    const map = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', worldId))
-      .unique();
+    const map = await mapOf(ctx.db, worldId);
     if (!map) {
       throw new Error('The world has no map');
     }
@@ -724,7 +752,7 @@ export const startOver = internalMutation({
       });
     }
     for (const tableName of REMEMBERED) {
-      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, cursor: null });
+      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName });
     }
     return { status: 'queued' as const, characters: characters.length };
   },
@@ -742,56 +770,6 @@ export const startedOver = internalQuery({
   },
 });
 
-// What `startAgain` does with each table (town-3fb): `kept`, who may play and who they are, and what is not
-// the town's; `cleared`, the town and all its past. The type checker asks for a row for a new table.
-export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
-  // Who may play, their characters (each as if new: `newCharacter`), and their sign-ins.
-  approvedEmails: 'kept',
-  characters: 'kept',
-  sessions: 'kept',
-  retiredRefreshTokens: 'kept',
-  pairings: 'kept',
-  codeAttempts: 'kept',
-  formKeys: 'kept',
-  accessListSync: 'kept',
-  hostLog: 'kept',
-  // Of no town: the background music, and the embeddings of texts, by the text's hash.
-  music: 'kept',
-  embeddingsCache: 'kept',
-
-  // The world, and what runs it.
-  worlds: 'cleared',
-  worldStatus: 'cleared',
-  maps: 'cleared',
-  playerDescriptions: 'cleared',
-  agentDescriptions: 'cleared',
-  boards: 'cleared',
-  draughtsGames: 'cleared',
-  inputs: 'cleared',
-  engines: 'cleared',
-  // What happened in it, and what each was told.
-  messages: 'cleared',
-  archivedPlayers: 'cleared',
-  archivedConversations: 'cleared',
-  archivedAgents: 'cleared',
-  participatedTogether: 'cleared',
-  trades: 'cleared',
-  gameEvents: 'cleared',
-  playerEvents: 'cleared',
-  listeners: 'cleared',
-  wakeLog: 'cleared',
-  activityLog: 'cleared',
-  // What characters remember, whom they know, what is no longer news to them, and their time in the town.
-  playerMemories: 'cleared',
-  playerMemoryEmbeddings: 'cleared',
-  playerMemoryCues: 'cleared',
-  townClocks: 'cleared',
-  familiarity: 'cleared',
-  habituation: 'cleared',
-  memories: 'cleared',
-  memoryEmbeddings: 'cleared',
-};
-
 // For a host, before the first chapter: `npx convex run testing:startAgain '{"confirm":"clear the town"}'`.
 // A new town: the world, its history, what everyone remembers, holds and is owed are cleared. Approved emails,
 // sign-ins and characters (name, look, persona) are kept, and each character comes in as a new one does. Refused
@@ -802,52 +780,31 @@ export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
 export const startAgain = internalMutation({
   args: { confirm: v.literal('clear the town'), withPlayers: v.optional(v.boolean()) },
   handler: async (ctx, { withPlayers }) => {
-    // As `init` will: better refused now than with everything cleared.
-    detectMismatchedLLMProvider();
-    const worlds = await ctx.db.query('worlds').collect();
-    const inTown = worlds.flatMap((w) => w.players).filter((p) => p.human).length;
+    const inTown = humansOf(await ctx.db.query('worlds').collect()).length;
     if (inTown && !withPlayers) {
       throw new Error(`${inTown} CLI player(s) are still in the town: have them leave first (town quit), or pass "withPlayers":true`);
     }
-    // A step under way finds its engine stopped, and saves nothing.
-    for (const engine of await ctx.db.query('engines').collect()) {
-      await ctx.db.patch(engine._id, { running: false, generationNumber: engine.generationNumber + 1 });
-    }
-    for (const status of await ctx.db.query('worldStatus').collect()) await ctx.db.delete(status._id);
-    for (const world of worlds) await ctx.db.delete(world._id);
-    const characters = await ctx.db.query('characters').collect();
-    for (const character of characters) await ctx.db.replace(character._id, newCharacter(character));
-    const tables = Object.keys(STARTING_AGAIN).filter((t) => STARTING_AGAIN[t as TableNames] === 'cleared');
-    await ctx.scheduler.runAfter(0, internal.testing.clearBefore, { tables, before: Date.now() + 1 });
-    return { status: 'queued' as const, characters: characters.length, playersTakenOut: inTown };
+    return { status: 'queued' as const, ...(await startTownAgain(ctx, HOST_KEEPS)) };
   },
 });
 
-// The rows of these tables made before then go, a batch at a time, one table after another; then there is a world.
-// Only those from before: a second run that ends after the first leaves the first one's new world alone.
-export const clearBefore = internalMutation({
-  args: { tables: v.array(v.string()), before: v.number() },
-  handler: async (ctx, { tables, before }) => {
-    let [left, room] = [tables, DELETE_BATCH_SIZE];
-    while (left.length && room) {
-      const rows = await ctx.db
-        .query(left[0] as TableNames)
-        .withIndex('by_creation_time', (q) => q.lt('_creationTime', before))
-        .take(room);
-      for (const row of rows) await ctx.db.delete(row._id);
-      if (rows.length < room) left = left.slice(1);
-      room -= rows.length;
-    }
-    if (left.length) await ctx.scheduler.runAfter(0, internal.testing.clearBefore, { tables: left, before });
-    else await ctx.scheduler.runAfter(0, internal.init.default, { numAgents: 0 });
-  },
+// For a host: the characters whose names are not allowed any more, and why: `npx convex run testing:namesNotAllowed`. The rule is asked
+// as a character is made, so those made before it stay as they are (town-b4k). It changes nothing.
+export const namesNotAllowed = internalQuery({
+  args: {},
+  handler: async (ctx) =>
+    (await ctx.db.query('characters').collect()).flatMap(({ name, owner }) => {
+      const why = validatePlayerName(name);
+      return why === null ? [] : [{ name, owner, why }];
+    }),
 });
 
-// Whether startAgain has finished: there is a world again, which is made last. `since`: when it was made.
+// Whether the town has started again, for a host or for a new edition: there is a world of this edition, which is
+// made last. `since`: when it was made.
 export const startedAgain = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const world = await ctx.db.query('worldStatus').first();
+    const world = (await ctx.db.query('worldStatus').collect()).find((w) => w.isDefault && !isOldEdition(w));
     return world ? { done: true, since: new Date(world._creationTime).toISOString() } : { done: false };
   },
 });

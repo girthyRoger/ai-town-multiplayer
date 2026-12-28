@@ -1,45 +1,16 @@
 // What the database and the queue take of debts (epic town-g8u): it checks each write and each input against
 // their validators, which the tests elsewhere, on plain data, do not.
-import { boardFields, boardWritingValidator } from './board';
+import type { Id } from '../_generated/dataModel';
+import { boardFields, boardWritingValidator, withWaiting } from './board';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
+import { townOf } from './command';
+import { payTo } from './debts';
 import { inputs } from './inputs';
+import { coinsWaiting } from './kept';
 import { endedOfferValidator } from './trades';
+import { wrong, wrongFields } from './validated.forTests';
 import { serializedWorld } from './world';
-
-/** Where a value is not what a validator takes, as Convex checks it: undefined is a field that is not there. */
-function wrong(validator: any, value: any, at = ''): string[] {
-  switch (validator.kind) {
-    case 'any':
-      return [];
-    case 'union': {
-      const tries = validator.members.map((m: any) => wrong(m, value, at));
-      return tries.some((t: string[]) => !t.length) ? [] : [`${at}: none of the union`, ...tries.flat()];
-    }
-    case 'literal':
-      return value === validator.value ? [] : [`${at}: ${JSON.stringify(value)}`];
-    case 'array':
-      return Array.isArray(value) ? value.flatMap((v, i) => wrong(validator.element, v, `${at}[${i}]`)) : [`${at}: no array`];
-    case 'object':
-      return typeof value === 'object' && value ? wrongFields(validator.fields, value, at) : [`${at}: no object`];
-    case 'float64':
-      return typeof value === 'number' ? [] : [`${at}: no number`];
-    case 'boolean':
-    case 'string':
-      return typeof value === validator.kind ? [] : [`${at}: no ${validator.kind}`];
-    case 'id':
-      return typeof value === 'string' ? [] : [`${at}: no id`];
-    default:
-      return [`${at}: a ${validator.kind}, which this test does not know`];
-  }
-}
-function wrongFields(fields: Record<string, any>, value: any, at = ''): string[] {
-  const extra = Object.keys(value).filter((k) => value[k] !== undefined && !Object.hasOwn(fields, k)).map((k) => `${at}.${k}: not in the validator`);
-  return [
-    ...extra,
-    ...Object.entries(fields).flatMap(([k, field]) => (value[k] === undefined ? (field.isOptional === 'optional' ? [] : [`${at}.${k}: missing`]) : wrong(field, value[k], `${at}.${k}`))),
-  ];
-}
 
 const PLAYERS = [
   { id: 'p:1', coins: 1 },
@@ -92,6 +63,21 @@ test('all that is saved of debts, of what is kept and of the board passes the va
   send('collect', { playerId: 'p:2', kind: 'flour', count: 1 }, "Can't collect: nothing");
   send('forgetCharacter', { character: 'human p:1' });
   expect([...seen].sort()).toEqual(['character', 'coins', 'items', 'news', 'outstanding', 'overdue', 'paid', 'paidLate', 'spoiled', 'told', 'told notPaid', 'told overdue', 'told paid', 'told unpaid', 'told youPaid', 'unpaid']);
+});
+
+test('what is paid to someone away since an earlier chapter, or before the first, is there as they come back, and on the board until then (town-r1r.4)', () => {
+  const back = { name: 'Cy', character: 'f1', description: '', tokenIdentifier: 'cy' };
+  /** What they have at the board, and once they are back; `left`: what they left with, and when. */
+  const has = (left: { coins: number; chapter?: { id: number } }, chapter?: typeof CHAPTER) => {
+    const t = coinsTown([{ id: 'p:9' }], { world: { ...(chapter ? { chapter } : {}) } });
+    payTo({ world: townOf(t.game, 0).world, players: () => [] }, 'cy', 3);
+    const [{ coins: told }] = withWaiting([{ _id: 'cy' as Id<'characters'>, ...left }], coinsWaiting(t.game.world.serialize().kept ?? []));
+    t.input('join', { ...back, ...left });
+    return [told, [...t.game.world.players.values()].find((p) => p.human === 'cy')!.coins];
+  };
+  expect(has({ coins: 4, chapter: { id: 5 } }, CHAPTER)).toEqual([7, 7]);
+  expect(has({ coins: 4, chapter: { id: 2 } }, CHAPTER)).toEqual([3, 3]);
+  expect(has({ coins: 4 })).toEqual([7, 7]);
 });
 
 test('what was stored and queued before there were debts still passes, and is saved without any of their fields', () => {

@@ -15,7 +15,7 @@ import { SHIELDS, activityIn } from './commitment';
 import { endsActivity } from './salience';
 import { DAY_MS } from './clock';
 import { feesPaid } from './coinsTown.forTests';
-import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
 import { FARMING_CONTRACT, FIRE_CONTRACT, REST_CONTRACT } from '../contract';
@@ -115,7 +115,7 @@ describe('water (town-ryd.4)', () => {
   });
 
   test('on the town map water is reached from the banks of the pond, the stream and the lake, and from the bridge; seen from as far as its place, never from a room (criteria 1, 4, 19)', () => {
-    const map = defaultWorldMap();
+    const map = oldTown();
     // On the bridge, the stream north of it.
     expect(waterInReach(map, { position: { x: 25, y: 26 } })).toEqual({ x: 25, y: 25 });
     expect(waterInReach(map, { position: { x: 21, y: 15 } })).toBeDefined();
@@ -270,11 +270,11 @@ describe('baking (town-ryd.6)', () => {
       expect(t.p('p:1').crafting).toBeUndefined();
       return [t.told()[0], t.p('p:1').carrying?.count, t.held('oven:1')];
     };
-    expect(bake({ flour: 9, water: 3 })).toEqual(['You baked 3 bread. The water ran out.', 3, { id: 'oven:1', flour: 6 }]);
-    expect(bake({ flour: 1, water: 3 })).toEqual(['You baked 1 bread. The flour ran out.', 1, { id: 'oven:1', water: 2 }]);
-    expect(bake({ flour: 2, water: 2 })).toEqual(['You baked 2 bread. The flour and the water ran out.', 2, undefined]);
-    expect(bake(full, { count: 2 })).toEqual(['You baked 2 bread, as many as you set out to.', 2, { id: 'oven:1', flour: 23, water: 23 }]);
-    expect(bake(full, {}, { kind: 'bread', count: 2 })).toEqual(['You baked 3 bread. You carry as much bread as you can.', 5, { id: 'oven:1', flour: 22, water: 22 }]);
+    expect(bake({ flour: 9, water: 3 })).toEqual(['You baked 3 bread. The water ran out.', 3, { id: 'oven:1', flour: 6, wear: 3 }]);
+    expect(bake({ flour: 1, water: 3 })).toEqual(['You baked 1 bread. The flour ran out.', 1, { id: 'oven:1', water: 2, wear: 1 }]);
+    expect(bake({ flour: 2, water: 2 })).toEqual(['You baked 2 bread. The flour and the water ran out.', 2, { id: 'oven:1', wear: 2 }]);
+    expect(bake(full, { count: 2 })).toEqual(['You baked 2 bread, as many as you set out to.', 2, { id: 'oven:1', flour: 23, water: 23, wear: 2 }]);
+    expect(bake(full, {}, { kind: 'bread', count: 2 })).toEqual(['You baked 3 bread. You carry as much bread as you can.', 5, { id: 'oven:1', flour: 22, water: 22, wear: 3 }]);
   });
 
   test('a loaf just baked brings the age of the bread carried down, by how many there are (town-8lk.8 criterion 1)', () => {
@@ -293,7 +293,7 @@ describe('baking (town-ryd.6)', () => {
     expect(t.p('p:1').energy!.value).toBe(t.p('p:2').energy!.value);
     t.input('moveTo', { playerId: 'p:1', destination: null });
     expect(t.p('p:1').carrying).toMatchObject({ kind: 'bread', count: 1 });
-    expect(t.held('oven:1')).toEqual({ id: 'oven:1', flour: 24, water: 24 });
+    expect(t.held('oven:1')).toEqual({ id: 'oven:1', flour: 24, water: 24, wear: 1 });
     expect(t.told()).toEqual(['You baked 1 bread. You stopped.']);
     t.input('bake', { playerId: 'p:1' });
     t.pass(1000);

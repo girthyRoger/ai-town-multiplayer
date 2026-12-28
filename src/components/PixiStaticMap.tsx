@@ -8,11 +8,12 @@ import tinyShore from '../../data/animations/tiny-shore.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
 import { treeOf } from '../../convex/aiTown/trees.ts';
+import { Region, changedCells, felledTrees, tilesAt } from '../ground.ts';
 import { loadArt } from '../hooks/useArt.ts';
 
 // The town's art is built from the licensed Tiny Farm RPG pack by `npm run art` into
 // /ai-town/assets/tiny/ (never committed); data/animations/*.json hold only frame positions.
-const animations: Record<string, { spritesheet: any; url: string }> = {
+export const MAP_SHEETS: Record<string, { spritesheet: any; url: string }> = {
   'tiny-waterfall.json': {
     spritesheet: tinyWaterfall,
     url: '/ai-town/assets/tiny/tiny-waterfall.png',
@@ -46,11 +47,13 @@ function stumpOf({ w, h, animation }: { w: number; h: number; animation: string 
   return stump;
 }
 
-// Shows each tree of a drawn map as it is: standing, or felled.
-const showTrees = new WeakMap<PIXI.Container, (felled: ReadonlySet<string>) => void>();
+// The trees that are felled, and how each looks now (src/ground.ts).
+type Felled = ReturnType<typeof felledTrees>;
+// Shows a drawn map as it is now: its trees, and the ground that is other than it was drawn.
+const showAsNow = new WeakMap<PIXI.Container, (map: WorldMap, felled: Felled) => void>();
 
 // Map sprites play at 6 frames a second (60 fps ticker).
-const SPRITE_SPEED = 0.1;
+export const SPRITE_SPEED = 0.1;
 
 // Tiles that animate in place: atlas index -> its frames. The shore's water line rises and falls
 // (the pack's 4 frames of its grass-water edge set), a little over 3 frames a second.
@@ -72,14 +75,13 @@ function tileAnimationTextures(): Map<number, { textures: PIXI.Texture[]; speed:
   return out;
 }
 
-// A rectangle of the map's cells, edges included. The grid holds the town and, east of it, the
-// rooms inside buildings (town-4rn.4); only one of them is ever drawn, so no zoom or pan can show
-// another: remount (a new `key`) to draw a different region.
-export type Region = { x0: number; y0: number; x1: number; y1: number };
-
+// The grid holds the town and, east of it, the rooms inside buildings (town-4rn.4); only one of them, the
+// `region`, is ever drawn, so no zoom or pan can show another: remount (a new `key`) to draw a different one.
+//
+// Its children are drawn over its tiles and under its trees (Placed.tsx), so that a tree in front of a building that a player put
+// up is over it, as it is over one of the map's own.
 export const PixiStaticMap = PixiComponent('StaticMap', {
-  // `felled`: the ids of the trees that are felled now.
-  create: (props: { map: WorldMap; region: Region; felled: ReadonlySet<string>; [k: string]: any }) => {
+  create: (props: { map: WorldMap; region: Region; felled: Felled; [k: string]: any }) => {
     const map = props.map;
     const region = props.region;
     const inRegion = (x: number, y: number) => x >= region.x0 && x <= region.x1 && y >= region.y0 && y <= region.y1;
@@ -89,7 +91,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
       scaleMode: PIXI.SCALE_MODES.NEAREST,
     });
 
-    const tiles = [];
+    const tiles: PIXI.Texture[] = [];
     for (let x = 0; x < numxtiles; x++) {
       for (let y = 0; y < numytiles; y++) {
         tiles[x + y * numxtiles] = new PIXI.Texture(
@@ -99,46 +101,40 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
       }
     }
     const animatedTiles = tileAnimationTextures();
-    const screenxtiles = map.bgTiles[0].length;
-    const screenytiles = map.bgTiles[0][0].length;
 
     const container = new PIXI.Container();
-    const allLayers = [...map.bgTiles, ...map.objectTiles];
-
-    // blit bg & object layers of map onto canvas
-    for (let i = 0; i < screenxtiles * screenytiles; i++) {
-      const x = i % screenxtiles;
-      const y = Math.floor(i / screenxtiles);
-      if (!inRegion(x, y)) continue;
-      const xPx = x * map.tileDim;
-      const yPx = y * map.tileDim;
-
-      // Add all layers of backgrounds.
-      for (const layer of allLayers) {
-        const tileIndex = layer[x][y];
-        // Some layers may not have tiles at this location.
-        if (tileIndex === -1) continue;
-        const animated = animatedTiles.get(tileIndex);
-        let ctile: PIXI.Sprite;
-        if (animated) {
-          // All created now and driven by the shared ticker, so every shore tile moves in step.
-          const sprite = new PIXI.AnimatedSprite(animated.textures);
-          sprite.animationSpeed = animated.speed;
-          sprite.play();
-          ctile = sprite;
-        } else {
-          ctile = new PIXI.Sprite(tiles[tileIndex]);
-        }
-        ctile.x = xPx;
-        ctile.y = yPx;
-        container.addChild(ctile);
-      }
-    }
+    container.sortableChildren = true;
+    const ground = new PIXI.Container();
+    container.addChild(ground);
+    const tileSprite = (tile: number) => {
+      const animated = animatedTiles.get(tile);
+      if (!animated) return new PIXI.Sprite(tiles[tile]);
+      // All created now and driven by the shared ticker, so every shore tile moves in step.
+      const sprite = new PIXI.AnimatedSprite(animated.textures);
+      sprite.animationSpeed = animated.speed;
+      sprite.play();
+      return sprite;
+    };
+    const drawn = new Map<string, PIXI.Sprite[]>();
+    // What lies on a cell, in place of what was drawn there.
+    const drawCell = (from: WorldMap, x: number, y: number) => {
+      const key = `${x},${y}`;
+      drawn.get(key)?.forEach((sprite) => sprite.destroy());
+      const sprites = tilesAt(from, x, y).map((tile) => {
+        const sprite = tileSprite(tile);
+        sprite.position.set(x * map.tileDim, y * map.tileDim);
+        return sprite;
+      });
+      drawn.set(key, sprites);
+      if (sprites.length) ground.addChild(...sprites);
+    };
+    for (let y = region.y0; y <= region.y1; y++) for (let x = region.x0; x <= region.x1; x++) drawCell(map, x, y);
 
     // Animated sprites (waterfall, windmill sails, trees) share one container, drawn in order of
     // their bottom edge (then map order) so a nearer sprite overlaps a farther one whatever its sheet.
     const sprites = new PIXI.Container();
     sprites.sortableChildren = true;
+    sprites.zIndex = 1;
     container.addChild(sprites);
     const order = new Map(
       map.animatedSprites
@@ -150,19 +146,19 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     let felled = props.felled;
     const show = (id: string) => {
       const tree = trees.get(id)!;
-      const isDown = felled.has(id);
-      if (isDown && !tree.stump) {
+      const look = felled.get(id);
+      if (look === 'stump' && !tree.stump) {
         tree.stump = stumpOf(tree.sprite);
         tree.stump.position.set(tree.sprite.x, tree.sprite.y);
         tree.stump.zIndex = order.get(tree.sprite)!;
         sprites.addChild(tree.stump);
       }
-      if (tree.stump) tree.stump.visible = isDown;
-      if (tree.standing) tree.standing.visible = !isDown;
+      if (tree.stump) tree.stump.visible = look === 'stump';
+      if (tree.standing) tree.standing.visible = !look;
     };
     for (const sprite of map.animatedSprites) {
       if (!inRegion(Math.floor(sprite.x / map.tileDim), Math.floor((sprite.y + sprite.h - 1) / map.tileDim))) continue;
-      const animation = animations[sprite.sheet];
+      const animation = MAP_SHEETS[sprite.sheet];
       if (!animation) {
         console.error('Could not find animation', sprite.sheet);
         continue;
@@ -195,9 +191,12 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         }
       });
     }
-    showTrees.set(container, (now) => {
-      const changed = [...trees.keys()].filter((id) => now.has(id) !== felled.has(id));
-      felled = now;
+    let shown = map;
+    showAsNow.set(container, (now, felledNow) => {
+      if (now !== shown) for (const { x, y } of changedCells(shown, now, region)) drawCell(now, x, y);
+      shown = now;
+      const changed = [...trees.keys()].filter((id) => felledNow.get(id) !== felled.get(id));
+      felled = felledNow;
       changed.forEach(show);
     });
 
@@ -218,6 +217,6 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
 
   applyProps: (instance, oldProps, newProps) => {
     applyDefaultProps(instance, oldProps, newProps);
-    showTrees.get(instance)?.(newProps.felled);
+    showAsNow.get(instance)?.(newProps.map, newProps.felled);
   },
 });

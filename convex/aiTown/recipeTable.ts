@@ -1,8 +1,12 @@
-// Every recipe (town-ryd.6, town-8lk.4, town-eno.9), as plain data: what is made, where, of what and in how long. Another is
-// a row here, and the goods made one in STACK_KINDS (stacks.ts) and, eaten, one in FOODS (foods.ts). What the oven and the
+// Every recipe (town-ryd.6, town-8lk.4, town-eno.9; tools, metal and planks, epics town-p59, town-beo and town-r1r), as plain
+// data: what is made, where, of what and in how long. Another is a row here, and the goods made one in STACK_KINDS (stacks.ts) and, eaten, one in FOODS (foods.ts). What the oven, the stove and the
 // fire pit take follows from it (`CONTAINERS`, containers.ts), and so do the commands. The rules are in recipes.ts.
-import { FIRE_PIT, OVEN } from './fires';
-import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, WATER } from './stacks';
+import { FIRE_PIT, OVEN, STOVE, worksAs } from './fires';
+import { WORKBENCH } from './builds';
+import { ANVIL, FURNACE, SAW_BENCH } from './fittings';
+import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, GUTTED_FISH, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, WATER, WOOD } from './stacks';
+import { Job, TOOLS, Tier } from './tools';
+import type { Make } from './works';
 
 const FLOUR = 'flour';
 const SECOND = 1_000;
@@ -12,30 +16,64 @@ export const LOAF_MS = 20 * SECOND;
 /** Game time to cook one fish. */
 export const COOK_MS = MINUTE;
 
+/** The books that tell recipes (books.ts), by the word each is bought with. */
+export type BookId = 'farming' | 'cooking' | 'fishing' | 'tools' | 'building' | 'mining' | 'smithing';
 export type Recipe = {
-  /** The work it is, and with it the command: bake, or cook. */
-  doing: 'baking' | 'cooking';
-  /** The kind of thing it is made at. One with a fire (fires.ts) has to be lit. */
-  at: string;
-  /** What one takes, one of each: out of that thing, where it is put first, or one kind out of the arms. */
-  takes: string[];
+  /** The work it is, and with it the command. */
+  doing: Make;
+  /** The kind of thing it is made at. One with a fire (fires.ts) has to be lit. Absent: wherever one stands. */
+  at?: string;
+  /** What is taken for one, and how many of each: out of that thing, where it is put first, or of one kind out of the arms. */
+  takes: Record<string, number>;
+  /** What does as well in place of a kind it takes, one for one. */
+  accepts?: Record<string, string[]>;
   from: 'thing' | 'arms';
+  /** The job that a tool on the belt is needed for (tools.ts). Absent: bare hands do. */
+  needs?: Job;
+  /** How many come of it at once. Absent: one. */
+  gives?: number;
   /** Game time for one, in a neutral mood (workSpeed.ts). */
   ms: number;
+  /** The book that tells it: nothing else in the town does. */
+  book: BookId;
 };
+
+/** What tools are made of: a wooden one of wood alone, and one of metal of bars and a handle. Trial numbers. */
+const WOOD_FOR_A_TOOL = 2;
+const BARS_FOR_A_TOOL = 2;
+const smelted = (metal: 'copper' | 'iron'): Recipe =>
+  // The wood is what it burns: a furnace has no fire of its own to keep (fires.ts). Scrap goes in as ore does.
+  ({ doing: 'smelting', at: FURNACE, takes: { [`${metal} ore`]: 1, [WOOD]: 1 }, accepts: { [`${metal} ore`]: [`${metal} scrap`] }, from: 'thing', ms: MINUTE, book: 'smithing' });
+const forged = (takes: Record<string, number>, ms: number, gives?: number): Recipe =>
+  ({ doing: 'forging', at: ANVIL, takes, from: 'thing', needs: 'hammering', ...(gives ? { gives } : {}), ms, book: 'smithing' });
+const toolOf = (tier: Tier): Recipe =>
+  tier === 'wooden'
+    ? { doing: 'toolmaking', at: WORKBENCH, takes: { [WOOD]: WOOD_FOR_A_TOOL }, from: 'arms', ms: MINUTE, book: 'tools' }
+    : forged({ [tier]: BARS_FOR_A_TOOL, [WOOD]: 1 }, 2 * MINUTE);
+
 /** By the kind of goods made. */
 export const RECIPES: Record<string, Recipe> = {
-  [BREAD]: { doing: 'baking', at: OVEN, takes: [FLOUR, WATER], from: 'thing', ms: LOAF_MS },
-  [FISH_TACOS]: { doing: 'baking', at: OVEN, takes: [FLOUR, WATER, COOKED_FISH], from: 'thing', ms: MINUTE },
-  [BLUEBERRY_MUFFIN]: { doing: 'baking', at: OVEN, takes: [FLOUR, WATER, BERRIES], from: 'thing', ms: 3 * MINUTE },
-  [PUMPKIN_PIE]: { doing: 'baking', at: OVEN, takes: [FLOUR, WATER, 'pumpkin'], from: 'thing', ms: 5 * MINUTE },
-  [COOKED_FISH]: { doing: 'cooking', at: FIRE_PIT, takes: [RAW_FISH], from: 'arms', ms: COOK_MS },
-  [BAKED_POTATO]: { doing: 'cooking', at: FIRE_PIT, takes: ['potato'], from: 'thing', ms: 30 * SECOND },
-  [PUMPKIN_SOUP]: { doing: 'cooking', at: FIRE_PIT, takes: ['pumpkin', WATER], from: 'thing', ms: MINUTE },
-  [FISH_STEW]: { doing: 'cooking', at: FIRE_PIT, takes: [COOKED_FISH, 'potato', WATER], from: 'thing', ms: 3 * MINUTE },
+  [BREAD]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1 }, from: 'thing', ms: LOAF_MS, book: 'cooking' },
+  [FISH_TACOS]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, [COOKED_FISH]: 1 }, from: 'thing', ms: MINUTE, book: 'cooking' },
+  [BLUEBERRY_MUFFIN]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, [BERRIES]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'cooking' },
+  [PUMPKIN_PIE]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, pumpkin: 1 }, from: 'thing', ms: 5 * MINUTE, book: 'cooking' },
+  [COOKED_FISH]: { doing: 'cooking', at: FIRE_PIT, takes: { [RAW_FISH]: 1 }, accepts: { [RAW_FISH]: [GUTTED_FISH] }, from: 'arms', ms: COOK_MS, book: 'cooking' },
+  [BAKED_POTATO]: { doing: 'cooking', at: FIRE_PIT, takes: { potato: 1 }, from: 'thing', ms: 30 * SECOND, book: 'cooking' },
+  // What is held over a flame is roasted at a fire on the ground, and what wants a pot is made at the stove (town-b4k.10).
+  [PUMPKIN_SOUP]: { doing: 'cooking', at: STOVE, takes: { pumpkin: 1, [WATER]: 1 }, from: 'thing', ms: MINUTE, book: 'cooking' },
+  [FISH_STEW]: { doing: 'cooking', at: STOVE, takes: { [COOKED_FISH]: 1, potato: 1, [WATER]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'cooking' },
+  [GUTTED_FISH]: { doing: 'gutting', takes: { [RAW_FISH]: 1 }, from: 'arms', needs: 'gutting', ms: 20 * SECOND, book: 'fishing' },
+  plank: { doing: 'sawing', at: SAW_BENCH, takes: { [WOOD]: 1 }, from: 'arms', ms: 20 * SECOND, book: 'building' },
+  copper: smelted('copper'),
+  iron: smelted('iron'),
+  nails: forged({ copper: 1 }, 30 * SECOND, 5),
+  'copper blade': forged({ copper: 3 }, 2 * MINUTE),
+  ...Object.fromEntries(Object.entries(TOOLS).map(([kind, { tier }]) => [kind, toolOf(tier)])),
 };
 /** What is made where it is not said: all there was before the others (town-eno.9), and what an older CLI means. */
-export const FIRST_MADE: Record<Recipe['doing'], string> = { baking: BREAD, cooking: COOKED_FISH };
+export const FIRST_MADE = { baking: BREAD, cooking: COOKED_FISH } satisfies Partial<Record<Make, string>>;
 
+/** Of a recipe out of the arms: the one kind it takes, and how many for one. */
+export const outOfArms = ({ takes }: Recipe) => Object.entries(takes)[0];
 /** The recipes whose goods are put into a kind of thing, by what they make. */
-export const madeIn = (container: string) => Object.entries(RECIPES).filter(([, r]) => r.at === container && r.from === 'thing');
+export const madeIn = (container: string) => Object.entries(RECIPES).filter(([, r]) => r.at === worksAs(container) && r.from === 'thing');

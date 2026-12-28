@@ -15,6 +15,8 @@ export function memoryDb() {
       return row._id;
     },
     patch: async (id: string, fields: any) => void Object.assign(find(id), fields),
+    // The backend's own tables, such as `_scheduled_functions`.
+    system: { get: async (id: string) => structuredClone(find(id) ?? null) },
     normalizeId: (table: string, id: string) => (id.startsWith(`${table}:`) ? id : null),
     replace: async (id: string, doc: any) => {
       const row = find(id);

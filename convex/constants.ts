@@ -8,10 +8,14 @@ export const MAX_STEP = 10 * 60 * 1000;
 export const TICK = 16;
 export const STEP_INTERVAL = 1000;
 
-// A walk takes as long as it takes; it is given up only after this long without moving at all,
-// e.g. other players blocking the way (town-5gf).
+// A walk takes as long as it takes; it is given up only after this long without getting nearer to
+// where it goes, e.g. other players blocking the way (town-5gf), besides the time a way round takes.
 export const PATHFINDING_NO_PROGRESS_TIMEOUT = 20 * 1000;
 export const PATHFINDING_BACKOFF = 1000;
+// Walkers in each other's way where there is no room to pass (town-beo). Stepping round someone costs
+// up to `sidestep` cells; where the way round is longer, whoever is in the way within `ahead` cells is
+// waited for, or one of the two makes way.
+export const NARROW_WAY = { sidestep: 4, ahead: 8 };
 // Next to each other, diagonals included (1.41 cells apart): town-hld.41.
 export const CONVERSATION_DISTANCE = 1.5;
 export const MIDPOINT_THRESHOLD = 4;
@@ -87,7 +91,8 @@ export const ACTIVITIES = [
 
 export const ENGINE_ACTION_DURATION = 30000;
 
-// Bound the number of pathfinding searches we do per game step.
+// Bound the number of times we plan a walk per game step. Where walkers are in each other's way a plan
+// takes a few searches, one for each of those in the way.
 export const MAX_PATHFINDS_PER_STEP = 16;
 
 // Vision (town-lx6.2): how far things can be seen, in cells. A place of height h whose

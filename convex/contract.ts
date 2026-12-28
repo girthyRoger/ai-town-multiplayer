@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.18.2';
+export const SERVER_VERSION = '0.19.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -108,7 +108,30 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // reply to `put`, an oven's `state` being then `free` or `baking` alone; the event kind `ateFood`; and `worn` and `wornText` on
 // it, `ateBread` and `ateCookedFish`. And `told`, a count of goods in words, beside `kind` and `count` wherever a reply or
 // `look` gives the two. A trade reaches the store (town-3fb.14): `stored` in the reply to `trade` and on `tradeDone`, which a CLI may ignore.
-export const SERVED_CONTRACTS = ['0.4.17', '0.3.0', '0.2.1'];
+// 0.4.18 adds property and construction. The ground by its cells (epic town-zy8): `where` on every person, thing and place in
+// `look`, on the stops of a road and on events that have a spot, in place of `distance`, `direction`, `nearest` and `near`, and of an
+// event's `direction` and `cells`; and the same in refusals; `inReach`, and `name` on a thing, `parts` on a field of one's own, and `far` on a place; `worldId`,
+// `mine`, `water`, `trees`, `open` and `room` in `look`; `about` as its argument and in its reply; `you` in the reply to `listen`; `front`
+// on `arrived`, and `room` on `seen`; `box` of `till`, with `where`, `passed` and `text` in its reply and the first two on `tilled`; and
+// `hint` in the reply to `move`.
+// Tools (epic town-p59): `equip`, `unequip` and `make`; tools, goods as well, with `wear`; `belt` on me and people in `look`, in `character`, on `died`
+// and in the replies that change it; `tool` of `drop`; the thing kind `workbench`; and the event kinds `toolWorn` and `toolBroke`.
+// Building (epics town-beo, town-b4k): `build`, `takeDown` (with `refunded` in its reply) and `repair`; the thing kinds `building site`, `smithy`,
+// `sawmill`, `mill`, `bakery` and `house`, and `wear` on what stands; the event kinds `built`, `lapsed` and `worked`, which ends all work
+// that came with 0.4.18; and the books `tools`, `fishing`, `building`, `mining` and `smithing`.
+// The new town (epic town-b4k): the thing kinds `stove`, told to an older CLI as a `fire pit`, and `town map`, which `read` reads; `saidBy` on
+// `message`. Notices (town-8lk.40): `notice`, among the board's `actions` too, and the section `notices` of what `read` tells.
+// Metal (epics town-beo, town-r1r): `mine`, `smelt` and `gut`, and `make` at an anvil; the thing kinds `copper rock`, `iron rock`, `rubble`, `furnace` and
+// `anvil`; and ore, bars, scrap, `copper blade`, `nails` and `gutted fish`, goods as well.
+// What is let and sold (epic town-r1r, town-beo.21): `saw`, `price`, `stock` and `want`; `plank`, goods as well; the thing kinds `saw bench`, `counter` and
+// `millstone`, told to an older CLI as a `windmill`; `price` on a thing, and `counter` on a counter; `kind` and `price` of `rent`; `what`,
+// `count` and `price` of `buy`; `sell` and `collect` at a counter; `grab` out of a thing, with `from` in its reply; the section `counters`; and the event
+// kinds `takings` and, of crops of one's own, `withered`, both with `text`.
+// Homes (epic town-mzt): the thing kind `fireplace`, told to an older CLI as a `fire pit`; no `holds` in the reply to `store` where a chest has no
+// limit; and the section `beds`.
+// The event kinds `movedAside` and `takenDown`, both with `text`, are told to a CLI from 0.4.15 on, as `seen` is, and the feeling
+// `sleptByFire` to any that is told of feelings, with no addition of their own.
+export const SERVED_CONTRACTS = ['0.4.18', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -147,6 +170,20 @@ export const ECONOMY_CONTRACT = '0.4.17';
 export const FIELDS_CONTRACT = '0.4.17';
 /** The contract that adds picked berries, the six foods of town-eno.9 and how foods wear (town-eno.3). */
 export const FOODS_CONTRACT = '0.4.17';
+/** The contract that tells where things are by their cells, and what is in reach (epic town-zy8). */
+export const GROUND_CONTRACT = '0.4.18';
+/** The contract that adds tools, the belt, and what a player builds with their hands (epic town-p59). */
+export const TOOLS_CONTRACT = '0.4.18';
+/** The contract that adds the new town: its public building, the stove, the town map and repairs (epic town-b4k). */
+export const NEW_TOWN_CONTRACT = '0.4.18';
+/** The contract that adds buildings of a player's own, copper, and what is made of it (epic town-beo). */
+export const SMITHY_CONTRACT = '0.4.18';
+/** The contract that adds the sawmill, planks and iron, what is let to others, and counters (epic town-r1r, town-beo.21). */
+export const SAWMILL_CONTRACT = '0.4.18';
+/** The contract that adds houses, and what is fitted into them (epic town-mzt). */
+export const HOMES_CONTRACT = '0.4.18';
+/** The contract that adds notices on the board (town-8lk.40). */
+export const NOTICES_CONTRACT = '0.4.18';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

@@ -271,9 +271,12 @@ serves. Each merge goes to staging on its own:
 - **Spectator page**: a timer on the droplet checks `main` every 2 minutes and, when it moved,
   pulls it, fetches the [art pack](#art-pack) and rebuilds and restarts only the `web` container.
   A run that fails (no art pack, a failed build) is retried on the next tick.
-- **Map**: after the functions, Deploy runs `npx convex run map:refresh`, which queues the deployed
-  map and places for the running world (no reset; anyone on a newly blocked cell is moved) and
-  does nothing when the world already has them. It restarts the engine itself, so the map is
+- **Map**: after the functions, Deploy runs `npx convex run map:refresh`, which sends the deployed
+  map and places to the running world (no reset; anyone on a newly blocked cell is moved), waits up
+  to a minute for the engine to say that it has taken them, and
+  does nothing when the world already has them. It fails, naming the building and its owner, while
+  there is something in a building that the new map has no ground for: the town keeps its map until
+  they have emptied it, or it is abandoned; then run the deploy again. It restarts the engine itself, so the map is
   applied by the deployed code and not by a step still running the previous release.
 - **Infrastructure** (`infra/`, `deploy/`): **Terraform (staging)** plans and applies on the merge.
   Changes to the Compose file or the droplet's settings replace the droplet, which loses nothing.
@@ -382,7 +385,8 @@ Keep every value in your password manager; paste secrets only into GitHub's secr
 
 Releases go to production by themselves (bead town-v4u.2); merging into `main` never does.
 
-1. Once `main` has run well on staging, publish a GitHub Release whose tag is `v` +
+1. If the release has a new edition of the town, take a backup of production first, as it clears the
+   town ([A new edition of the town](#a-new-edition-of-the-town)). Once `main` has run well on staging, publish a GitHub Release whose tag is `v` +
    `SERVER_VERSION` (for example `v0.8.1`), not marked as a pre-release.
 2. **Release check** (`release.yml`) checks the tag against `SERVER_VERSION`, and plays the release
    against the CLI releases players run. If every check passes, it calls **Deploy (production)**.
@@ -500,12 +504,67 @@ docker run --rm -p 127.0.0.1:6791:6791 -e NEXT_PUBLIC_DEPLOYMENT_URL=http://127.
   ghcr.io/convex/convex-dashboard:4133a70fbe1fb3565c51e806a362d3c11a4afed4
 ```
 
-## Before the first chapter
+## A new edition of the town
 
-The town starts again once before its first chapter: the world, memories, coins and history go, and
-approved emails, sign-ins and characters stay (docs/DESIGN.md). It can't be undone except from a
-backup, so take a portable copy first with [`backup.sh`](backup.sh). With the admin connection and
-key set as above:
+Some releases bring a new town: another map, and a new chapter. Their notes say so. The first time a
+server runs one, **it clears its town and starts the new one by itself**, within a minute of the deploy
+and with nothing for you to run. It happens once, on every server: staging as the change is merged,
+production as you publish the release, which deploys it. Everything of the town goes: the world, its
+history, goods, coins, debts and soil. Approved emails, sign-ins and characters stay, and the characters keep what they
+remember, whom they know and their books (docs/DESIGN.md). Players who are in the town are out of it
+at once, and until the new one is there, seconds to a few minutes later, are told: "The town is being
+made anew for a new edition: try again in a minute." (In the minute before the clearing begins they are told that the
+town has not been set up yet.)
+
+**The steps, in this order.** Server 0.19.0, which goes out with CLI 0.20.0, is the first such release.
+
+1. **Back up staging**, with [`backup.sh`](backup.sh) and staging's admin connection and key ([Admin access](#admin-access)).
+2. **Merge the server's pull request into `main`.** That deploys it to staging, and staging's town is cleared and made anew by
+   itself. Then merge the CLI's: its checks play against the server's `main`, so they pass only now.
+3. **Play on staging** with the CLI's `main` until you are content with it.
+4. **Back up production**, with production's admin connection and key ([Reaching production](#reaching-production)). Do it right before the next
+   step: what is played after the backup is not in it.
+5. **Publish the server's release** (`v0.19.0`). That deploys it to production, and production's town is cleared and made anew by itself.
+6. **Publish the CLI's release** (`v0.20.0`), after the server's and soon after: its release check fails before, and until players have it they
+   can't build, make tools or mine, nor, with a CLI below 0.19.0, water, mill or bake. Tell them to run `town update`.
+
+Nobody has to sign in again, unless you go back (below).
+
+**Never skip a backup** (steps 1 and 4). There is no way back but that: the old town is gone, and the backend refuses an
+earlier release while the new town is there. To go back, with the admin connection and key set as above (tried on a local backend):
+
+1. `npx convex run testing:wipeAllTables`, and wait until `npx convex data worldStatus` and
+   `npx convex data characters` say there are none. This removes the sign-ins too: the backup has them.
+2. Deploy the earlier release: on production, Actions > **Deploy (production)** with its tag. Staging runs only `main`, so there merge a pull request
+   that reverts the change, with `SERVER_VERSION` raised once more, as CI asks for that; have it ready, with its checks passed, before you wipe. (That way
+   has not been tried.)
+3. `npx convex import --replace-all <the backup>.zip`, then `npx convex run testing:kick`.
+
+Import the backup only once the earlier release is deployed: the new one would clear the old town again.
+
+**Going back signs out whoever plays meanwhile.** A player whose CLI calls the town between the wipe and the
+import is told "This sign-in has ended", and the CLI throws its sign-in away. The import brings theirs back
+on the server, but not on their machine: they must sign in again, with `town login`. A running `town watch`
+calls all the time, so count on it for everyone who is playing. The town can't tell them, since they are no longer
+signed in to it, so tell them yourself, where you gave them the address of the town:
+
+- before the wipe: "The town goes back to an earlier version now. Stop `town watch` (or your agent) and run no
+  `town` command until I say so." Whoever does that stays signed in.
+- after the import: "The town is back. If `town status` says that you are signed out, run `town login`. Your
+  character is as it was."
+
+The deploy workflows wait for the new town. To look for yourself, with the admin connection and key set
+as above:
+
+```sh
+npx convex run testing:startedAgain    # "done": true once there is a town
+npx convex logs                        # what was cleared, and that the new town is there
+```
+
+If clearing is interrupted, by a restart or another deploy, it goes on by itself within a minute.
+
+To clear the town at another time, run this. It also clears what the characters remember, whom they know
+and their books, and no chapter begins until you start one:
 
 ```sh
 npx convex run testing:startAgain '{"confirm":"clear the town"}'   # refused while a CLI player is in the town
@@ -513,8 +572,8 @@ npx convex run testing:startedAgain                                # repeat unti
 npx convex run testing:startChapter                                # when the chapter is to begin
 ```
 
-To clear it with players in the town, add `"withPlayers":true`: they are out of it at once. It makes
-the new world itself. Never `testing:wipeAllTables` here: that removes the sign-ins and emails too.
+With players in the town, add `"withPlayers":true`: they are out of it at once. It makes the new world
+itself. Never `testing:wipeAllTables` here: that removes the sign-ins and emails too.
 
 ## Backups and restore
 

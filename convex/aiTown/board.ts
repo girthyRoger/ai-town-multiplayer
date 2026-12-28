@@ -1,6 +1,7 @@
 // The board (town-3fb.6): the town writes up on it how many coins each character has, once a town day,
 // when morning comes, and at a chapter's start and end. Told only by `town read` next to it, in
-// sections: the standings first, then the chapter's debts (town-g8u.5).
+// sections: the standings first, then the chapter's debts (town-g8u.5), then what characters put up
+// there themselves (notices.ts). Each is a row of SECTIONS.
 //
 // The engine says when it is written and what those in the town hold then; the rest, those away, comes
 // from their characters as the step is saved (saveBoard). What is written up is kept in a table of its
@@ -10,13 +11,17 @@
 // they are now) count alike.
 
 import { Infer, v } from 'convex/values';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { COINS_CONTRACT, ECONOMY_CONTRACT } from '../contract';
-import { Chapter, StoredMark, coinsAway, coinsText, dayOf, hasVisited, wasIn } from './chapter';
+import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { Chapter, NO_CHAPTER, StoredMark, chapterId, coinsAway, coinsText, dayOf, hasVisited, loadChapter, wasIn } from './chapter';
 import type { Clock } from './clock';
+import { CounterAt, CountersSection, countersSection } from './counterWords';
 import { BoardDebt, boardDebtValidator } from './debt';
 import { boardDebtText } from './debtWords';
+import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notices';
+import { cellText } from './cells';
+import { capital } from './names';
 import type { SerializedPlayer } from './player';
 
 export const BOARD = 'board';
@@ -59,11 +64,16 @@ export type BoardWriting = Infer<typeof boardWritingValidator>;
 
 type Saved = { _id: string; name: string; coins?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
 
-/** The saved characters with the coins that wait for them among those they left with, if both are of one chapter. */
+/**
+ * The saved characters with the coins that wait for them (town-g8u.3): among those they left with, if both are of one chapter.
+ * Those they left with in an earlier one are gone, and what they have is what was paid to them in this one (town-r1r.4).
+ */
 export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
   characters.map((c) => {
-    const more = waiting.find((w) => w.character === c._id && w.chapter === c.chapter?.id);
-    return more ? { ...c, coins: (c.coins ?? 0) + more.coins } : c;
+    const more = waiting.find((w) => w.character === c._id);
+    const left = c.chapter?.id ?? chapterId(NO_CHAPTER);
+    if (!more || more.chapter < left) return c;
+    return more.chapter === left ? { ...c, coins: (c.coins ?? 0) + more.coins } : { ...c, coins: more.coins, chapter: { id: more.chapter } };
   });
 
 /**
@@ -104,10 +114,34 @@ export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writi
 }
 
 // One part of what is read: `text` says what it is, `lines` say it all in words.
-export type Section =
-  | { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; standings: Standing[] }
-  // Of the chapter running, or the one that has ended until another starts (town-g8u.5).
-  | { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; debts: BoardDebt[] };
+type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; standings: Standing[] };
+// Of the chapter running, or the one that has ended until another starts (town-g8u.5).
+type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; debts: BoardDebt[] };
+/** Where a night in a bed can be paid for (town-mzt.3): whose house it is in, its price, and the cell of the door. */
+export type BedToLet = { owner: string; price: number; x: number; y: number };
+type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: BedToLet[] };
+export type Section = StandingsSection | DebtsSection | NoticesSection | CountersSection | BedsSection;
+
+/** What the sections are told from. */
+export type BoardOn = WrittenOn & { counters: CounterAt[] };
+/** And what the page is sent of it: what is at the counters it has a query for (convex/world.ts). */
+type WrittenOn = {
+  board: { asOf: AsOf; standings: Standing[]; debts?: BoardDebt[] } | null;
+  chapter: Chapter;
+  clock: Clock | undefined;
+  notices: NoticeTold[];
+  /** As it is read, not as it was written up (`bedsOnBoard`, homes.ts: this module is loaded before that one can be). Absent: not asked for. */
+  beds?: BedToLet[];
+};
+/** All of that as it is now; `reader`: the character who reads it. */
+export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?: string): Promise<WrittenOn> {
+  return {
+    board: await loadBoard(db, world._id),
+    chapter: loadChapter(world.chapter),
+    clock: world.clock,
+    notices: await noticesNow(db, world._id, world.clock?.time ?? 0, reader),
+  };
+}
 
 const AS_OF: Record<AsOf, string> = {
   morning: 'Coins as of this morning:',
@@ -123,25 +157,50 @@ const DEBTS_AS_OF: Record<AsOf, string> = {
   now: 'Debts as of earlier today:',
 };
 
-/** What the board says of debts, for a CLI that is told of them (contract 0.4.11); none outside a chapter. */
-export const debtsSection = (board: { asOf: AsOf; debts?: BoardDebt[] } | null, chapter: Chapter): Section[] =>
+/** What the board says of debts; nothing outside a chapter. */
+const debtsSection = ({ board, chapter }: WrittenOn): DebtsSection | undefined =>
   !board || chapter.state === 'none'
-    ? []
-    : [{ kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts?.length ? board.debts.map(boardDebtText) : ['No debts this chapter.'], asOf: board.asOf, debts: board.debts ?? [] }];
+    ? undefined
+    : { kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts?.length ? board.debts.map(boardDebtText) : ['No debts this chapter.'], asOf: board.asOf, debts: board.debts ?? [] };
 
-/** What the board says, section by section. */
-export function boardSections(board: { asOf: AsOf; standings: Standing[] } | null, chapter: Chapter, clock: Clock | undefined): Section[] {
+function standingsSection({ board, chapter, clock }: WrittenOn): StandingsSection {
   const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
   const dayText = today ? `Day ${today.day} of ${today.days}. ` : '';
   const rows = board?.standings ?? [];
-  return [
-    {
-      kind: 'standings',
-      text: `${dayText}${board ? AS_OF[board.asOf] : 'Nothing is written up yet. The town writes up the coins when morning comes.'}`,
-      lines: rows.map((r) => `${r.place}. ${r.name}: ${coinsText(r.coins)}`),
-      ...(board ? { asOf: board.asOf } : {}),
-      ...today,
-      standings: rows,
-    },
-  ];
+  return {
+    kind: 'standings',
+    text: `${dayText}${board ? AS_OF[board.asOf] : 'Nothing is written up yet. The town writes up the coins when morning comes.'}`,
+    lines: rows.map((r) => `${r.place}. ${r.name}: ${coinsText(r.coins)}`),
+    ...(board ? { asOf: board.asOf } : {}),
+    ...today,
+    standings: rows,
+  };
+}
+
+/** Nothing while there are none. */
+const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
+  beds?.length
+    ? {
+        kind: 'beds',
+        text: 'Beds to let, paid with town rent next to the bed:',
+        lines: beds.map(({ owner, price, x, y }) => `${capital(owner)}'s house, its door at ${cellText({ x, y })}: ${coinsText(price)} a night`),
+        beds,
+      }
+    : undefined;
+
+// What the board says, in the order it is told, and the first contract that is told of each. Another is a row here, its
+// type in Section, and what it is told from in BoardOn, which `boardNow` and `countersNow` read.
+const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefined }> = [
+  { since: COINS_CONTRACT, told: standingsSection },
+  { since: DEALS_CONTRACT, told: debtsSection },
+  { since: SAWMILL_CONTRACT, told: ({ counters }) => countersSection(counters) },
+  { since: NOTICES_CONTRACT, told: ({ notices }) => noticesSection(notices) },
+  { since: HOMES_CONTRACT, told: bedsSection },
+];
+export const boardSections = (on: BoardOn, contract: string | undefined): Section[] => SECTIONS.filter((s) => knows(contract, s.since)).flatMap((s) => s.told(on) ?? []);
+
+/** What the town itself wrote up, which is what the page's panel of the board shows: it draws each of these kinds in its own way. */
+export function writtenUp(on: WrittenOn): Array<StandingsSection | DebtsSection> {
+  const debts = debtsSection(on);
+  return [standingsSection(on), ...(debts ? [debts] : [])];
 }

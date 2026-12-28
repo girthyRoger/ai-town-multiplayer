@@ -123,7 +123,7 @@ test('refreshMap moves stuck players, re-plans blocked paths, and is idempotent'
   game.takeDiff();
   const players = [...game.world.players.values()].map((p) => p.serialize());
   const again = game.handleInput(t, 'refreshMap', { map: makeMap(wall) });
-  expect(again).toEqual({ changed: false, relocated: [], replanned: [] });
+  expect(again).toEqual({ changed: false, relocated: [], replanned: [], takenDown: [] });
   expect([...game.world.players.values()].map((p) => p.serialize())).toEqual(players);
   expect(game.takeDiff().worldMap).toBeUndefined();
 });
@@ -160,8 +160,8 @@ test('map refresh helpers handle the edge cases', () => {
   // A bare forest cell on the west edge, walled in by trees, is walkable but can't be walked out of:
   // joining and map refreshes never place anyone there (town-mim).
   const real = defaultWorldMap();
-  // The town is 64 wide; the grid goes on east of it, for the rooms inside buildings (town-4rn.4).
-  expect([real.townWidth, real.width, real.height, real.tileDim]).toEqual([64, 108, 48, 16]);
+  // The town is 64 wide; the grid goes on east of it, for the room inside the public building (town-4rn.4).
+  expect([real.townWidth, real.width, real.height, real.tileDim]).toEqual([64, 86, 48, 16]);
   expect(isWalkable(real, { x: 5, y: 33 })).toBe(false);
   expect(isWalkable(real, { x: 0, y: 2 }) && !inMainArea(real, { x: 0, y: 2 })).toBe(true);
   expect(inMainArea(real, nearestWalkable(real, { x: 0, y: 2 })!)).toBe(true);
