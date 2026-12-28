@@ -718,6 +718,9 @@ export const look = query({
     }
     // Reading `look` never uses up events: it only says how many are waiting (town-s9n).
     const eventLog = await eventLogStatus(ctx.db, world._id, tokenDoc._id);
+    // An older CLI, to which they are a door into a room, waits after `door` until it is told that it is in one: until the engine has
+    // taken the stairs it is in none, or it would show the floor that it is leaving.
+    const onStairs = !!me?.inside && kindFor(args.contract, STAIRS) !== STAIRS && (await hasSent(ctx.db, worldStatus.engineId, me.id, 'useStairs'));
     // What I am doing, and why (town-a4x.4).
     const doing = epic && me
       ? await myActivity(ctx.db, worldStatus.engineId, world, me, nameOf)
@@ -739,7 +742,7 @@ export const look = query({
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // In a room (town-4rn.4): which building's; and where there are two floors, on which (town-1cf.1).
-              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside) } } : {}),
+              ...(me.inside && !onStairs ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside) } } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
@@ -2386,6 +2389,16 @@ export const door = mutation({
 /** Whether someone is in a conversation, or on their way to one: they don't leave the room then. */
 const isTalking = (world: WorldDoc, id: string) =>
   world.conversations.some((c) => c.participants.some((m) => m.playerId === id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')));
+
+/** Whether someone has sent an input that the engine has not taken in yet. */
+async function hasSent(db: DatabaseReader, engineId: Id<'engines'>, playerId: string, name: string): Promise<boolean> {
+  const engine = await db.get(engineId);
+  const pending = await db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
+    .collect();
+  return pending.some((input) => input.name === name && input.args?.playerId === playerId);
+}
 
 /** Of a building with two floors, which one someone is on, and what the building is called. */
 function insideFloor(areas: Parameters<typeof floorOf>[0], id: string) {

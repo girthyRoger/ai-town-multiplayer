@@ -2,7 +2,7 @@
 // in place of how far off it is and which way; the character's own property, wherever they are; and the water, the trees and
 // the open ground about them. What is in view, and in which order, is the same for every CLI (vision.ts, things.ts).
 import { VISION } from '../constants';
-import { GROUND_CONTRACT } from '../contract';
+import { SERVED_CONTRACTS } from '../contract';
 import { distance } from '../util/geometry';
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
@@ -42,12 +42,12 @@ export function playerByCells(p: PlayerInView, me: Actor, them: Actor | undefine
   return { ...withoutAway(p), where: cellText(p.position), ...(them && handsReach(me, them) ? { inReach: true } : {}) };
 }
 
-/** A thing, with all its cells; a field of one's own by what grows where in it. `name`: what it is called, where that is not its kind. */
+/** A thing, with all its cells; a field of one's own by what grows where in it. `name`: what it is called, where that is not its kind, which is already the one that the CLI knows. */
 export function thingByCells(thing: ThingInView, { me, map, soil, placed }: GroundLook) {
   const { nearest: _, near: __, ...told } = withoutAway(thing);
   const field = soil.fieldOf(thing.id);
   const built = placed.get(thing.id);
-  const name = field ? fieldName(field, me) : built?.owner ? placedName(built, me, map.places ?? []) : kindName(GROUND_CONTRACT, thing.kind);
+  const name = field ? fieldName(field, me) : built?.owner ? placedName(built, me, map.places ?? []) : kindName(SERVED_CONTRACTS[0], thing.kind);
   return {
     ...told,
     ...(name === thing.kind ? {} : { name }),

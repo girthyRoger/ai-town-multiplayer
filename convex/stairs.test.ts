@@ -67,8 +67,10 @@ test('an older CLI is told of them as a door, and goes up and down by it', async
   const seen = (await t.as('Bram', look, {}, RELEASED_CONTRACT)).things.filter((x: any) => x.kind === 'door' || x.kind === 'stairs');
   expect(seen.map((x: any) => [x.kind, x.state])).toEqual(expect.arrayContaining([['door', 'in'], ['door', 'out']]));
   expect(await t.as('Bram', door, {}, RELEASED_CONTRACT)).toEqual({ way: 'in', place: "the upstairs of Bram's smithy" });
+  // It waits until it is told that it is in a room, which is so once it is upstairs.
+  expect((await t.as('Bram', look, {}, RELEASED_CONTRACT)).me.inside).toBeUndefined();
   await t.engine();
-  expect(await t.me('Bram')).toMatchObject({ inside: UPSTAIRS });
+  expect((await t.as('Bram', look, {}, RELEASED_CONTRACT)).me.inside).toMatchObject({ id: UPSTAIRS });
   expect(await t.as('Bram', door, {}, RELEASED_CONTRACT)).toEqual({ way: 'in', place: "Bram's smithy" });
   await t.engine();
   expect(await t.me('Bram')).toMatchObject({ inside: SMITHY });

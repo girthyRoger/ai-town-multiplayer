@@ -1,7 +1,7 @@
 // All about one thing, as `look <thing>` tells it (town-zy8.10): what it is, which a character is told once and may ask for
 // again; every cell of it; and how it stands, if they see it. They can ask about what is in view, and wherever it is about
 // property of their own and any place in the town.
-import { GROUND_CONTRACT } from '../contract';
+import { SERVED_CONTRACTS } from '../contract';
 import { cellText, keyed, whereText } from './cells';
 import { MAY_WORK, fieldName, unnamedFieldText } from './fields';
 import type { GroundLook } from './groundView';
@@ -39,7 +39,8 @@ function standsText(t: ThingInView): string {
   return sentences(
     count !== undefined
       ? `${t.told ?? `${count} ${some(t.kind)}`} on the ground${freshness ? `, ${freshness}` : ''}`
-      : leadsTo ? `${t.kind === STAIRS ? 'they lead' : 'it leads'} ${state === 'out' ? 'out to' : t.kind === STAIRS ? `${state} to` : 'into'} ${leadsTo}` : text ?? word,
+      : t.kind === STAIRS ? `they lead ${state}stairs`
+      : leadsTo ? `it leads ${state === 'in' ? 'into' : 'out to'} ${leadsTo}` : text ?? word,
     fire && `it is ${fire === 'lit' ? 'lit' : 'not lit'}${burns}`,
     holds?.length ? `it holds ${holds.join(', ')}` : undefined,
     ...(Object.keys(AT_IT) as Array<keyof typeof AT_IT>).map((as) => t[as] && `${t[as]} ${t[as] === 'you' ? 'are' : 'is'} ${AT_IT[as]}`),
@@ -75,7 +76,7 @@ function subjects(asked: Asked): Subject[] {
     // The windmill is a place too, on the same cells, and has its name.
     const place = known.find((p) => whereText(p.cells) === where);
     const built = placed.get(t.id);
-    const name = built?.owner ? placedName(built, me, places) : place?.name ?? `the ${kindName(GROUND_CONTRACT, t.kind)}`;
+    const name = built?.owner ? placedName(built, me, places) : place?.name ?? `the ${kindName(SERVED_CONTRACTS[0], t.kind)}`;
     // A building of one's own is found by the name that all know it by, too.
     const called = built && places.find(({ id }) => id === t.id)?.name;
     return { names: [name, ...(called ? [called] : [])], kind: t.kind, where, text: sentences(place?.description || effect(t.kind), standsText(t)) };
