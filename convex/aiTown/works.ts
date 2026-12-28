@@ -7,9 +7,14 @@
 // This is data alone, and imports nothing but the contracts, so that anything can read it.
 import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FURNITURE_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT } from '../contract';
 
+/** The trades there are (practice.ts): whoever has one is quicker at all work of it. */
+export type Trade = 'farmer' | 'fisher' | 'woodcutter' | 'smith' | 'builder' | 'baker' | 'cook';
+
 type WorkDef = {
   /** The field of a player (actor.ts) that has it while they are at it. */
   on: 'tilling' | 'farming' | 'crafting';
+  /** Whose trade it is. */
+  trade: Trade;
   /** The command that begins it, as the engine is sent it. No two have the same: what is queued is told by its command. */
   input: string;
   commitment: string;
@@ -27,26 +32,26 @@ type WorkDef = {
 };
 
 export const WORKS = {
-  tilling: { on: 'tilling', input: 'till', commitment: 'till', ended: 'tilled', since: FARMING_CONTRACT, walks: true },
-  planting: { on: 'farming', input: 'plant', commitment: 'plant', ended: 'planted', since: FARMING_CONTRACT, walks: true },
-  harvesting: { on: 'farming', input: 'harvest', commitment: 'harvest', ended: 'harvested', since: FARMING_CONTRACT, walks: true },
-  watering: { on: 'farming', input: 'water', commitment: 'water', ended: 'watered', since: FIELDS_CONTRACT, walks: true },
-  milling: { on: 'crafting', input: 'mill', commitment: 'mill', ended: 'milled', since: FARMING_CONTRACT },
-  baking: { on: 'crafting', input: 'bake', commitment: 'bake', ended: 'baked', since: FARMING_CONTRACT, makes: true },
-  fishing: { on: 'crafting', input: 'fish', commitment: 'fish', ended: 'fished', since: FISHING_CONTRACT },
-  chopping: { on: 'crafting', input: 'chop', commitment: 'chop', ended: 'chopped', since: WOOD_CONTRACT },
-  cooking: { on: 'crafting', input: 'cook', commitment: 'cook', ended: 'cooked', since: FIRE_CONTRACT, makes: true },
+  tilling: { on: 'tilling', trade: 'farmer', input: 'till', commitment: 'till', ended: 'tilled', since: FARMING_CONTRACT, walks: true },
+  planting: { on: 'farming', trade: 'farmer', input: 'plant', commitment: 'plant', ended: 'planted', since: FARMING_CONTRACT, walks: true },
+  harvesting: { on: 'farming', trade: 'farmer', input: 'harvest', commitment: 'harvest', ended: 'harvested', since: FARMING_CONTRACT, walks: true },
+  watering: { on: 'farming', trade: 'farmer', input: 'water', commitment: 'water', ended: 'watered', since: FIELDS_CONTRACT, walks: true },
+  milling: { on: 'crafting', trade: 'baker', input: 'mill', commitment: 'mill', ended: 'milled', since: FARMING_CONTRACT },
+  baking: { on: 'crafting', trade: 'baker', input: 'bake', commitment: 'bake', ended: 'baked', since: FARMING_CONTRACT, makes: true },
+  fishing: { on: 'crafting', trade: 'fisher', input: 'fish', commitment: 'fish', ended: 'fished', since: FISHING_CONTRACT },
+  chopping: { on: 'crafting', trade: 'woodcutter', input: 'chop', commitment: 'chop', ended: 'chopped', since: WOOD_CONTRACT },
+  cooking: { on: 'crafting', trade: 'cook', input: 'cook', commitment: 'cook', ended: 'cooked', since: FIRE_CONTRACT, makes: true },
   // `build` holds the ground for a building; this is the work on it.
-  building: { on: 'crafting', input: 'work', commitment: 'build', ended: 'worked', since: TOOLS_CONTRACT },
-  repairing: { on: 'crafting', input: 'repair', commitment: 'repair', ended: 'worked', since: NEW_TOWN_CONTRACT },
-  toolmaking: { on: 'crafting', input: 'make', commitment: 'make', ended: 'worked', since: TOOLS_CONTRACT, makes: true },
-  mining: { on: 'crafting', input: 'mine', commitment: 'mine', ended: 'worked', since: SMITHY_CONTRACT },
-  smelting: { on: 'crafting', input: 'smelt', commitment: 'smelt', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
-  forging: { on: 'crafting', input: 'forge', commitment: 'forge', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
-  sawing: { on: 'crafting', input: 'saw', commitment: 'saw', ended: 'worked', since: SAWMILL_CONTRACT, makes: true },
+  building: { on: 'crafting', trade: 'builder', input: 'work', commitment: 'build', ended: 'worked', since: TOOLS_CONTRACT },
+  repairing: { on: 'crafting', trade: 'builder', input: 'repair', commitment: 'repair', ended: 'worked', since: NEW_TOWN_CONTRACT },
+  toolmaking: { on: 'crafting', trade: 'builder', input: 'make', commitment: 'make', ended: 'worked', since: TOOLS_CONTRACT, makes: true },
+  mining: { on: 'crafting', trade: 'smith', input: 'mine', commitment: 'mine', ended: 'worked', since: SMITHY_CONTRACT },
+  smelting: { on: 'crafting', trade: 'smith', input: 'smelt', commitment: 'smelt', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
+  forging: { on: 'crafting', trade: 'smith', input: 'forge', commitment: 'forge', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
+  sawing: { on: 'crafting', trade: 'woodcutter', input: 'saw', commitment: 'saw', ended: 'worked', since: SAWMILL_CONTRACT, makes: true },
   // Furniture, at a workbench.
-  woodworking: { on: 'crafting', input: 'woodwork', commitment: 'woodwork', ended: 'worked', since: FURNITURE_CONTRACT, makes: true },
-  gutting: { on: 'crafting', input: 'gut', commitment: 'gut', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
+  woodworking: { on: 'crafting', trade: 'builder', input: 'woodwork', commitment: 'woodwork', ended: 'worked', since: FURNITURE_CONTRACT, makes: true },
+  gutting: { on: 'crafting', trade: 'fisher', input: 'gut', commitment: 'gut', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
 } as const satisfies Record<string, WorkDef>;
 
 export type WorkKind = keyof typeof WORKS;

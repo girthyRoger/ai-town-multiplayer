@@ -11,6 +11,7 @@ import { energyValidator } from './aiTown/energy';
 import { healthValidator } from './aiTown/health';
 import { moodValidator } from './aiTown/mood';
 import { chapterMarkValidator } from './aiTown/chapter';
+import { practiceValidator } from './aiTown/practice';
 import { carryingValidator } from './aiTown/stacks';
 
 export default defineSchema({
@@ -56,6 +57,8 @@ export default defineSchema({
     belt: v.optional(v.array(carryingValidator)),
     // The game time in good spirits they had in that chapter (town-3fb.17); absent: good days did not count in it.
     goodTime: v.optional(v.number()),
+    // Their trade in it, and the work it comes of (town-3fb.21); absent: there were none.
+    practice: v.optional(practiceValidator),
     // The chapter they last left the town in (town-3fb.1): the one those coins are of, and what they
     // have been told of it. Absent: there was none.
     chapter: v.optional(chapterMarkValidator),

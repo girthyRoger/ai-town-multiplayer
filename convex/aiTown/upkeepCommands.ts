@@ -11,7 +11,7 @@ import { beginWork } from './work';
 import { InSpirits, inSpirits } from './workSpeed';
 
 /** The game time that the next piece takes someone, as in building it. */
-export const repairTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) => hammerTime(repairOf(kind)?.tool, who, spirits);
+export const repairTime = (kind: string, who: Pick<Actor, 'belt' | 'practice'>, spirits: InSpirits) => hammerTime(repairOf(kind)?.tool, who, spirits);
 
 export const upkeepCommands = {
   // `count`: how many pieces to work in; absent: until it is as new, or nothing is left in the arms.

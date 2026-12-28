@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.30.0';
+export const SERVER_VERSION = '0.31.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -158,7 +158,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
-export const SERVED_CONTRACTS = ['0.4.26', '0.3.0', '0.2.1'];
+// 0.4.27 adds trades (town-3fb.21), in such a chapter alone: `trade`, with `name` (a trade, or null) and `text`, on look's `me`, not during a conversation, and in `character`;
+// `trade`, its name, on another player in look; the event kind `practice`, with `trade` and `text`; and the board's section `trades`.
+export const SERVED_CONTRACTS = ['0.4.27', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -227,6 +229,8 @@ export const POSTS_CONTRACT = '0.4.24';
 export const STAIRS_CONTRACT = '0.4.25';
 /** The contract that adds sitting at the table in a house (town-eno.23). */
 export const TABLE_CONTRACT = '0.4.26';
+/** The contract that adds trades: the work a character is quicker at (town-3fb.21). */
+export const PRACTICE_CONTRACT = '0.4.27';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

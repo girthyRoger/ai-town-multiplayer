@@ -76,7 +76,7 @@ export function timeText(ms: number): string {
   const [minutes, rest] = [Math.floor(seconds / 60), seconds % 60];
   return [...(minutes ? [some(minutes, 'minute')] : []), ...(rest || !minutes ? [some(rest, 'second')] : [])].join(' ');
 }
-const usually = ({ evenPaced }: Reading) => `The times here are the usual ones${evenPaced ? '' : ': high spirits make you quicker, and low ones slower'}. A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
+const usually = ({ evenPaced }: Reading) => `The times here are the usual ones${evenPaced ? ": a trade of one's own makes one quicker at its work" : ': high spirits make you quicker, and low ones slower'}. A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const goodsText = (takes: Record<string, number>) => listNames(Object.entries(takes).map(([kind, count]) => told({ kind, count })));
 /** "a, b or c" */

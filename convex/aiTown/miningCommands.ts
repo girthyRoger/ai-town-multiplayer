@@ -1,7 +1,7 @@
 // The command that begins to mine rocks, declared as command.ts says (town-beo.6). The rules are in mining.ts. The player API
 // refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
-import { toolSpeed } from './belt';
+import { handSpeed } from './practice';
 import { aimedAtOnce, handsOf } from './command';
 import { workerAt } from './crafting';
 import { MinePlan, ROCKS, planMine } from './mining';
@@ -27,7 +27,7 @@ export const miningCommands = {
     },
     apply: (town, { playerId, because, spirits }, { thing, count }) => {
       const who = town.playerOf(playerId)!;
-      const left = timed(ROCKS[thing.kind].ms, { spirits, speed: toolSpeed(who, 'mining') });
+      const left = timed(ROCKS[thing.kind].ms, { spirits, speed: handSpeed(who, 'mining', 'mining') });
       return beginWork(town, playerId, { doing: 'mining', thingId: thing.id, done: 0, count, ...left }, { because, towards: nearestCell(thing, who.position).cell });
     },
     refusal: (_, plan, town) => mineRefusal(plan, town.nameOf),
