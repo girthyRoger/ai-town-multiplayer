@@ -9,6 +9,7 @@ import { aThing, capital, listNames } from './names';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { beltFull, full, oneKind } from './refusals';
 import { POT_OF_TEA, TREATS, WRAPPED_GIFT } from './treats';
+import { some } from './stacks';
 import type { Point } from '../util/types';
 
 type No<Plan> = Plan & { ok: false };
@@ -20,7 +21,7 @@ export function merchantText(told: MerchantTold): string {
     case 'coming':
       return `${MERCHANT_NAME}, a visiting merchant, is coming into the town by the road from the west, with a loaded horse. They stop in front of ${PUBLIC_HOUSE}, stay the night, and leave in the morning.`;
     case 'selling':
-      return `${MERCHANT_NAME} the merchant has stopped at ${cellText(told.spot)}, and sells ${listNames(Object.keys(TREATS))}, which nobody in the town can make: next to them, town buy <what> buys one. They leave in the morning.`;
+      return `${MERCHANT_NAME} the merchant has stopped at ${cellText(told.spot)}, and sells ${listNames(Object.keys(TREATS).map(some))}, which nobody in the town can make: next to them, town buy <what> buys one. They leave in the morning.`;
     case 'night':
       return `${MERCHANT_NAME} the merchant is still at ${cellText(told.spot)}, and leaves in the morning.`;
   }
