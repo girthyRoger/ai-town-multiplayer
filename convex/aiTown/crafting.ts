@@ -178,7 +178,7 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
 /** How the end of eating one of FOODS is told. `state`: the word for their hunger now. */
 export function ateText(reason: StopEatingReason, food: string, state: string): string {
   const { one, many, fills } = FOODS[food] ?? { one: food, fills: WHOLE_MEAL };
-  if (reason === 'full') return `You ate ${one}${fills >= WHOLE_MEAL ? ', and you are full' : state === 'fine' ? '' : `, and you are still ${state}`}.`;
+  if (reason === 'full') return `You ate ${one}${fills === 0 ? '' : fills >= WHOLE_MEAL ? ', and you are full' : state === 'fine' ? '' : `, and you are still ${state}`}.`;
   return reason === 'moved' || reason === 'stopped' || reason === 'talking' || reason === 'died'
     ? `You didn't finish the ${food}, and ${many ? 'they are' : 'it is'} untouched. ${CUT_SHORT[reason]}`
     : `The ${food} you were eating ${many ? 'are' : 'is'} gone.`;

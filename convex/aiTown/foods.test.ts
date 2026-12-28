@@ -6,6 +6,7 @@ import { FOODS } from './foods';
 import { FEELINGS, moodValue } from './mood';
 import { RECIPES } from './recipes';
 import { STACK_KINDS } from './stacks';
+import { isTreat } from './treats';
 
 const HUNGRY = { hunger: { value: 20, level: 2 as const }, mood: { feelings: [], level: 2 } };
 function table(carrying: object, more: object = {}) {
@@ -16,8 +17,26 @@ function table(carrying: object, more: object = {}) {
 }
 
 test('every food made is eaten, and a food is goods', () => {
-  expect(Object.keys(FOODS).sort()).toEqual([...Object.keys(RECIPES).filter((made) => RECIPES[made].book === 'cooking'), 'berries'].sort());
-  expect(Object.keys(FOODS).every((food) => STACK_KINDS[food].keepsMs)).toBe(true);
+  const made = Object.keys(FOODS).filter((food) => !isTreat(food));
+  expect(made.sort()).toEqual([...Object.keys(RECIPES).filter((made) => RECIPES[made].book === 'cooking'), 'berries'].sort());
+  expect(made.every((food) => STACK_KINDS[food].keepsMs)).toBe(true);
+});
+
+test('the visiting merchant\'s candies fill nothing and never spoil: one is eaten by who is full, too (town-3fb.20)', () => {
+  const candies = Object.keys(FOODS).filter(isTreat);
+  expect(candies).toEqual(['rock candy', 'lollipop', 'chocolate', 'candy cane']);
+  for (const food of candies) {
+    expect(STACK_KINDS[food].keepsMs).toBeUndefined();
+    const t = table({ kind: food, count: 2 }, { hunger: { value: 100 } });
+    expect(t.eat(food)).toBe('done');
+    t.pass(5_000);
+    expect([t.p('p:1').carrying?.count, t.p('p:1').mood?.feelings]).toEqual([1, [{ kind: FOODS[food].feeling, left: DAY_MS }]]);
+    expect(t.events('ateFood').map((e) => e.data)).toMatchObject([{ food, reason: 'full', mood: FOODS[food].feeling }]);
+  }
+  const hungry = table({ kind: 'lollipop', count: 1 });
+  hungry.eat('lollipop');
+  hungry.pass(5_000);
+  expect(hungry.p('p:1').hunger?.value).toBeLessThanOrEqual(20);
 });
 
 test.each([

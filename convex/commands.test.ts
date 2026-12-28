@@ -20,6 +20,8 @@ import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
 import { mapNow } from './aiTown/mapNow';
+import { Visit, waresFor } from './aiTown/merchant';
+import { TREAT_KINDS } from './aiTown/treats';
 import { isFelled } from './aiTown/trees';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
@@ -165,9 +167,9 @@ const whatIsKept = (kept: Iterable<Kept>) => [...kept].filter((k) => k.items.len
 const mapSeen = ({ width, things, places = [], areas = [], bgTiles, objectTiles }: SerializedWorldMap) => ({ width, things, places, areas, bgTiles, objectTiles });
 
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. Who laid what on the ground is the engine's own. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed, counters, putBy, allowed, jobs, posts }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy' | 'allowed' | 'jobs' | 'posts'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
+const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter' | 'merchant'>, { soil, placed, counters, putBy, allowed, jobs, posts }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy' | 'allowed' | 'jobs' | 'posts'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, allowed, jobs, posts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
+  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, allowed, jobs, posts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, merchant: w.merchant, chapter: loadChapter(w.chapter) }));
 
 const both = (start: Start, queue: Input[]) => bothFrom(startWorld(start), meadow(start), queue);
 /** `later`: the world as the engine saves it once so much more time has passed. */
@@ -202,7 +204,7 @@ async function bothFrom({ saved, rows }: ReturnType<typeof startWorld>, map: Ser
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
-  const replayed = seen({ bought: carry.bought, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, carry.town.world, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
+  const replayed = seen({ bought: carry.bought, merchant: carry.town.world.merchant, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, carry.town.world, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
   const maps = { engine: mapSeen(game.worldMap), replayed: carry.town.map && mapSeen(carry.town.map) };
   const later = (ms: number) => {
     for (let now = 1000; now <= 1000 + ms; now += 100) game.tick(now);
@@ -251,6 +253,15 @@ const ASLEEP = { sleep: { on: 'ground' as const, since: 0 } };
 const owes = (bo: object = {}, rosa: object = {}) => ({ 'p:1': rosa, 'p:2': { carrying: { kind: 'flour', count: 9 }, ...bo } });
 /** Bo pays: all of it, in the first debt, unless told otherwise. */
 const paying = (more: object = {}): Input => ['pay', { playerId: 'p:2', character: 'human p:2', chapter: 5, debt: 1, count: 5, told: { to: 'Rosa', what: 'flour', left: 0, state: 'paid' }, ...more }];
+
+/** The merchant sells south of the board: Rosa has had her chocolate, and there is no more rock candy. */
+const visitOf = (more: Partial<Visit> = {}): Visit => ({
+  state: 'selling', way: [[20, 6], [19, 6], [18, 6], [17, 6]], walked: 3, walkedFor: 9, at: { x: 17, y: 6 }, flute: { left: 9e5, seed: 7 },
+  wares: waresFor(3, []).map((w) => ({ ...w, ...(w.kind === 'rock candy' ? { left: 0 } : {}), buyers: w.kind === 'chocolate' ? ['human p:1'] : [] })), ...more,
+});
+const AT_MERCHANT = (who: Partial<SerializedPlayer> = {}, more: Partial<Visit> = {}): Start => ({ players: { 'p:1': { ...AT_BOARD, coins: 25, ...who } }, world: { chapter: RUNNING, merchant: { chapter: 5, been: [], prices: [], visit: visitOf(more) } } });
+const TEA = { carrying: { kind: 'pot of tea', count: 1 } };
+const GIFT = { carrying: { kind: 'wrapped gift', count: 2 } };
 
 // For every declared command (the type checker asks for a new one here): from a start, what the engine answers.
 type Case = [what: string, start: Start, input: Input, answer: string];
@@ -763,6 +774,31 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['another: what was owed in the one before is over', { world: { chapter: { ...RUNNING, ended: true }, debts: [debt()] } }, ['startChapter', {}], 'done'],
     ['one is running: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['startChapter', {}], 'A chapter is running'],
   ],
+  buyTreat: [
+    ['a candy', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], 'done'],
+    ['the last one', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'pot of tea', price: 20 }], 'done'],
+    ['one of each a visit', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'chocolate', price: 10 }], "Can't buyTreat: had"],
+    ['none left', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'rock candy', price: 10 }], "Can't buyTreat: soldOut"],
+    ['too few coins', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'wrapped gift', price: 30 }], "Can't buyTreat: coins"],
+    ['dearer than they were told', AT_MERCHANT(), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 9 }], "Can't buyTreat: dearer"],
+    ['another kind in the arms', AT_MERCHANT({ carrying: bread(1) }), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't buyTreat: otherKind"],
+    ['out of reach', AT_MERCHANT(), ['buyTreat', { playerId: 'p:2', kind: 'lollipop', price: 10 }], "Can't buyTreat: notNear"],
+    ['they are on their way', AT_MERCHANT({}, { state: 'leaving' }), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't buyTreat: walking"],
+    ['they are not in the town', {}, ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't buyTreat: notHere"],
+    ['asleep', AT_MERCHANT(ASLEEP), ['buyTreat', { playerId: 'p:1', kind: 'lollipop', price: 10 }], "Can't carry while asleep"],
+  ],
+  pourTea: [
+    ['for those in the conversation', { players: { 'p:1': TEA }, world: { conversations: [talk('p:1', 'p:2')] } }, ['pourTea', { playerId: 'p:1' }], 'done'],
+    ['alone', { players: { 'p:1': TEA } }, ['pourTea', { playerId: 'p:1' }], "Can't pourTea: alone"],
+    ['no tea', { world: { conversations: [talk('p:1', 'p:2')] } }, ['pourTea', { playerId: 'p:1' }], "Can't pourTea: noTea"],
+  ],
+  giveGift: [
+    ['to one beside them', { players: { 'p:1': GIFT } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], 'done'],
+    ['no gift', { players: { 'p:1': { carrying: bread(1) } } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], "Can't giveGift: noGift"],
+    ['to themselves', { players: { 'p:1': GIFT } }, ['giveGift', { playerId: 'p:1', to: 'p:1' }], "Can't giveGift: cannot"],
+    ['to one asleep', { players: { 'p:1': GIFT, 'p:2': ASLEEP } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], "Can't giveGift: theyAreOut"],
+    ['to one far off', { players: { 'p:1': GIFT, 'p:2': { position: { x: 18, y: 15 } } } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], "Can't giveGift: apart"],
+  ],
   endChapter: [
     ['now: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['endChapter', {}], 'done'],
     ['now: an offer with a day is over, and another is not', { players: ROSA_BO, world: { chapter: RUNNING, offers: [offerFrom('p:1', 'p:2', { want: [owed(9, 'flour', 1)] }), offerFrom('p:3', 'p:2')] } }, ['endChapter', {}], 'done'],
@@ -984,6 +1020,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           allow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
           disallow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
           collect: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
+          buyTreat: () => ({ kind: pick(TREAT_KINDS), price: 30 }),
+          pourTea: () => ({}),
+          giveGift: () => ({ to: pick(CLI) }),
           startChapter: () => ({}),
           endChapter: () => ({}),
         };
@@ -1020,6 +1059,11 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const cut = stumps(TIME_BETWEEN / 2).filter(() => random(8));
       things.push(...(cut as typeof things));
       const start: Start = { grove: true, players, placed: [bench, ...smithyThings(random(3) ? undefined : { character: `human ${pick(CLI)}`, name: 'Rosa' }), ...theirs], soil: field, counters: shelves, world: { putBy, rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts, jobs, posts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } };
+      // Now and then the merchant is there, and what they sell is in some arms.
+      if (round % 5 === 0) {
+        Object.assign(start.world!, { merchant: { chapter: 5, been: [], prices: [], visit: visitOf() } }, random(2) ? { conversations: [talk('p:1', 'p:2')] } : {});
+        Object.assign(players['p:1'], random(2) ? { ...AT_BOARD, coins: 60 } : pick([TEA, GIFT]));
+      }
       const { answers, engine, replayed, maps, later } = await both(start, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));

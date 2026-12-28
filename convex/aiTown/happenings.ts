@@ -16,6 +16,11 @@ import type { EventData } from './eventLog';
 import type { Game } from './game';
 import type { HealthHappened } from './health';
 import { parseGameId } from './ids';
+import { playerName } from './names';
+import { FLUTE_HEARD, MerchantHappened } from './merchant';
+import type { TreatHappened } from './merchantCommands';
+import type { MerchantTold } from './merchantWords';
+import { POT_OF_TEA, WRAPPED_GIFT } from './treats';
 import type { NotDone } from './refusals';
 import type { Refunded } from './refunds';
 import { SEATING_KINDS } from './seating';
@@ -37,7 +42,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
+export type Happened = MerchantHappened | TreatHappened | JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -126,6 +131,13 @@ function tellAllowed(game: Game, { what: news, permission: { owner, who, what } 
   if (left.length < waits.length) changeKept(kept, who.character, { news: left });
   else tellNews(game, who.character, told);
 }
+
+/** Everyone in the town is told of the merchant; and whoever sleeps, but for what is over as they wake. */
+function tellMerchant(game: Game, told: MerchantTold) {
+  const all = [...game.world.players.values()].filter((p) => p.human && !(told.what === 'night' && p.outCold)).map((p) => p.id);
+  if (all.length) game.recordEvent({ kind: 'merchant', ...told }, all);
+}
+const calledIn = (game: Game, ids: string[]) => ids.map((id) => playerName(game.playerDescriptions, id));
 
 // The type checker asks for a row here for every kind.
 const FOLLOWS: Follows = {
@@ -275,6 +287,32 @@ const FOLLOWS: Follows = {
     }
     game.happened(tradesLeft(game, playerId, 'died'));
     if (seat) SEATING_KINDS[seat.kind]?.onLeave?.(game, player, 'died');
+  },
+  merchantComing: (game) => tellMerchant(game, { what: 'coming' }),
+  merchantSelling: (game, { at }) => tellMerchant(game, { what: 'selling', spot: at }),
+  merchantNight: (game, { at }) => tellMerchant(game, { what: 'night', spot: at }),
+  merchantPlays: (game, { at }) => {
+    for (const viewer of game.world.players.values()) {
+      if (!viewer.human || viewer.outCold || viewer.inside || distance(viewer.position, at) > FLUTE_HEARD) continue;
+      game.recordEvent({ kind: 'merchantPlays', viewer: viewer.id, ...seenFrom(viewer.position, at) }, [viewer.id]);
+    }
+  },
+  merchantLeaves: (game, { wares }) => game.log({ kind: 'merchantLeft', wares: wares.map(({ kind, price, brought, left }) => ({ what: kind, price, brought, left })) }),
+  // Each feels it, by how often they have shared one lately; whoever poured or gave it as those it was for.
+  teaPoured: (game, { by, with: others }) => {
+    const all = [by, ...others];
+    for (const id of all) {
+      const names = calledIn(game, all.filter((other) => other !== id));
+      const felt = playerOf(game, id)?.feelFood(POT_OF_TEA, 'sharedTea', names);
+      game.recordEvent({ kind: 'treat', playerId: id, what: 'tea', treat: POT_OF_TEA, with: names, ...(id === by ? {} : { by: calledIn(game, [by])[0] }), ...felt }, [id]);
+    }
+  },
+  giftGiven: (game, { by, to }) => {
+    for (const [id, other, what, feeling] of [[to, by, 'got', 'gotGift'], [by, to, 'gave', 'gaveGift']] as const) {
+      const names = calledIn(game, [other]);
+      const felt = playerOf(game, id)?.feelFood(WRAPPED_GIFT, feeling, names);
+      game.recordEvent({ kind: 'treat', playerId: id, what, treat: WRAPPED_GIFT, with: names, ...felt }, [id]);
+    }
   },
   // They are told next to the board (`Player.noticeKept`).
   keptSpoiled: (game, { character, kind, count }) => game.log({ kind: 'keptLost', character, what: kind, count }),

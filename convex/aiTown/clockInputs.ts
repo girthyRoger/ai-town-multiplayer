@@ -35,6 +35,9 @@ export const clockInputs = {
         game.world.kept.clear();
         game.world.counters.clear();
         game.world.chapterNow = NO_CHAPTER;
+        // Nor is the merchant there.
+        delete game.world.merchant;
+        game.rejoin('opened');
         newDayCome = { ended: before.day, chapter: [] };
       } else if (before.dayProgress > 0) {
         // Else it is already the first moment of a day: the clock stays.
@@ -46,7 +49,7 @@ export const clockInputs = {
         const awake = [...game.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
         if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
       }
-      if (newDayCome) newDay(game, newDayCome);
+      if (newDayCome) newDay(game, newDayCome, now);
       return { day: timeOfDay(game.world.clock).day, rested: rested.length };
     },
   }),
@@ -71,7 +74,7 @@ export const clockInputs = {
         if (awake.length)
           game.recordEvent({ kind: 'timeOfDay', phase }, awake);
       }
-      if (dayCome) newDay(game, dayCome);
+      if (dayCome) newDay(game, dayCome, now);
       return null;
     },
   }),

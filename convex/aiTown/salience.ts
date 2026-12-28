@@ -113,6 +113,10 @@ export const INTENSITY: Record<string, number> = {
   keptSpoiled: 0.5,
   // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
   timeOfDay: 0.25,
+  // The visiting merchant (town-3fb.18), and a treat that somebody shared with me; what I poured or gave myself wakes nobody.
+  merchant: 0.5,
+  treat: 0.7,
+  merchantPlays: 0.3,
   // The chapter's last day has come (town-3fb.1); its start and end always get through (chapterTurns).
   chapter: 0.5,
   inView: 0.4,
@@ -162,6 +166,7 @@ export function intensityOf(data: EventData): number {
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   if (data.kind === 'health' || data.kind === 'usedTo') return 0;
+  if (data.kind === 'treat' && (data.what === 'gave' || (data.what === 'tea' && !data.by))) return 0;
   // It is told with whatever comes next, all of it together.
   if (data.kind === 'takings' && data.there) return 0;
   // Nothing on the board is named for the first time (town-7wv): it is told with what comes next.
@@ -224,6 +229,9 @@ const OWN = new Set([
   'wokeUp',
   'timeOfDay',
   'chapter',
+  'merchant',
+  'merchantPlays',
+  'treat',
   'stoppedEating',
   ...WORK_ENDS,
   'ateBread',

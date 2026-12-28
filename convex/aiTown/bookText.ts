@@ -30,6 +30,7 @@ import { FITTINGS, MILLSTONE } from './fittings';
 import { LADDER } from './foodWear';
 import { FURNITURE, isFurniture } from './furniture';
 import { FOODS, WHOLE_MEAL } from './foods';
+import { isTreat } from './treats';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
 import { BookId, RECIPES, Recipe } from './recipeTable';
@@ -103,7 +104,7 @@ function keepsText(kind: string): string {
 
 /** How many of a trade's goods the arms carry: of all but tools and furniture, which go one by one. */
 function armsLine(book: BookId): string {
-  const goods = Object.keys(STACK_KINDS).filter((kind) => BOOK_OF.goods(kind) === book && !isOneThing(kind));
+  const goods = Object.keys(STACK_KINDS).filter((kind) => !isTreat(kind) && BOOK_OF.goods(kind) === book && !isOneThing(kind));
   return `Your arms carry one kind of goods at a time: at most ${anyOf(goods.map((kind) => told({ kind, count: stackLimit(kind) })))}.`;
 }
 /** What the town pays for them. */
@@ -251,7 +252,7 @@ function cooking(on: Reading): BookSection[] {
         recipes.filter((r) => r.place === place).map(({ makes, recipe }) => `${capital(makes)}: ${takesText(recipe)}${recipe.from === 'arms' ? ' out of your arms' : ''}, ${timeText(recipe.ms)}.${FOODS[makes] ? ` ${foodText(makes)}` : ''}`),
       ),
     ),
-    ...section('As it is found', Object.keys(FOODS).filter((kind) => !RECIPES[kind]).map((kind) => `${capital(kind)}: ${foodText(kind).replace(/^\w+ /, '')}`)),
+    ...section('As it is found', Object.keys(FOODS).filter((kind) => !RECIPES[kind] && !isTreat(kind)).map((kind) => `${capital(kind)}: ${foodText(kind).replace(/^\w+ /, '')}`)),
     ...section('A varied table', [
       `The feelings of different foods add up. Used to little, you are content once all you feel together has lifted you to ${FIRST_AT}, and happy at ${SECOND_AT}; used to better, it takes more. Your mood follows what you feel slowly, over a day or two.`,
       `The same food again lifts you less: the first gives all it can, and the next ones ${listNames(LADDER.slice(1).map((share) => (share ? percent(share) : 'nothing')))}. Eaten while its feeling lasts it adds nothing, and counts all the same. Each town day without it takes it one step back.`,

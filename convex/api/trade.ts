@@ -179,9 +179,9 @@ export const want = {
 // the town keeps. Each of these does its part, or answers undefined where it is not about a counter.
 
 /** Someone deals at a counter, as the commands they sent before this one leave the town (`meAfter`). */
-type Dealing = { worldStatus: Doc<'worldStatus'>; carry: CarryState; mine: WorldPlayer; contract: string | undefined };
-const holdingNow = ({ mine, contract }: Dealing) => (mine.carrying ? shown(mine.carrying, contract) : null);
-const beltNow = (to: 'belt' | undefined, mine: WorldPlayer) => (to ? { belt: beltTold(mine) } : {});
+export type Dealing = { worldStatus: Doc<'worldStatus'>; carry: CarryState; mine: WorldPlayer; contract: string | undefined };
+export const holdingNow = ({ mine, contract }: Dealing) => (mine.carrying ? shown(mine.carrying, contract) : null);
+export const beltNow = (to: 'belt' | undefined, mine: WorldPlayer) => (to ? { belt: beltTold(mine) } : {});
 
 /** `count`: one, unless they say; `price`: what they know one to cost. `refuseNone`: with no counter within reach. */
 export async function buyGoods(ctx: MutationCtx, on: Dealing, { kind, count = 1, price: known }: { kind: string; count?: number; price?: number }, refuseNone: (why: string) => never) {

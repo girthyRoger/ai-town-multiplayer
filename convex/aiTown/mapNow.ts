@@ -6,9 +6,11 @@
 // What is worked out from a map (mapRefresh.ts, water.ts) is kept by its `objectTiles`. So what does not differ is the
 // saved map's own, column by column, and what does is new: nothing is ever written into an array that was given.
 
+import type { Point } from '../util/types';
 import type { Cells } from './cells';
 import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
 import { FITTINGS } from './fittings';
+import { standOn, thingsStanding } from './merchantPlace';
 import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
@@ -33,8 +35,12 @@ const CLOSED = 0;
 
 type Room = { slot: number; layout: Layout };
 
-/** The map as it is now; the very same one while there is nothing to join. */
-export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>): Saved {
+/** The map as it is now; the very same one while there is nothing to join. `visitor`: where the merchant stands (merchantPlace.ts), if they do. */
+export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>, visitor?: Point): Saved {
+  const now = joined(map, placed, states);
+  return visitor ? { ...now, things: [...(now.things ?? []), ...thingsStanding(visitor)], objectTiles: withClosed(now.objectTiles, standOn(visitor)) } : now;
+}
+function joined<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>): Saved {
   const opened = openedTiles(map.objectTiles, map.things ?? [], states);
   if (!placed.size) return opened === map.objectTiles ? map : { ...map, objectTiles: opened };
   const covered = [...placed.values()].filter((p) => p.area === undefined && isKnown(placed, p)).flatMap(footprint);

@@ -17,6 +17,7 @@ import type { Happened } from './happenings';
 import { parseGameId } from './ids';
 import type { Job, JobPost } from './job';
 import type { KeptFor } from './kept';
+import type { Merchant } from './merchant';
 import { playerName } from './names';
 import type { Placed } from './placed';
 import type { Rejoined } from './player';
@@ -58,6 +59,8 @@ export type Town = {
     putBy: PutBy;
     /** What characters have on counters (counters.ts). */
     counters: Shelves;
+    /** The visiting merchant (merchant.ts), in a chapter that they come in. */
+    merchant?: Merchant;
   };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;

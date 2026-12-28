@@ -152,10 +152,13 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `jobsToTake`, how many there are, next to the board, on look's `me`; `posts` in the reply to `job`; the section `jobsToTake`; and `jobs` in what is `known` of the board.
 // 0.4.25 adds the upstairs of a smithy, a bakery and a mill (town-1cf.1): `stairs`; the thing kind `stairs`, with the states `up` and `down`, told to an
 // older CLI as a `door`, which its `door` goes through; `floor` and `building` on `inside` of look's `me`; and `way` `up` and `down` on the event `door`.
+// 0.4.31 adds the visiting merchant (town-3fb.18, town-3fb.20): the thing kinds `merchant`, with `wares`, and `merchant's horse`; `rock candy`, `lollipop`,
+// `chocolate`, `candy cane`, `pot of tea` and `wrapped gift`, goods as well; `buy` of them from the merchant; `pour` and `give`; the event kinds
+// `merchant`, `merchantPlays` and `treat`, all with `text`; `underText` on `ateFood` and `treat`; and the board's section `merchant`.
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
-export const SERVED_CONTRACTS = ['0.4.25', '0.3.0', '0.2.1'];
+export const SERVED_CONTRACTS = ['0.4.31', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -222,6 +225,8 @@ export const FURNITURE_CONTRACT = '0.4.23';
 export const POSTS_CONTRACT = '0.4.24';
 /** The contract that adds the stairs to an upper floor (town-1cf.1). */
 export const STAIRS_CONTRACT = '0.4.25';
+/** The contract that adds the visiting merchant, and treats (town-3fb.18, town-3fb.20). */
+export const MERCHANT_CONTRACT = '0.4.31';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

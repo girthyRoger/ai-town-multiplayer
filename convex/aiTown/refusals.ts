@@ -22,6 +22,7 @@ import type { FishPlan } from './fishing';
 import { kindName, whatIsAt } from './telling';
 import { FIRE_PIT } from './fires';
 import { ANVIL, FURNACE } from './fittings';
+import { KEPT_FOR } from './merchantPlace';
 import type { MinePlan } from './mining';
 import type { PickPlan } from './picking';
 import { MakePlan, askedAs } from './recipes';
@@ -335,6 +336,8 @@ function whatItIs(problem: TillProblem, [x, y]: Cells[number], { map, soil, thin
       return whatIsAt(map, x, y, thingAt.get(plotId(x, y))) ?? 'no plain grass';
     case 'blocked':
       return 'under something that stands there';
+    case 'kept':
+      return KEPT_FOR;
     case 'soil':
       return `${fieldName(soil.get(plotId(x, y))!, who)} already`;
     case 'stack':
@@ -395,6 +398,8 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
       return `${Where} isn't plain grass${plan.classId ? ` (${className(plan.classId)})` : ''}. ${only}`;
     case 'blocked':
       return `Something stands on ${where}. ${only}`;
+    case 'kept':
+      return `${Where} is ${KEPT_FOR}.`;
     case 'soil':
       return `${Where} is tilled soil already.`;
     case 'stack':
@@ -761,7 +766,7 @@ function whyBefore(command: string, reason: string, contract: string, saved: str
   return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ reason, kind: rented[0], price: rented[1].price }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
-const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
+const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', buyTreat: 'buy', pourTea: 'pour', giveGift: 'give', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract, saved) ?? inWordsOf(contract, isSentToBooks(contract) ? saved : withoutBooks(saved));

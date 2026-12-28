@@ -29,6 +29,7 @@ import { footprint, isBuild } from './builds';
 import { listNames } from './names';
 import { canBeBuiltOn } from './gap';
 import { mapNow } from './mapNow';
+import { standsAt } from './merchant';
 import { ownerOf } from './homes';
 import { mustEmpty, nameOf, takeDown } from './takeDown';
 import { chairAt } from './seating';
@@ -407,7 +408,7 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   const { things, placed, soil } = game.world;
   const trees = new Set(map.things.filter(isTree).map((t) => t.id));
   for (const { id, felledFor } of [...things.values()]) if (felledFor !== undefined && !trees.has(id)) things.delete(id);
-  map.rejoin(placed, things);
+  map.rejoin(placed, things, standsAt(game.world));
   // A table that is gone or has moved: whoever sits at it gets up, back to the floor (town-7lw.1).
   for (const p of game.world.players.values()) {
     const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);

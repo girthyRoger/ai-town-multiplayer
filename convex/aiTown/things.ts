@@ -14,6 +14,8 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { isUpstairs } from './areas';
 import type { Town } from './command';
+import type { Merchant, TreatOffer } from './merchant';
+import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
 import { aThing } from './names';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
@@ -82,7 +84,7 @@ export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isS
 // The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
 // (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of, but for furniture that does nothing yet.
 const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE, FIREPLACE];
-export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || (Object.hasOwn(TELLERS, kind) && !isFurniture(kind));
+export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || (Object.hasOwn(TELLERS, kind) && !isFurniture(kind) && kind !== MERCHANT_HORSE);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, or in BUILDS or FITTINGS if players build it; one
@@ -125,6 +127,9 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   // Among them open water (town-ryd.4, water.ts), which is no stack but is carried as one.
   // A bed is as tall there as where it stands: a fitting's row is its.
   ...Object.fromEntries(Object.entries(STACK_KINDS).filter(([kind]) => !isFurniture(kind)).map(([kind, { names }]) => [kind, { names, height: 0 }])),
+  // The visiting merchant (merchant.ts), and the horse.
+  [MERCHANT]: { names: [MERCHANT, 'gideon', 'visiting merchant', 'trader'], height: 2 },
+  [MERCHANT_HORSE]: { names: [MERCHANT_HORSE, 'horse'], height: 2 },
   [SOIL]: { names: ['tilled soil', 'soil', 'field', 'fields'], height: 0 },
 };
 /** Whether there is such a kind; one a map has and the game does not is told of to nobody. */
@@ -279,6 +284,8 @@ export type ThingInView = {
   wear?: WearWord;
   // A counter in reach: what is for sale, wanted and waiting there (counterWords.ts).
   counter?: CounterView;
+  // What the merchant sells, to whoever is next to them.
+  wares?: TreatOffer[];
   // What `look <thing>` alone says of it (about.ts); only when asked for (`closer`).
   detail?: string;
   // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
@@ -405,6 +412,8 @@ export function thingsInView(opts: {
   bought?: Bought;
   // What characters have on counters (counters.ts); absent: nothing.
   counters?: Shelves;
+  // The visiting merchant (merchant.ts); absent: they are not there.
+  merchant?: Merchant;
   // Whose what is let is, and what they pay to use it (rents.ts; absent: the town's, unpaid), and the coins they have for it.
   lettingOf?: LettingOf;
   coins?: number;
@@ -456,10 +465,10 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
     const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
-    const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, sleeperOf: opts.sleeperOf, counters: opts.counters ?? NO_SHELVES, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, feeDue, who: told });
+    const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, sleeperOf: opts.sleeperOf, counters: opts.counters ?? NO_SHELVES, merchant: opts.merchant, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, feeDue, who: told });
     // How it has worn, and to repair it (town-beo.5, town-b4k.10): for a CLI that can, which is one that is told of the stove as such.
     const upkeepOf = (it: ThingDef): ReturnType<typeof tellUpkeep> => (kindFor(opts.contract, STOVE) === STOVE ? tellUpkeep(it, tellingOf(it)) : { actions: [] });
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'counter' | 'detail' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wares' | 'wear' | 'counter' | 'detail' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;

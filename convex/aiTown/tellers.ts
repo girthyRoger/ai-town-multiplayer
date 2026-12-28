@@ -14,6 +14,9 @@ import { whoseText } from './furnishing';
 import { newPieces } from './furniture';
 import { goodsIn, knowsTaken, planPut } from './containers';
 import { CAN_BE_MINED, planMine } from './mining';
+import type { Merchant, TreatOffer } from './merchant';
+import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
+import { tellMerchant } from './merchantTeller';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
 import type { FeeDue, LettingOf } from './rents';
@@ -34,6 +37,8 @@ export type LookOn = {
   sleeperOf?: (bed: string) => string | undefined;
   /** What characters have on counters (counters.ts). */
   counters: Shelves;
+  /** The visiting merchant, if they are there (merchant.ts). */
+  merchant?: Merchant;
   /** The contract of their CLI. */
   contract: string | undefined;
   inReach: boolean;
@@ -58,6 +63,8 @@ export type ThingTold = {
   holds?: string[];
   /** What is for sale, wanted and waiting there, of a counter in reach. */
   counter?: CounterView;
+  /** What the merchant sells, to whoever is next to them. */
+  wares?: TreatOffer[];
   /** What can be done there now, as the words after `town`. */
   actions?: string[];
   /** What `look <thing>` says of it besides. */
@@ -122,6 +129,8 @@ export const TELLERS: Record<string, Teller> = {
   furnace: tellSmithy('smelting', 'smelt'),
   anvil: tellSmithy('forging', 'make'),
   [COUNTER]: (thing, on) => tellCounter(thing, on),
+  [MERCHANT]: tellMerchant,
+  [MERCHANT_HORSE]: () => ({ text: 'It carries what Gideon the merchant sells.' }),
   // Whose it is. A bed and a chest are told of in thingsInView, where taking up any piece is offered.
   ...Object.fromEntries(newPieces().map((kind): [string, Teller] => [kind, (thing, { viewer, placed }) => whoseText(placed, thing, viewer)])),
 };

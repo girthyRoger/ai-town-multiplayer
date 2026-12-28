@@ -21,12 +21,13 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, MERCHANT_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
 import { NoRoom, Taking, offBelt, roomFor, setBelt, take, taking } from './belt';
 import { FURNITURE, isFurniture } from './furniture';
 import { aThing } from './names';
 import { TOOLS, isTool } from './tools';
+import { CANDY_CANE, CHOCOLATE, LOLLIPOP, POT_OF_TEA, ROCK_CANDY, WRAPPED_GIFT } from './treats';
 import { WearWord, wearWord } from './wear';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
@@ -93,6 +94,13 @@ export const STACK_KINDS: Record<string, StackKind> = {
   ...Object.fromEntries(Object.entries(TOOLS).map(([kind, { since }]) => [kind, { limit: 1, names: [kind, `${kind}s`.replace(/fes$/, 'ves')], tradeable: true as const, contract: since }])),
   // So does a piece of furniture (furniture.ts).
   ...Object.fromEntries(Object.entries(FURNITURE).map(([kind, { names }]) => [kind, { limit: 1, names, tradeable: true as const, contract: FURNITURE_CONTRACT }])),
+  // What the visiting merchant brings (treats.ts), and nobody makes.
+  [ROCK_CANDY]: { limit: 10, names: [ROCK_CANDY, 'rock candies'], tradeable: true, contract: MERCHANT_CONTRACT },
+  [LOLLIPOP]: { limit: 10, names: [LOLLIPOP, 'lollipops', 'lolly', 'lollies'], tradeable: true, contract: MERCHANT_CONTRACT },
+  [CHOCOLATE]: { limit: 10, names: [CHOCOLATE, 'chocolates'], tradeable: true, contract: MERCHANT_CONTRACT },
+  [CANDY_CANE]: { limit: 10, names: [CANDY_CANE, 'candy canes'], tradeable: true, contract: MERCHANT_CONTRACT },
+  [POT_OF_TEA]: { limit: 2, names: [POT_OF_TEA, 'pots of tea', 'tea', 'teapot'], tradeable: true, contract: MERCHANT_CONTRACT },
+  [WRAPPED_GIFT]: { limit: 5, names: [WRAPPED_GIFT, 'wrapped gifts', 'gift', 'gifts', 'present'], tradeable: true, contract: MERCHANT_CONTRACT },
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
 };
@@ -131,7 +139,7 @@ export type Carrying = Infer<typeof carryingValidator>;
 export const stackId = (x: number, y: number) => `stack:${x},${y}`;
 
 // Its row's names have the word for one of it and for several, where they differ from the kind: "potatoes", "berry".
-const severalOf = (one: string) => [`${one}s`, `${one}es`, one.replace(/y$/, 'ies'), one.replace(/fe$/, 'ves')];
+const severalOf = (one: string) => [`${one}s`, one.replace(/^(\w+) of /, '$1s of '), `${one}es`, one.replace(/y$/, 'ies'), one.replace(/fe$/, 'ves')];
 /** What `count` of a kind is called: "potato", "potatoes"; "bread" however many. */
 export const wordFor = (kind: string, count: number): string => {
   const names = (STACK_KINDS[kind]?.names ?? []).filter((n) => n !== kind);

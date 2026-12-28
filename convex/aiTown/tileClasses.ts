@@ -103,6 +103,8 @@ export function spritesAt(
 /** The tile class of plain grass, and of flowers, whose tiles lie over the ground that they grow in. */
 export const GRASS = 'ground.grass';
 export const FLOWERS = 'ground.flowers';
+/** What a road is of. */
+export const ROAD_CLASSES: readonly string[] = ['ground.path', 'ground.bridge'];
 
 export const isFlowers = (tile: number) => TILE_CLASS[tile] === FLOWERS;
 

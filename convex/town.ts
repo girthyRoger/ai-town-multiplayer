@@ -100,7 +100,11 @@ import {
 } from './aiTown/containers';
 import { positionAt } from './aiTown/movement';
 import { MILLS, Making, WINDMILL, doingSince, eatingSeen, goesOnWith, planMill, seenAt, workOf } from './aiTown/crafting';
-import { FOODS, isFood } from './aiTown/foods';
+import { FOODS, isFilling, isFood } from './aiTown/foods';
+import { planPour } from './aiTown/merchantCommands';
+import { MERCHANT } from './aiTown/merchantPlace';
+import { useText } from './aiTown/merchantWords';
+import { TREATS, isTreat } from './aiTown/treats';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
@@ -237,6 +241,7 @@ import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
 import * as metalApi from './api/metal';
 import * as tradeApi from './api/trade';
+import * as treatsApi from './api/treats';
 import { writeBook } from './aiTown/bookText';
 import { applyBuy, bookNamed, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
@@ -823,6 +828,7 @@ export const look = query({
                     ...(await canJoinIn(ctx.db, world, me, p.playerId, nameOf)),
                     ...(await offerActions(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
                     ...pays,
+                    ...treatsApi.giveAction(carry, me, p.playerId),
                   ],
                   ...owed,
                   ...(await knownMarks(ctx.db, world._id, tokenDoc._id, me.id, p.playerId)),
@@ -1306,7 +1312,7 @@ export const eat = mutation({
           const next = inView.find((t) => t.kind === kind);
           throw new ConvexError(`You carry no ${some(kind)}, and there's none within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ' or in view.'}`);
         }
-        if (me.hunger.value >= 100) {
+        if (me.hunger.value >= 100 && isFilling(kind)) {
           throw new ConvexError("You're full.");
         }
         await keepWorldAlive(ctx, worldStatus);
@@ -1757,6 +1763,10 @@ export const pay = mutation({
   },
 });
 
+// Pour the tea I carry for those I talk with, and give the gift I carry to someone within reach (town-3fb.20).
+export const pour = mutation(treatsApi.pour);
+export const give = mutation(treatsApi.give);
+
 // The debt to pay: the number given, or the only one owed to who is named.
 function debtMeant(debts: Debt[], me: string, { debt, name }: { debt?: number; name?: string }, today = 0): number {
   if (debt !== undefined) return debt;
@@ -2203,6 +2213,10 @@ export const buy = mutation({
     const mine = meAfter(carry, me, 'buy anything', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
     const goods = args.what === undefined || bookNamed(name, knowsBook(args.contract)) || !knows(args.contract, SAWMILL_CONTRACT) ? undefined : stackKindOf(name);
+    if (goods && isTreat(goods) && knowsStack(args.contract, goods)) {
+      const bought = await treatsApi.buyTreat(ctx, { worldStatus, carry, mine, contract: args.contract }, { kind: goods, count: countOf(args.count), price: args.price });
+      if (bought) return bought;
+    }
     if (goods && knowsStack(args.contract, goods)) {
       return tradeApi.buyGoods(ctx, { worldStatus, carry, mine, contract: args.contract }, { kind: goods, count: countOf(args.count), price: args.price }, (why) => {
         throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract).find((t) => t.kind === COUNTER)));
@@ -2748,6 +2762,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [STAIRS]: 'Stairs lead to the other floor of a building: next to them, town stairs takes you up or down.',
   // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
   // is a feeling now, and nothing told names a remedy for one.
+  [MERCHANT]: 'The visiting merchant sells what nobody in the town can make, for coins: next to them, town look merchant tells what there is and for how much, and town buy <what> buys one.',
   person:
     'People in view can be talked with: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
   wheat: stackEffect('Wheat'),
@@ -2765,6 +2780,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [FISHING_SPOT]:
     'A fishing spot: standing on one, with nothing in your arms but raw fish, town fish catches raw fish into your arms, one after another, until you stop or can carry no more. One character fishes at a spot at a time.',
   [WOOD]: `${stackEffect('Wood')} It never spoils.`,
+  ...Object.fromEntries(Object.keys(TREATS).map((kind) => [kind, `${stackEffect(capital(some(kind)), 'lie')} They never spoil. ${useText(kind)}`])),
   potato: `${stackEffect('Potatoes', 'lie')} They never spoil, and can't be eaten raw.`,
   pumpkin: `${stackEffect('Pumpkins', 'lie')} They never spoil, and can't be eaten raw.`,
   [TREE]: (contract) =>
@@ -2877,7 +2893,7 @@ async function effectsInWake(
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
   // Furniture is goods too, and is told of once.
-  for (const kind of new Set([BERRY_BUSH, BED, DOOR, STAIRS, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER])) {
+  for (const kind of new Set([BERRY_BUSH, BED, DOOR, STAIRS, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER, MERCHANT])) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }
@@ -2928,7 +2944,7 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const canHang = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) && planEquip(carry!.carrierOf(me.id)!, carrying.kind).ok;
   const canGut = knows(contract, SMITHY_CONTRACT) && !outCold(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
   const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world.placed, carry!.carrierOf(me.id)!).ok;
-  const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : [])];
+  const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : []), ...(carry && planPour(carry.town, me.id).ok ? ['pour tea'] : [])];
   return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
 }
 

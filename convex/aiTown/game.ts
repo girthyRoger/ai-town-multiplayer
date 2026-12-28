@@ -65,6 +65,8 @@ import { energyValidator } from './energy';
 import { healthValidator } from './health';
 import { townOf } from './command';
 import { Happened, follow } from './happenings';
+import { standsAt } from './merchant';
+import { tickMerchant } from './merchantVisit';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
@@ -225,7 +227,7 @@ export class Game extends AbstractGame {
 
     this.descriptionsModified = false;
     this.worldMap = new WorldMap(state.worldMap);
-    this.worldMap.rejoin(this.world.placed, this.world.things);
+    this.worldMap.rejoin(this.world.placed, this.world.things, standsAt(this.world));
     this.agentDescriptions = parseMap(state.agentDescriptions, AgentDescription, (a) => a.agentId);
     this.playerDescriptions = parseMap(
       state.playerDescriptions,
@@ -336,7 +338,7 @@ export class Game extends AbstractGame {
    * that is blocked by it is moved to the nearest that is free, and they are told `why`; where ground has only `opened`, nobody is.
    */
   rejoin(why: Rejoined) {
-    this.worldMap.rejoin(this.world.placed, this.world.things);
+    this.worldMap.rejoin(this.world.placed, this.world.things, standsAt(this.world));
     if (why !== 'opened') makeWay(this, this.lastTick ?? 0, why);
   }
 
@@ -473,7 +475,8 @@ export class Game extends AbstractGame {
       const awake = [...this.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
       if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase }, awake);
     }
-    if (day) newDay(this, day);
+    if (day) newDay(this, day, now);
+    this.happened(tickMerchant(townOf(this, now), dt));
     for (const player of this.world.players.values()) {
       player.tickPathfinding(this, now);
     }

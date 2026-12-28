@@ -28,7 +28,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -40,7 +40,7 @@ import { FarmEndReason, Passed, harvestedText, plantedText, tilledByCellsText, t
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { Worn, wornText } from './foodWear';
-import { FeelingKind, MoodWord, UsedTo, feelingText, gotUsedToText, lowers, moodFell, moodText, oldFeelingText } from './mood';
+import { FeelingKind, MoodWord, UsedTo, effectOfText, feelingText, gotUsedToText, lowers, moodFell, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, knowsTerms, offerText, overText, owesLater, tradedText } from './trades';
@@ -58,6 +58,7 @@ import { debtToldText } from './debtWords';
 import type { JobHow, JobSide, JobTerms, JobTold, JobWork } from './job';
 import { jobToldText } from './jobWords';
 import { AllowedTold, allowedToldText } from './permissions';
+import { MerchantTold, PLAYS_TEXT, TreatTold, UNDER_TEXT, merchantText, treatText } from './merchantWords';
 import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
 import { BoardNews, boardNewsText } from './boardNews';
@@ -115,6 +116,10 @@ export type LogData =
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
   // A thing's fee paid for the day (town-0jt.3); `thing`: its kind; `to`: the character whose it is, if not the town's (town-r1r.4).
   | (Doer & { kind: 'rented'; thing: string; coins: number; to?: string })
+  // One of the visiting merchant's treats bought (town-3fb.18); one shared, and with which characters; and what was left of each as they set off.
+  | (Doer & { kind: 'treatBought'; what: string; coins: number })
+  | (Doer & { kind: 'treatShared'; what: string; with: string[] })
+  | { kind: 'merchantLeft'; wares: Array<{ what: string; price: number; brought: number; left: number }> }
   // A book bought, and one read (town-0jt.2).
   | (Doer & { kind: 'bookBought'; book: string; coins: number })
   | (Doer & { kind: 'bookRead'; book: string })
@@ -291,7 +296,7 @@ export type EventData =
   // A tree grew back where they were (town-8lk.2), and they were moved beside it (forest.ts).
   | { kind: 'treeGrew'; playerId: string }
   // Something was put up where they were, and they were moved beside it; or the building they were in was taken down.
-  | { kind: 'movedAside'; playerId: string; why: 'putUp' | 'takenDown' }
+  | { kind: 'movedAside'; playerId: string; why: keyof typeof MOVED_ASIDE }
   // Their notice comes down from the board soon, or did while they were away (town-7wv).
   | { kind: 'noticeEnding'; playerId: string; title: string; gone: boolean }
   // Something was taken down that was theirs, or in which something of theirs was that is kept for them since (kept.ts).
@@ -305,7 +310,13 @@ export type EventData =
   // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
   | { kind: 'ateBread' | 'ateCookedFish'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
   // Likewise of any other food (foods.ts, town-eno.9), `food`.
-  | { kind: 'ateFood'; food: string; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
+  // `under`: of a treat (treats.ts), that it adds nothing to another that they still feel.
+  | { kind: 'ateFood'; food: string; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn; under?: true }
+  // A treat they shared (town-3fb.20), `treat`, and what it did, as of a food.
+  | ({ kind: 'treat'; playerId: string; treat: string; mood?: FeelingKind; worn?: Worn; under?: true } & TreatTold)
+  // The visiting merchant (town-3fb.18): what all in the town are told of a visit; and, to who is near, that they play the flute.
+  | ({ kind: 'merchant' } & MerchantTold)
+  | { kind: 'merchantPlays'; viewer: string; direction: string | null; cells: number; spot?: Point }
   // The word for their mood changed (town-eno.1), up or down. One logged before town-eno.20
   // may have `moved`, the feeling that moved it, which is told no more.
   | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord }
@@ -697,6 +708,7 @@ const SINCE_FOODS = ['ateFood'];
 const SINCE_USED_TO = ['usedTo'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
+const SINCE_MERCHANT = ['merchant', 'merchantPlays', 'treat'];
 // These came later, with no contract of their own: such a CLI prints their `text`.
 const SINCE_HIRING = ['allowed', 'job'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
@@ -728,6 +740,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_USED_TO.map((k) => [k, USED_TO_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
   ...SINCE_HIRING.map((k) => [k, SAWMILL_CONTRACT]),
+  ...SINCE_MERCHANT.map((k) => [k, MERCHANT_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -1253,9 +1266,24 @@ export function tellEvent(
       const text = ateText(reason, food, state);
       // An older CLI is told the meal alone: what a food that has worn does is not what it knows of it.
       const wear = worn && knows(tell.contract, FOODS_CONTRACT) ? { worn, wornText: wornText(food, worn) } : undefined;
-      const told = worn ? { text: wear ? `${text} ${wear.wornText}` : text, ...wear } : withMood(text, mood);
+      const under = data.kind === 'ateFood' && data.under ? { underText: UNDER_TEXT } : undefined;
+      const told = worn || under ? { text: [text, wear?.wornText, under?.underText].filter(Boolean).join(' '), ...wear, ...under } : withMood(text, mood);
       return { ...base, ...(data.kind === 'ateFood' ? { food } : {}), reason, state, ...told };
     }
+    case 'treat': {
+      const { what, treat, mood, worn, under } = data;
+      const wear = worn ? { worn, wornText: wornText(treat, worn) } : undefined;
+      const adds = under ? { underText: UNDER_TEXT } : undefined;
+      // The feeling has no words of its own here: the sentence says whom it was shared with, and then what it does.
+      const lifts = mood && !worn ? effectOfText(mood) : undefined;
+      return { ...base, what, treat, with: data.with, text: [treatText(data), lifts, wear?.wornText, adds?.underText].filter(Boolean).join(' '), ...wear, ...adds };
+    }
+    case 'merchant': {
+      const { kind: _, ...told } = data;
+      return { ...base, ...told, text: merchantText(told) };
+    }
+    case 'merchantPlays':
+      return { ...base, ...seenAt(data), text: PLAYS_TEXT };
     case 'mood':
       return { ...base, state: data.state, text: moodText(data.state) };
     case 'usedTo':
@@ -1282,6 +1310,9 @@ export function tellEvent(
     case 'bookBought':
     case 'bookRead':
     case 'boardRead':
+    case 'treatBought':
+    case 'treatShared':
+    case 'merchantLeft':
     case 'putDown':
     case 'pickedUp':
     case 'loafBaked':

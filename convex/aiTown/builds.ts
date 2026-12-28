@@ -67,6 +67,7 @@ export const isBuild = (kind: string) => Object.hasOwn(BUILDS, kind);
 /** What someone is told who was moved off its ground as it was put up, or put out of it as it was taken down. */
 export const MOVED_ASIDE = {
   putUp: 'Something was put up where you were, and you were moved to the nearest free ground.',
+  merchantStops: 'Gideon the merchant and the horse stopped where you were, and you were moved to the nearest free ground.',
   takenDown: 'The building you were in was taken down. You are in front of where it stood.',
 };
 

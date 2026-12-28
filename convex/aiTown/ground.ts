@@ -14,6 +14,7 @@ import { Box, Cells, keyed, whereText } from './cells';
 import { fieldName } from './fields';
 import { thingsByCell } from './farming';
 import { canBeBuiltOn, gapRound, isGrassy, isTaken } from './gap';
+import { KEPT_FOR, isKeptFree } from './merchantPlace';
 import { aThing, capital } from './names';
 import type { Placed } from './placed';
 import { canBeRoofed } from './shelter';
@@ -38,7 +39,7 @@ export function misfits(kind: string, corner: Point, { map, soil }: GroundTown):
   if (corner.x < 1 || corner.y < 1 || corner.x + w >= townWidth(map) || corner.y + h >= map.height) return [{ why: 'edge' }];
   // The first on a cell: the doors of a building come after it.
   const thingAt = thingsByCell(map);
-  const what = (x: number, y: number) => whatIsAt(map, x, y, thingAt.get(plotId(x, y))) ?? 'something';
+  const what = (x: number, y: number) => isKeptFree(map, x, y) && !thingAt.has(plotId(x, y)) ? KEPT_FOR : whatIsAt(map, x, y, thingAt.get(plotId(x, y))) ?? 'something';
   const found = new Map<string, Misfit & { cells: Cells }>();
   const note = (why: 'taken' | 'ring', x: number, y: number, by: string) => {
     const before = found.get(`${why} ${by}`)?.cells ?? [];
@@ -47,9 +48,10 @@ export function misfits(kind: string, corner: Point, { map, soil }: GroundTown):
   for (const [x, y] of covered) {
     const plot = soil.get(plotId(x, y));
     if (plot) note('taken', x, y, fieldName(plot));
-    else if (!canBeBuiltOn(map, x, y, thingAt.get(plotId(x, y)))) note('taken', x, y, what(x, y));
+    else if (isKeptFree(map, x, y) || !canBeBuiltOn(map, x, y, thingAt.get(plotId(x, y)))) note('taken', x, y, what(x, y));
   }
-  for (const [x, y] of gapRound({ kind, ...corner })) if (isTaken(map, x, y, thingAt.get(plotId(x, y)))) note('ring', x, y, what(x, y));
+  // Nor may the gap be there, where the merchant and the horse will close it.
+  for (const [x, y] of gapRound({ kind, ...corner })) if (isKeptFree(map, x, y) || isTaken(map, x, y, thingAt.get(plotId(x, y)))) note('ring', x, y, what(x, y));
   return [...found.values()];
 }
 
@@ -96,7 +98,7 @@ function unfitCells({ map, soil }: GroundTown, { x0, y0, x1, y1 }: Box): Uint8Ar
   const unfit = new Uint8Array(width * height).fill(NOT_COVERED | NOT_IN_GAP);
   for (let x = Math.max(x0, 0); x <= Math.min(x1, townWidth(map) - 1); x++) {
     for (let y = Math.max(y0, 0); y <= Math.min(y1, map.height - 1); y++) {
-      if (map.objectTiles.some((layer) => layer[x][y] !== -1)) continue;
+      if (isKeptFree(map, x, y) || map.objectTiles.some((layer) => layer[x][y] !== -1)) continue;
       unfit[(x - x0) * height + y - y0] = isGrassy(map, x, y) && !soil.has(plotId(x, y)) ? 0 : NOT_COVERED;
     }
   }

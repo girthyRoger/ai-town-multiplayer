@@ -1,6 +1,7 @@
 // The books (town-0jt.2, town-p59.9, town-beo.9, town-r1r.6): that each trade's tells all of it, out of the game's own tables,
 // and no other what its things cost; what can be bought; and what stays with a character. What players are told by the
 // commands is in convex/town.test.ts.
+import { TREAT_KINDS, isTreat } from './treats';
 import { ECONOMY_CONTRACT } from '../contract';
 import { defaultWorldMap } from '../map';
 import { NUMBERS } from './bookNumbers';
@@ -81,7 +82,8 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
   tools: () => mapOf(TOOLS, ([kind]) => [toolFacts(kind)]),
   works: () => mapOf(WORK_TOLD, ([, [word, ms]]) => [[word, ...(ms ? [timeText(ms)] : [])]]),
   crops: () => mapOf(CROPS, ([kind, { ripensMs, waterLastsMs, withersMs, yields }]) => [[kind, ...[ripensMs, waterLastsMs, withersMs].map(timeText), ...[0, 4].map((beside) => `${yields(beside)}`)]]),
-  foods: () => mapOf(FOODS, ([kind, { fills, feeling }]) => [[kind, ...(feeling ? ['you up', `${FEELINGS[feeling].strength}`] : [`${fills}%`])]]),
+  // What the visiting merchant sells is in no book: nobody makes it, and what it does shows once it is had (town-3fb.18).
+  foods: () => mapOf(noTreats(FOODS), ([kind, { fills, feeling }]) => [[kind, ...(feeling ? ['you up', `${FEELINGS[feeling].strength}`] : [`${fills}%`])]]),
   fires: () => mapOf(FIRES, ([kind, { logMs }]) => [[nameOf(kind), timeText(logMs)]]),
   // A barrel is of the old town, and in no book: the new one has none (town-b4k.9).
   // Where there is no fire, the number is one for all it holds, and told as such: the time that a smithy takes to build is the same number.
@@ -92,7 +94,7 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
         .map(([kind, holds]) => [kind, [[nameOf(kind), ...new Set(Object.values(holds).map((most) => (kind in FIRES && burnsLogs(kind) ? `${most}` : `${most} of a kind`)))]]]),
     ),
   goods: () =>
-    mapOf(STACK_KINDS, ([kind, { keepsMs, keepsOutdoorsMs }]) => [
+    mapOf(noTreats(STACK_KINDS), ([kind, { keepsMs, keepsOutdoorsMs }]) => [
       ...(isOneThing(kind) ? [[kind]] : [[told({ kind, count: stackLimit(kind) }), 'arms carry']]),
       ...(keepsMs === undefined ? [] : [[`${kind}:`, timeText(keepsMs), timeText(keepsOutdoorsMs!)]]),
       ...Object.values(BUYERS).flatMap(({ buys }) => (buys[kind] ? [[`${severalOf(kind)} ${coinsText(buys[kind].price)} (${buys[kind].limit})`]] : [])),
@@ -102,6 +104,7 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
   rocks: () => mapOf({ [COPPER_ROCK]: 0, [IRON_ROCK]: 0 }, ([kind]) => [[kind]]),
 };
 const mapOf = <T, U>(table: Record<string, T>, facts: (row: [string, T]) => U): Record<string, U> => Object.fromEntries(Object.entries(table).map((row) => [row[0], facts(row)]));
+const noTreats = <T,>(table: Record<string, T>) => Object.fromEntries(Object.entries(table).filter(([kind]) => !isTreat(kind)));
 const toolFacts = (kind: string) => [kind, `${TIERS[TOOLS[kind].tier].speed} times as fast`, `${100 / TOOLS[kind].wears} ${JOBS[TOOLS[kind].job].uses}`];
 
 /** Every row that no book has, or whose book does not say what there is to say of it. */
@@ -116,6 +119,10 @@ function untold(): string[] {
     }),
   );
 }
+
+test('no book tells of the visiting merchant\'s goods', () => {
+  for (const book of ALL) for (const { line } of linesOf(book)) for (const kind of TREAT_KINDS) expect(line.toLowerCase()).not.toContain(kind);
+});
 
 test('every row of the game\'s tables is in one book, with its amounts, times, speeds, wear and sizes', () => {
   expect(untold()).toEqual([]);

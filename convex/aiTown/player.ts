@@ -66,6 +66,7 @@ import { payerGone } from './paidFor';
 import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
+import { isTreat } from './treats';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { toolSpeed, wearTool } from './belt';
 import { Job, isTool } from './tools';
@@ -535,11 +536,13 @@ export class Player {
 
   // A food that leaves a feeling was eaten (town-eno.3): it starts as strong as they are used to the food, or not at all.
   // Returns what the event of the meal tells of it.
-  private feelFood(food: string, kind: TimedKind): { mood?: FeelingKind; worn?: Worn } {
+  // `shared`: of a treat, whom it is shared with; `under`: one that adds nothing to another that is felt (town-3fb.20).
+  feelFood(food: string, kind: TimedKind, shared?: string[]): { mood?: FeelingKind; worn?: Worn; under?: true } {
     if (!this.mood) return {};
-    const { started, worn } = feelMeal(this.mood, kind, food);
+    const { started, worn, under } = feelMeal(this.mood, kind, food, shared);
     if (started) this.begun.add(kind);
-    return { ...(started ? this.tellsOf(kind) : {}), ...(worn ? { worn } : {}) };
+    const told = started ? this.tellsOf(kind) : {};
+    return { ...(under ? { under } : told), ...(worn ? { worn } : {}) };
   }
 
   // For the event that tells this player of what started a feeling: it carries the feeling too
@@ -803,7 +806,7 @@ export class Player {
   /** They are told how their eating ended. */
   tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     // Eaten, and not cut short: those they talk with may have shared it.
-    if (reason === 'full' || reason === 'bare') game.world.activeConversation(this.id)?.mealEaten(game, this.id);
+    if ((reason === 'full' && !isTreat(food)) || reason === 'bare') game.world.activeConversation(this.id)?.mealEaten(game, this.id);
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.

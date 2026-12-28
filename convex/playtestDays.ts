@@ -50,6 +50,9 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   pulledDown: true,
   furniturePlaced: true,
   furnitureTakenUp: true,
+  treatBought: true,
+  treatShared: true,
+  merchantLeft: true,
   dayEnded: true,
 };
 
@@ -142,6 +145,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
   const cookedFish = { cooked: 0, eaten: 0 };
   // The other foods (town-eno.9), by kind.
   const foods = { made: {} as Counts, eaten: {} as Counts };
+  // From the visiting merchant (town-3fb.18): what was bought, what it cost, and what was poured or given away.
+  const treats = { bought: {} as Counts, coins: 0, shared: {} as Counts };
   let berriesPicked = 0;
   const trees = { felled: 0, wood: 0 };
   const health = { deaths: 0, weak: 0, dying: 0 };
@@ -170,7 +175,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
       other.count += 1;
       handed(other.gave, mine === 0 ? r.gave : r.got);
       handed(other.got, mine === 0 ? r.got : r.gave);
-    } else if (r.kind === 'dayEnded' || 'debt' in r || 'job' in r || r.character !== me) continue;
+    } else if (r.kind === 'dayEnded' || r.kind === 'merchantLeft' || 'debt' in r || 'job' in r || r.character !== me) continue;
     else if (r.kind === 'sold') {
       add(earned, r.what, r.coins);
       if (r.unsold) sales.cutShort += 1;
@@ -179,6 +184,10 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
       store.uses += 1;
       add(r.kind === 'storePut' ? store.put : store.taken, r.what, r.count);
     } else if (r.kind === 'rented') add(fees, r.thing, r.coins);
+    else if (r.kind === 'treatBought') {
+      add(treats.bought, r.what, 1);
+      treats.coins += r.coins;
+    } else if (r.kind === 'treatShared') add(treats.shared, r.what, 1);
     else if (r.kind === 'boardRead') boardReadings += 1;
     else if (r.kind === 'fishCaught') fishCaught += r.count;
     else if (r.kind === 'fishCooked') cookedFish.cooked += r.count;
@@ -226,6 +235,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     ...(fishCaught ? { fishCaught } : {}),
     ...(cookedFish.cooked || cookedFish.eaten ? { cookedFish } : {}),
     ...(Object.keys({ ...foods.made, ...foods.eaten }).length ? { foods } : {}),
+    ...(Object.keys({ ...treats.bought, ...treats.shared }).length ? { treats } : {}),
     ...(berriesPicked ? { berriesPicked } : {}),
     ...(trees.felled ? { trees } : {}),
     ...(Object.keys(woodBurned).length ? { woodBurned } : {}),

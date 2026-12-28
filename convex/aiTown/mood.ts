@@ -78,6 +78,8 @@ export type FeelingDef = {
   strength: number;
   /** It is of how they live, food, sleep or home, which they get used to; absent: it moves their mood alone, as company does. */
   living?: true;
+  /** It is of a treat (treats.ts): of these only the strongest that is held counts. */
+  treat?: true;
   /** Of those with the same word here one is held at a time: the last to start. */
   oneOf?: string;
   /** What a CLI on contract 0.4.6 is told of it starting, if anything (town-eno.1). */
@@ -112,6 +114,14 @@ export const FEELINGS = {
   // Two or more ate in one conversation (Conversation.mealEaten, town-eno.25). One at a time, whoever it was with. No part of how one
   // lives: nobody gets used to it.
   sharedMeal: { cause: 'shared a meal with {with}', starts: 'You shared a meal with {with}', strength: 5, lastsMs: DAY_MS },
+  // What the visiting merchant brings (town-3fb.20): no part of how one lives either. A gift given and one got are the same.
+  ateRockCandy: { cause: 'ate a rock candy', starts: 'You ate a rock candy', strength: 5, treat: true, lastsMs: DAY_MS },
+  ateLollipop: { cause: 'ate a lollipop', starts: 'You ate a lollipop', strength: 5, treat: true, lastsMs: DAY_MS },
+  ateChocolate: { cause: 'ate a chocolate', starts: 'You ate a chocolate', strength: 5, treat: true, lastsMs: DAY_MS },
+  ateCandyCane: { cause: 'ate a candy cane', starts: 'You ate a candy cane', strength: 5, treat: true, lastsMs: DAY_MS },
+  sharedTea: { cause: 'shared a pot of tea with {with}', starts: 'You shared a pot of tea with {with}', strength: 10, treat: true, lastsMs: DAY_MS },
+  gaveGift: { cause: 'gave {with} a gift', starts: 'You gave {with} a gift', strength: 10, treat: true, oneOf: 'gift', lastsMs: DAY_MS },
+  gotGift: { cause: 'got a gift from {with}', starts: 'You got a gift from {with}', strength: 10, treat: true, oneOf: 'gift', lastsMs: DAY_MS },
 } as const satisfies Record<string, FeelingDef>;
 export type FeelingKind = keyof typeof FEELINGS;
 /** The kinds that last a time: those that something happening starts. */
@@ -196,9 +206,14 @@ export const zeroOf = ({ standard }: Pick<Mood, 'standard'>): number => standard
 export const heading = (mood: Mood): number => moodValue(mood) - zeroOf(mood);
 /** What one adds to mood. */
 const strengthOfOne = ({ kind, share = 1 }: Feeling): number => FEELINGS[kind].strength * share;
+/** Those of them that count: all, but of treats the strongest alone, or of some as strong the one that lasts longest. */
+function counting(feelings: Feeling[]): Feeling[] {
+  const [best] = feelings.filter((f) => feelingDef(f.kind).treat).sort((a, b) => strengthOfOne(b) - strengthOfOne(a) || (b.left ?? 0) - (a.left ?? 0));
+  return best ? feelings.filter((f) => f === best || !feelingDef(f.kind).treat) : feelings;
+}
 /** The strengths of these together. */
 export const strengthOf = (feelings: Feeling[]): number => {
-  const sum = feelings.reduce((so, f) => so + strengthOfOne(f), 0);
+  const sum = counting(feelings).reduce((so, f) => so + strengthOfOne(f), 0);
   // Thirds that make up a whole are one, for the word.
   return Math.round(sum * 1e6) / 1e6;
 };
@@ -294,9 +309,9 @@ const byStrength = (feelings: Feeling[]) => {
   return [...feelings].sort((a, b) => Math.abs(strengthOfOne(b)) - Math.abs(strengthOfOne(a)) || order.indexOf(a.kind) - order.indexOf(b.kind));
 };
 
-/** The feelings held now, as the player reads them: those that lower first, each side strongest first. */
+/** The feelings held now that count, as the player reads them: those that lower first, each side strongest first. */
 export function feelingsView(saved: SavedMood): FeelingView[] {
-  const held = byStrength(loadMood(saved).feelings);
+  const held = byStrength(counting(loadMood(saved).feelings));
   return [...held.filter((f) => lowers(f.kind)), ...held.filter((f) => !lowers(f.kind))].map(feelingView);
 }
 
@@ -308,6 +323,9 @@ export function feelingText(kind: string, who?: string, shared?: string[]): stri
   const known = knownKind(kind);
   return known && `${about(feelingDef(known).starts, who, shared)}: it ${effectText(feelingDef(known))}.`;
 }
+
+/** "It lifts your mood somewhat.": of one whose cause has been told. */
+export const effectOfText = (kind: FeelingKind) => `It ${effectText(feelingDef(kind))}.`;
 
 /** The kinds held now. */
 export const kindsHeld = (mood: Mood | undefined): FeelingKind[] => mood?.feelings.map((f) => f.kind) ?? [];
@@ -324,13 +342,16 @@ export function startFeeling(mood: Mood, kind: TimedKind, { left = FEELINGS[kind
 /**
  * A food is eaten that leaves this feeling (town-eno.3): it starts, as strong as the food's wear leaves it, unless it still
  * lasts, when it goes on as it is; and the food wears either way. `started`: whether it did. `worn`: what is told of the wear.
+ * A treat wears as a food does (town-3fb.20). `under`: another as strong is felt still, so that this one adds nothing. `shared`: whom it is shared with.
  */
-export function feelMeal(mood: Mood, kind: TimedKind, food: string): { started: boolean; worn?: Worn } {
+export function feelMeal(mood: Mood, kind: TimedKind, food: string, shared?: string[]): { started: boolean; worn?: Worn; under?: boolean } {
   const share = shareLeft(wearOf(mood.foodWear, food));
   mood.foodWear = wear(mood.foodWear, food);
-  if (share === 0 || mood.feelings.some((f) => f.kind === kind)) return { started: false, worn: 'nothing' };
-  startFeeling(mood, kind, { share });
-  return { started: true, ...(share < 1 ? { worn: 'less' } : {}) };
+  const { oneOf, treat, strength } = feelingDef(kind);
+  if (share === 0 || mood.feelings.some((f) => f.kind === kind || (!!oneOf && feelingDef(f.kind).oneOf === oneOf))) return { started: false, worn: 'nothing' };
+  const under = !!treat && mood.feelings.some((f) => feelingDef(f.kind).treat && strengthOfOne(f) >= strength * share);
+  startFeeling(mood, kind, { share, ...(shared ? { with: shared } : {}) });
+  return { started: true, ...(share < 1 ? { worn: 'less' } : {}), ...(under ? { under } : {}) };
 }
 
 /** `dt` of game time passes under the feelings held: mood goes after them, and the standard after how they live. */
