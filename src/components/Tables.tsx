@@ -3,7 +3,7 @@ import type { SerializedPlayer } from '../../convex/aiTown/player.ts';
 import { TABLE } from '../../convex/aiTown/furniture.ts';
 import { tableFood } from '../../convex/aiTown/tableFood.ts';
 import type { ThingDef, ThingState } from '../../convex/aiTown/things.ts';
-import { THING_PICTURES, onTable } from '../pictures.ts';
+import { ON_TABLE_SCALE, THING_PICTURES, onTable } from '../pictures.ts';
 import { SmallThing } from './Placed.tsx';
 import { StackItem } from './Stacks.tsx';
 
@@ -23,7 +23,9 @@ export function Tables({ things, states, area, tileDim }: { things: ThingDef[]; 
           <Container key={table.id} x={table.cells[0][0] * tileDim} y={table.cells[0][1] * tileDim}>
             <SmallThing picture={THING_PICTURES[TABLE]} />
             {onTable(tableFood(states, table)).map(({ item, x, y }, i) => (
-              <StackItem key={i} item={item} x={x} y={y} />
+              <Container key={i} x={x} y={y} scale={ON_TABLE_SCALE}>
+                <StackItem item={item} x={0} y={0} />
+              </Container>
             ))}
           </Container>
         ))}

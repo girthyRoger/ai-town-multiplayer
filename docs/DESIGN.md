@@ -1393,7 +1393,7 @@ A table that is placed in a house is for company (town-eno.23): people sit at it
 - **Talking.** All at one table are near enough to talk, and so is whoever stands beside it (`besideTable`): nobody gets up to invite, accept, join or welcome. Someone from further off walks over, and who sits keeps their seat (`keepsSeat`). The draughts table is as it was: accepting an invite from further off gets one up from it.
 - **Food.** `put table` sets out food, ten pieces in all (`HOLDS_IN_ALL`), and nothing else. Anyone in reach can eat it, from a chair or standing, or take it with `grab`: what they carry comes first, then what lies on the ground, then the table. It goes stale and is gone as on the floor of a room.
 - **A meal there** is shared with all who sit at the table or stand beside it and have finished a meal there within a quarter of a town day (`mealAt` of a player), whether or not they talk. It is the feeling of a shared meal, at twice its strength for one who sits, and as it is for one who stands. There is one such lift at a time, and the lesser doesn't replace the greater.
-- **On the page** whoever sits there is drawn on their chair, the table over their knees, and each piece of food on it (`Tables.tsx`). A tap on the table shows whose it is and what is on it.
+- **On the page** whoever sits there is drawn on their chair, the table over their knees, and each piece of food on it at half its size (`Tables.tsx`). A tap on the table shows whose it is and what is on it.
 - **Older CLIs** (before contract 0.4.23) are told nothing of it, and are not seated there.
 
 ### Fires

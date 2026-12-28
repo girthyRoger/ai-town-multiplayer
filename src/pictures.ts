@@ -75,7 +75,9 @@ export const thingPicture = ({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states
 // left of its first cell to the bottom middle of a piece.
 const ROW = 5;
 const PIECES_APART = 6;
-const [ONE_ROW, TWO_ROWS] = [[6], [3, 8]];
+const [ONE_ROW, TWO_ROWS] = [[5], [1, 7]];
+/** At half its size, or ten of them would hide whoever sits behind the table (approved by the owner on 28 Dec 2026). */
+export const ON_TABLE_SCALE = 0.5;
 /** Where each piece of the food on a table lies. */
 export function onTable(food: Carrying[]): Array<{ item: Pick<Carrying, 'kind' | 'age'>; x: number; y: number }> {
   const pieces = food.flatMap(({ count, ...item }) => Array.from({ length: count }, () => item));
