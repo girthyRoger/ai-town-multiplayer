@@ -51,7 +51,7 @@ export function buyTreatRefusal(plan: No<Exclude<BuyTreatPlan, { reason: 'noPlay
     case 'had':
       return `You have bought ${aThing(plan.kind)} on this visit, and nobody can buy more than one of each.`;
     case 'dearer':
-      return `${capital(aThing(plan.kind))} costs ${coinsText(plan.price)}.`;
+      return `${capital(aThing(plan.kind))} costs ${coinsText(plan.price)} now.`;
     case 'coins':
       return `${capital(aThing(plan.kind))} costs ${coinsText(plan.price)}, and you have ${coinsText(plan.coins)}.`;
     case 'otherKind':
