@@ -177,7 +177,7 @@ import { BUYERS, STAND, applySell, goodsBought, isBuyer, planSell } from './aiTo
 import { FISHING_SPOT, STUMP, TREE, hasFront, isAtWrongSide, isStoodOn, withinReach } from './aiTown/reach';
 import { energyState } from './aiTown/energy';
 import { freshHealth, healthState } from './aiTown/health';
-import { SavedMood, feelingsView, moodWord } from './aiTown/mood';
+import { SavedMood, feelingsView, moodWord, usedTo, usedToText } from './aiTown/mood';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from './aiTown/seating';
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf } from './aiTown/draughts';
 import { closeEnough, planMeeting } from './aiTown/conversation';
@@ -279,6 +279,7 @@ import {
   COMMITMENTS_CONTRACT,
   NOTICES_CONTRACT,
   TITLES_CONTRACT,
+  USED_TO_CONTRACT,
   REST_CONTRACT,
   SMITHY_CONTRACT,
   TOOLS_CONTRACT,
@@ -2824,11 +2825,12 @@ function wakeNeeds(me: WorldPlayer, talking: boolean, contract: string | undefin
   };
 }
 
-// A player's feelings (contract 0.4.7, town-eno.5), each in words: left out during a conversation, as
+// A player's feelings (contract 0.4.7, town-eno.5), each in words, and what life they are used to (town-eno.20): left out during a conversation, as
 // mood is from the needs above. Theirs alone: nothing told of another player goes through here.
 function feelingsNow(mood: SavedMood | undefined, talking: boolean, contract: string | undefined) {
   if (!knows(contract, FEELINGS_CONTRACT) || talking) return {};
-  return { feelings: mood ? feelingsView(mood) : [] };
+  const state = mood && knows(contract, USED_TO_CONTRACT) ? usedTo(mood) : undefined;
+  return { feelings: mood ? feelingsView(mood) : [], ...(state ? { usedTo: { state, text: usedToText(state) } } : {}) };
 }
 
 // What an action does, in plain words, once per kind (town-a4x.3, a4x.6): shown in a wake when

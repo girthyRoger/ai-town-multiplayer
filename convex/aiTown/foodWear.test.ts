@@ -90,7 +90,7 @@ test('once the feeling is over it comes back weaker, by what is left of the wear
 
 test('kept with the character out of the town, where no time passes; taken with their feelings', () => {
   const foodWear = [{ food: 'bread', level: 2, left: 5 }];
-  const saved = { feelings: [{ kind: 'ateBread', left: 9, share: 2 / 3 }], level: 2, foodWear };
+  const saved = { feelings: [{ kind: 'ateBread', left: 9, share: 2 / 3 }], level: 2, foodWear, height: 3, standard: 12, used: 1 };
   expect(loadMood(saved)).toEqual(saved);
   const t = table(saved);
   t.input('startChapter');

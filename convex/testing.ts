@@ -552,6 +552,18 @@ export const clearFeelings = internalMutation({
   },
 });
 
+// Development only: what a CLI player is used to (town-eno.20), from 0: the zero point of their mood is half of it.
+// `npx convex run testing:setStandard '{"name":"Sam","standard":54,"settled":true}'`. `settled`: their mood is at once where
+// their feelings and this take it, and not on its way there.
+export const setStandard = internalMutation({
+  args: { name: v.string(), standard: v.optional(v.number()), settled: v.optional(v.boolean()) },
+  handler: async (ctx, { name, standard, settled }) => {
+    if (standard !== undefined && !(standard >= 0 && standard <= 200)) throw new Error('A standard is from 0 to 200');
+    const { worldId, playerId } = await playerWithMood(ctx, name);
+    await insertInput(ctx, worldId, 'setStandard', { playerId, ...(standard === undefined ? {} : { standard }), ...(settled ? { settled } : {}) });
+  },
+});
+
 // For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
 // of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
 // or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6) and raw fish: the share of the time it keeps

@@ -151,10 +151,10 @@ describe('what they are told', () => {
     const { x, y } = t.p('p:1').position;
     expect(died).toMatchObject({ coins: 12, dropped: { kind: 'wheat', count: 3 }, at: { x, y } });
     expect(text(died, 'p:1')).toBe(
-      `You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (${x}, ${y}). Your needs, your health and your mood are those of someone new to the town.`,
+      `You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (${x}, ${y}). Your needs and your health are those of someone new to the town, and what you felt is behind you.`,
     );
     expect(diedText({ coins: 1, at: { x: 2, y: 3 }, talking: true }, 'You spilled 2 water.')).toBe(
-      'You starved: you had no health left, and you died. You spilled 2 water where you died. The 1 coin you had is gone. The conversation you were in is over. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (2, 3). Your needs, your health and your mood are those of someone new to the town.',
+      'You starved: you had no health left, and you died. You spilled 2 water where you died. The 1 coin you had is gone. The conversation you were in is over. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (2, 3). Your needs and your health are those of someone new to the town, and what you felt is behind you.',
     );
     // It is a break-through, and first of what the tick told them.
     expect([guaranteed(died), endsActivity(died), stimulusOf(died)]).toEqual([true, false, null]);
@@ -261,7 +261,7 @@ describe('what death takes, keeps and ends', () => {
   test('town-0jt.1: a conversation that dying ends leaves them no good talk, and the others theirs, of two and of three', () => {
     for (const ids of [['p:1', 'p:2'], ['p:1', 'p:2', 'p:3']]) {
       const participants = ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating' as const, started: 0 } }));
-      const mood = () => ({ feelings: [], level: 2 });
+      const mood = () => ({ feelings: [], level: 2, height: 0, standard: 0, used: 0 });
       const t = coinsTown([last('p:1', { mood: mood() }), { id: 'p:2', mood: mood() }, { id: 'p:3', mood: mood() }], {
         world: { conversations: [{ id: 'c:1', creator: 'p:1', created: 0, numMessages: 1, lastMessage: { author: 'p:1', timestamp: 5 }, participants }] },
       });
