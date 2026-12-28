@@ -6,6 +6,8 @@ import { FIRES } from '../../convex/aiTown/fires';
 import { FURNITURE } from '../../convex/aiTown/furniture';
 import { FITTINGS } from '../../convex/aiTown/fittings';
 import type { Placed } from '../../convex/aiTown/placed';
+import { DAY_MS } from '../../convex/aiTown/clock';
+import { freshMood } from '../../convex/aiTown/mood';
 import { STACK_KINDS, STALE_FROM } from '../../convex/aiTown/stacks';
 import { BRAM, person, placedTown, standing } from '../../convex/aiTown/placedTown.forTests';
 import type { ServerGame } from '../hooks/serverGame';
@@ -248,6 +250,29 @@ const onMap = (kind: string) => {
   const thing = { id: `${kind}:1`, kind, cells: [[1, 1]] };
   return renderToStaticMarkup(<ThingPanel thing={thing} worldId={worldId} game={game} />);
 };
+
+test('good days are in place of coins on the board, and beside them on the sheet, where they count (town-3fb.17)', async () => {
+  const { CharacterTop } = await import('./PlayerDetails');
+  answers.market = { board: [{ kind: 'standings', byGoodDays: true, day: 40, days: 168, asOf: 'morning', standings: [{ place: 1, name: 'Rosa', goodDays: 34 }, { place: 2, name: 'Bram', goodDays: 7 }] }], notices: [] };
+  const board = onMap('board');
+  expect(read(board)).toMatch(/Day 40 of 168.*Good days.*Rosa.*34.*Bram.*7.*as of this morning/);
+  expect(board).not.toContain('coin');
+  const sheet = (own: object) => renderToStaticMarkup(<CharacterTop game={gameOf([person('p:1', 5, 5, { coins: 12, ...own })])} playerId={'p:1' as any} />);
+  expect(read(sheet({ goodTime: 34.5 * DAY_MS }))).toMatch(/34.*good days.*12/);
+  expect(read(sheet({}))).not.toContain('good day');
+});
+
+test('a phone has the word for the mood in its peek, and what they are used to below, where the desktop has both', async () => {
+  const { CharacterNow, CharacterTop } = await import('./PlayerDetails');
+  const game = gameOf([person('p:1', 5, 5, { mood: freshMood() })]);
+  const [top, now] = [CharacterTop, CharacterNow].map((Part) => (compact: boolean) => read(renderToStaticMarkup(<Part game={game} playerId={'p:1' as any} compact={compact} />)));
+  expect(top(true)).toContain('|neutral|');
+  expect(now(true)).not.toContain('|neutral|');
+  expect(now(false)).toMatch(/neutral.*Used to/);
+  expect(top(false)).not.toContain('neutral');
+  expect([top(true), top(false)].join()).not.toContain('Used to');
+  expect(now(true)).toContain('|Used to');
+});
 
 test('the notices are on the board after the standings, each with its writer, as the plain text that it is', () => {
   const board = [{ kind: 'standings', standings: [{ place: 1, name: 'Rosa', coins: 12 }], asOf: 'morning' }];

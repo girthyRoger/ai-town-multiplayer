@@ -162,7 +162,7 @@ test('a kept sign-in enters with its character as a new arrival does', async () 
   // And a chapter can begin.
   await t.run(startChapter);
   await t.step();
-  expect(t.rows('worlds')[0].chapter).toMatchObject({ days: 168 });
+  expect(t.rows('worlds')[0].chapter).toMatchObject({ days: 168, score: 'goodDays' });
 });
 
 test('a CLI that was in the town is told plainly: while it is cleared, and once there is a new one', async () => {

@@ -10,6 +10,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { MutationCtx, internalMutation } from './_generated/server';
+import { USUAL_SCORE } from './aiTown/chapter';
 import { EDITION_KEEPS, Keeps, STARTING_AGAIN, TOWN_EDITION, isOldEdition } from './aiTown/edition';
 import { insertInput } from './aiTown/insertInput';
 import { createDefaultWorld } from './defaultWorld';
@@ -79,7 +80,7 @@ export const clearBatch = internalMutation({
     if (await ctx.db.query('clearings').first()) return;
 
     const { worldStatus } = await createDefaultWorld(ctx, clearing.nextId);
-    if (clearing.chapter) await insertInput(ctx, worldStatus.worldId, 'startChapter', {});
+    if (clearing.chapter) await insertInput(ctx, worldStatus.worldId, 'startChapter', { score: USUAL_SCORE });
     console.log(`The town is cleared, and there is a new one, of edition ${TOWN_EDITION}${clearing.chapter ? ', with a new chapter' : ''}.`);
   },
 });
