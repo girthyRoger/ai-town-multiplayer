@@ -156,7 +156,7 @@ export function jobsView(world: Pick<Town['world'], 'jobs' | 'debts' | 'chapterN
         number, mine, with: { name: job[mine ? 'worker' : 'hirer'].name }, work, by, access, done, state,
         ...(now ? { now } : {}), ...(after ? { after } : {}), ...(started ? { started } : {}), ...(ready ? { ready } : {}), ...(owes ? { owes } : {}),
         ...(isOpenJob(job) && today && job.by < today.day ? { overdue: true } : {}),
-        text: jobText(job, mine, today?.day),
+        text: jobText(job, mine, today?.day, owes),
         actions: jobActions(world, character, job),
       };
     });

@@ -440,7 +440,7 @@ function Board({ worldId }: Props) {
         ) : (
           <div key="debts" className="ui-paper">
             <h3>Debts</h3>
-            {section.debts.length === 0 && <p className="text-center text-sm">No debts this chapter.</p>}
+            {section.debts.length === 0 && <p className="text-center text-sm">{section.lines[0]}</p>}
             {section.debts.map((d) => (
               <p key={d.number} className={d.state === 'overdue' || d.state === 'unpaid' ? 'ui-late' : undefined}>
                 {boardDebtText(d)}

@@ -42,7 +42,7 @@ test('a job on the field, from the offer to the last of the pay', async () => {
 
   // Taken, the upfront pay moves and the permission starts at once.
   expect(await t.as('Rosa', job, { what: 'take' })).toMatchObject({ did: 'took', job: 1, coins: 4, text: "You took Bram's job: harvest 3 wheat by day 8. It is job 1. You got 4 coins. You may work Bram's fields until it is over." });
-  expect((await t.as('Rosa', harvest)).tiles).toBe(3);
+  expect(await t.as('Rosa', harvest)).toMatchObject({ tiles: 3, field: "Bram's field" });
   expect(await t.refused('Bram', pay, { debt: 1 })).toBe('Nothing is owed on job 1 until you accept the work.');
   expect((await t.as('Bram', look)).me.allowed.map((a: any) => a.text)).toEqual(['Rosa may work your fields while job 1 is open.']);
   expect(await t.refused('Bram', disallow, { name: 'Rosa', what: 'fields' })).toMatch(/^Rosa may work your fields for job 1/);
@@ -117,7 +117,7 @@ test('which job is meant has to be said when several fit; past its day one is ov
   const t = await hiring();
   await t.taken(FENCE);
   await t.taken({ doing: 'water', count: 2, by: 1, access: true });
-  expect(await t.refused('Bram', job, { what: 'accept' })).toBe('You have 2 jobs that fit: 2 (Rosa works for you), 1 (Rosa works for you). Say which: town job accept 2.');
+  expect(await t.refused('Bram', job, { what: 'accept' })).toBe('More than one of your jobs fits. Say which: town job accept 2, town job accept 1.');
   expect(await t.refused('Rosa', job, { what: 'started', job: 2 })).toBe('The town counts this one: it starts with the first cell you water.');
   await t.engine(1000);
   await t.input('startDay');

@@ -331,8 +331,7 @@ function jobMeant(world: CarryState['town']['world'], me: Actor, what: JobDo): n
   const fit = open.filter((j) => j.actions.includes(what));
   if (fit.length === 1) return fit[0].number;
   if (fit.length) {
-    const which = fit.map((j) => `${j.number} (${j.mine ? `${j.with.name} works for you` : `for ${j.with.name}`})`).join(', ');
-    throw new ConvexError(`You have ${fit.length} jobs that fit: ${which}. Say which: town job ${COMMAND[what]} ${fit[0].number}.`);
+    throw new ConvexError(`More than one of your jobs fits. Say which: ${fit.map((j) => `town job ${COMMAND[what]} ${j.number}`).join(', ')}.`);
   }
   if (open.length === 1) return open[0].number;
   throw new ConvexError(NONE_FITS[what]);

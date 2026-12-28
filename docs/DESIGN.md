@@ -1956,7 +1956,7 @@ that asks for contract 0.4.20, and only while a chapter runs.
 - **`look`** has on `me` `jobs`, those open and those left unfinished as the chapter ended, the soonest day first, each with `text` and `actions`: "You work for Bram: harvest 50 wheat by day 8, in 7 days. 38 of
   50 done. You were paid 4 coins when it was taken; 6 coins are owed once Bram accepts it." `hire` is among the `actions` of a person as `trade` is.
 - **On the board**, the section `jobs` follows the debts, with all but those called off: those open first, the soonest day at the top. "7. Rowan works for Edda: harvest 50 wheat by day 20. 38 of 50 done."; "…, due day 20, overdue."; "…
-  Done, not accepted yet."; "… Accepted. Edda still owes Rowan 6 coins."; "… Not finished at the chapter's end." The page's board has the same lines.
+  Done, not accepted yet."; "… Accepted. Edda still owes Rowan 6 coins."; "… Not finished at the chapter's end." Debts for jobs are told here and not among the debts. The page's board has the same lines.
 
 ### The town's log and the playtest report
 

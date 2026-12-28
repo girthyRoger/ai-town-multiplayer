@@ -40,8 +40,8 @@ const inDays = (by: number, today: number) => {
   return today > by ? `, due day ${by}, ${days} overdue` : ` by day ${by}, ${by === today ? 'today' : `in ${days}`}`;
 };
 
-/** An open job to one of its two; `today`: absent once the chapter has ended. */
-export function jobText(job: Job, mine: boolean, today?: number): string {
+/** A job to one of its two; `today`: absent once the chapter has ended; `owes`: what is still owed for it, accepted. */
+export function jobText(job: Job, mine: boolean, today?: number, owes?: Pay): string {
   const { work, by, now, after, done, started, ready, askedOff, state } = job;
   const other = (mine ? job.worker : job.hirer).name;
   const open = state === 'taken';
@@ -58,7 +58,7 @@ export function jobText(job: Job, mine: boolean, today?: number): string {
           [paid, owed].filter(Boolean).join('; ') && `${capitalized([paid, owed].filter(Boolean).join('; '))}.`,
           askedOff ? ((askedOff === 'hirer') === mine ? `You asked to call it off, and ${other} has not agreed yet.` : `${other} asks to call it off.`) : '',
         ]
-      : [CLOSED[state as Exclude<Job['state'], 'taken'>]]),
+      : [CLOSED[state as Exclude<Job['state'], 'taken'>], owes ? `${mine ? `You still owe ${other}` : `${other} still owes you`} ${amount(owes)}.` : '']),
   ]
     .filter(Boolean)
     .join(' ');

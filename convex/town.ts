@@ -122,7 +122,7 @@ import { waitingWithered } from './aiTown/withered';
 import { Run, alreadyTillingText, cellsOfBox, cropToPlant, directionOf, otherFieldsText, tileAt, tillingText } from './aiTown/farming';
 import { boxAsked, cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
-import { Field, fieldName } from './aiTown/fields';
+import { Field, fieldName, isOwn } from './aiTown/fields';
 import { CROPS, isBare, thirst } from './aiTown/soil';
 import { aThing, capital, listNames, playerName, SOMEONE } from './aiTown/names';
 import { About, Asked, aboutOf } from './aiTown/about';
@@ -1950,6 +1950,9 @@ function asKnown<Plan extends { reason: string; kind?: string }>(plan: Plan, con
 const felledAt = (map: Pick<SerializedWorldMap, 'things'>, states: Map<string, ThingState>, x: number, y: number) =>
   (map.things ?? []).some((t) => isFelled(states, t.id) && t.cells.some(([cx, cy]) => cx === x && cy === y));
 
+/** Whose field is worked, in words, if it is another's who lets me (town-g8u.20). */
+const anothers = (field: Field, me: WorldPlayer) => (isOwn(field, me) ? {} : { field: fieldName(field, me) });
+
 // Sow a crop in the bare soil of my field within reach (town-ryd.3, town-8lk.12), all of the field, cell after cell,
 // walking to those out of reach; its end is told (`planted`), with how many. `tiles`: how many cells of it are bare now.
 // Refused, with the reason; with no bare soil of mine within reach, pointing to the nearest in view.
@@ -1975,7 +1978,7 @@ export const plant = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'plant', begun);
-    return { crop, tiles: bare(plan.field), already: false, ...otherFieldsTold('plant', plan, me, args.contract), ...speedTold(begun, args.contract) };
+    return { crop, tiles: bare(plan.field), ...anothers(plan.field, me), already: false, ...otherFieldsTold('plant', plan, me, args.contract), ...speedTold(begun, args.contract) };
   },
 });
 
@@ -2005,7 +2008,7 @@ export const harvest = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'harvest', begun);
-    return { ...reaping(plan.crop, plan.field), already: false, ...otherFieldsTold('harvest', plan, me, args.contract), ...speedTold(begun, args.contract) };
+    return { ...reaping(plan.crop, plan.field), ...anothers(plan.field, me), already: false, ...otherFieldsTold('harvest', plan, me, args.contract), ...speedTold(begun, args.contract) };
   },
 });
 

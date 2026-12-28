@@ -166,7 +166,7 @@ const DEBTS_AS_OF: Record<AsOf, string> = {
 const debtsSection = ({ board, chapter }: WrittenOn): DebtsSection | undefined =>
   !board || chapter.state === 'none'
     ? undefined
-    : { kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts?.length ? board.debts.map(boardDebtText) : ['No debts this chapter.'], asOf: board.asOf, debts: board.debts ?? [] };
+    : { kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts?.length ? board.debts.map(boardDebtText) : [board.jobs?.some((j) => j.owes) ? 'No debts but those for jobs.' : 'No debts this chapter.'], asOf: board.asOf, debts: board.debts ?? [] };
 
 const JOBS_AS_OF: Record<AsOf, string> = {
   morning: 'Jobs as of this morning:',
