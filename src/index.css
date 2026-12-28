@@ -250,6 +250,23 @@ p[contenteditable='true']:empty::before {
   position: relative;
   box-shadow: 0 -2px #1c0a18, -2px 0 #1c0a18, 2px 0 #1c0a18;
 }
+/* Tabs that stop at the top as what is under them scrolls: over the window's own colour, and with the inset's top edge. */
+.ui-tabs-stuck {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: 2px;
+  background: #ae4924;
+  /* What is above it shows as a faint line at some display scales, without this. */
+  box-shadow: 0 -2px #ae4924;
+}
+.ui-tabs-stuck::after {
+  content: '';
+  position: absolute;
+  inset: 100% 2px auto;
+  height: 2px;
+  background: #1c0a18;
+}
 .ui-coins {
   color: #ffd76a;
   text-shadow: 2px 2px #1c0a18;
