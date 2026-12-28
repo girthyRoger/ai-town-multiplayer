@@ -165,9 +165,9 @@ const whatIsKept = (kept: Iterable<Kept>) => [...kept].filter((k) => k.items.len
 const mapSeen = ({ width, things, places = [], areas = [], bgTiles, objectTiles }: SerializedWorldMap) => ({ width, things, places, areas, bgTiles, objectTiles });
 
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. Who laid what on the ground is the engine's own. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed, counters, putBy, allowed, jobs }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy' | 'allowed' | 'jobs'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
+const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed, counters, putBy, allowed, jobs, posts }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy' | 'allowed' | 'jobs' | 'posts'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, allowed, jobs, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
+  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, allowed, jobs, posts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
 
 const both = (start: Start, queue: Input[]) => bothFrom(startWorld(start), meadow(start), queue);
 /** `later`: the world as the engine saves it once so much more time has passed. */
@@ -228,6 +228,9 @@ const GONE = { character: 'gone', name: 'Dee' };
 const ROSA_LETS_BO = { owner: { character: 'human p:1', name: 'Rosa' }, who: BO, what: 'fields' as const };
 const jobOf = (more: object = {}) => ({ number: 1, hirer: { character: 'human p:1', name: 'Rosa' }, worker: BO, work: { doing: 'own' as const, words: 'mend the fence' }, by: 3, access: false, after: { what: 'coins', count: 6 }, made: 1, offer: 'an offer', done: 0, state: 'taken' as const, ...more });
 const doing = (playerId: string, what: string): Input => ['doJob', { playerId, chapter: 5, job: 1, what }];
+const postOf = (more: object = {}) => ({ number: 7, hirer: { character: 'human p:1', name: 'Rosa' }, work: { doing: 'own' as const, words: 'mend the fence' }, by: 3, access: false, now: { what: 'coins', count: 4 }, made: 1, state: 'up' as const, ...more });
+const posting = (playerId: string, more: object = {}): Input => ['postJob', { playerId, chapter: 5, job: { work: { doing: 'own', words: 'sweep' }, by: 3, access: false }, ...more }];
+const taking = (playerId: string, more: object = {}): Input => ['takePost', { playerId, chapter: 5, job: 7, ...more }];
 const OVEN = readyOven({ flour: 2, water: 1 });
 /** Four of the flour in the oven are Cy's. */
 const FLOUR_OF_CY = { things: [{ id: 'oven:1', flour: 9 }], putBy: [{ id: 'oven:1', what: 'flour', shares: [{ character: 'human p:2', count: 5 }, { character: 'human p:3', count: 4 }] }] };
@@ -566,6 +569,22 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['only the hirer accepts', { world: { chapter: RUNNING, jobs: [jobOf()] } }, doing('p:2', 'accept'), "Can't doJob: role"],
     ['the chapter has ended', { world: { chapter: { ...RUNNING, ended: true }, jobs: [jobOf({ state: 'unfinished' })] } }, doing('p:1', 'accept'), "Can't doJob: closed"],
   ],
+  postJob: [
+    ['one for anyone, next to the board', { players: { 'p:1': { ...AT_BOARD, coins: 4 } }, world: { chapter: RUNNING, posts: [postOf()] } }, posting('p:1', { now: { what: 'coins', count: 4 } }), 'done'],
+    ['away from the board', { world: { chapter: RUNNING } }, posting('p:1'), "Can't postJob: noBoard"],
+    ['three are up', { players: { 'p:1': AT_BOARD }, world: { chapter: RUNNING, posts: [6, 7, 8].map((number) => postOf({ number })) } }, posting('p:1'), "Can't postJob: tooMany"],
+  ],
+  cancelPost: [
+    ['from anywhere', { world: { chapter: RUNNING, posts: [postOf()] } }, ['cancelPost', { playerId: 'p:1', chapter: 5, job: 7 }], 'done'],
+    ["another's", { world: { chapter: RUNNING, posts: [postOf()] } }, ['cancelPost', { playerId: 'p:2', chapter: 5, job: 7 }], "Can't cancelPost: noPost"],
+  ],
+  takePost: [
+    ['the hirer is in the town, and pays', { players: { 'p:1': { coins: 5 }, 'p:2': AT_BOARD }, world: { chapter: RUNNING, posts: [postOf()] } }, taking('p:2'), 'done'],
+    ['the hirer is away, and pays', { players: { 'p:2': AT_BOARD }, world: { chapter: RUNNING, posts: [postOf({ hirer: { character: 'gone', name: 'Dee' }, purse: 5 })] } }, taking('p:2'), 'done'],
+    ['the hirer is short', { players: { 'p:2': AT_BOARD }, world: { chapter: RUNNING, posts: [postOf()] } }, taking('p:2'), 'done'],
+    ['their own', { players: { 'p:1': AT_BOARD }, world: { chapter: RUNNING, posts: [postOf()] } }, taking('p:1'), "Can't takePost: own"],
+    ['it was taken before', { players: { 'p:2': AT_BOARD }, world: { chapter: RUNNING, posts: [postOf({ state: 'taken' })] } }, taking('p:2'), "Can't takePost: over"],
+  ],
   offerTrade: [
     ['one more offer', { players: ROSA_BO, world: { offers: [offerFrom('p:3', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
     ['in a conversation', { players: ROSA_BO, world: { conversations: [talk('p:1', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
@@ -879,6 +898,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const [hirer, worker] = pick([['p:1', 'p:2'], ['p:2', 'p:3'], ['p:3', 'p:1']]).map((id) => ({ character: `human ${id}`, name: id }));
         return jobOf({ number, hirer, worker, ...(number === 5 ? { work: { doing: 'harvesting', crop: 'wheat', count: 1 + random(2) }, access: true } : {}) });
       });
+      const posts = CLI.map((id, i) => postOf({ number: 6 + i, hirer: { character: `human ${id}`, name: id }, now: { what: pick([...KINDS, 'coins', 'coins']), count: 1 + random(3) } }));
       const putBy = PUT_IN.map(({ kind: what, from: id }) => ({ id, what, shares: CLI.map((c) => ({ character: `human ${c}`, count: 1 + random(3) })) }));
       // The last offer made, for its answers.
       let last = { offer: '', to: 'p:1' };
@@ -932,6 +952,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           answerTrade: () => ({ playerId: last.to, offer: last.offer, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
           doJob: () => ({ chapter: 5, job: pick([4, 4, 5]), what: pick(['started', 'done', 'accept', 'callOff', 'keep']) }),
+          postJob: () => ({ chapter: 5, job: { work: { doing: 'own', words: 'sweep' }, by: 2, access: false }, ...(random(2) ? { now: { what: 'coins', count: 1 + random(4) } } : {}) }),
+          cancelPost: () => ({ chapter: 5, job: 6 + random(3) }),
+          takePost: () => ({ chapter: 5, job: 6 + random(4) }),
           allow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
           disallow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
           collect: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
@@ -970,7 +993,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       // Those that grow back do so before the second queue.
       const cut = stumps(TIME_BETWEEN / 2).filter(() => random(8));
       things.push(...(cut as typeof things));
-      const start: Start = { grove: true, players, placed: [bench, ...smithyThings(random(3) ? undefined : { character: `human ${pick(CLI)}`, name: 'Rosa' }), ...theirs], soil: field, counters: shelves, world: { putBy, rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts, jobs } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } };
+      const start: Start = { grove: true, players, placed: [bench, ...smithyThings(random(3) ? undefined : { character: `human ${pick(CLI)}`, name: 'Rosa' }), ...theirs], soil: field, counters: shelves, world: { putBy, rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts, jobs, posts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } };
       const { answers, engine, replayed, maps, later } = await both(start, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));

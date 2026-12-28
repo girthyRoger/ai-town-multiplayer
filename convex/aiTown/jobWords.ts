@@ -1,5 +1,5 @@
 // How a job is said (town-g8u.22): what one is is in job.ts, and what makes one and moves it on in jobs.ts.
-import type { BoardJob, Job, JobTerms, JobTold, JobWork, Pay } from './job';
+import type { BoardJob, BoardPost, Job, JobTerms, JobTold, JobWork, Pay } from './job';
 import { amountText, fromNow } from './debtWords';
 
 /** "harvest 50 wheat", "plant 30 cells of wheat", "water 12 cells"; in the hirer's own words, as they are, in quotes. */
@@ -68,7 +68,7 @@ const CLOSED: Record<Exclude<Job['state'], 'taken'>, string> = { accepted: 'Acce
 
 const NOT_BACK = 'Nothing that was paid is given back.';
 /** What has become of a job, to one of its two, as it happens. */
-export function jobToldText({ how, number, with: other, mine, work, by, done, access, paid, owes }: JobTold): string {
+export function jobToldText({ how, number, with: other = '', mine, work, by, done, access, paid, owes }: JobTold): string {
   const it = `job ${number} (${workText(work)})`;
   const sofar = countText(work, done);
   const say = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ');
@@ -99,8 +99,28 @@ export function jobToldText({ how, number, with: other, mine, work, by, done, ac
       return `${other} no longer asks to call off ${it}.`;
     case 'unfinished':
       return say(`The chapter has ended with ${it} ${mine ? `that ${other} did for you` : `for ${other}`} not finished.`, sofar);
+    case 'short':
+      return `${other} wanted to take your ${it}, but you don't have the ${paid ? amount(paid) : 'pay'} due now. It stays on the board.`;
+    case 'dayPassed':
+      return `Nobody took your ${it}, and day ${by} has passed: it is off the board.`;
+    case 'chapterEnded':
+      return `The chapter has ended, and nobody took your ${it}: it is off the board.`;
   }
 }
+
+/** One for anyone to take, on the board: "12. Edda: harvest 50 wheat by day 20, for 4 coins now and 6 coins after, with leave to work their fields." */
+export function boardPostText({ number, hirer, mine, ...post }: BoardPost): string {
+  const { access, work } = post;
+  const fields = mine ? 'your' : 'their';
+  const leave = access ? `, with leave to work ${fields} fields` : work.doing === 'planting' || work.doing === 'harvesting' ? `, without leave to work ${fields} fields` : '';
+  return `${number}. ${hirer}${mine ? ' (you)' : ''}: ${postTerms(post)}${leave}.`;
+}
+/** "harvest 50 wheat by day 20, for 4 coins now and 6 coins after"; `today`: with how far off its day is. */
+const postTerms = ({ work, by, now, after }: Pick<BoardPost, 'work' | 'by' | 'now' | 'after'>, today?: number) => `${workText(work)}${today === undefined ? ` by day ${by}` : inDays(by, today)}, for ${payText(now, after)}`;
+/** To its hirer, for as long as it is up. */
+export const postText = (post: Pick<BoardPost, 'work' | 'by' | 'now' | 'after'>, today?: number) => `On the board for anyone: ${postTerms(post, today)}. Nobody has taken it yet.`;
+/** As passers-by are told that it is new. */
+export const postNewsText = (hirer: string, { work, by, now, after }: Pick<BoardPost, 'work' | 'by' | 'now' | 'after'>) => jobOfferText({ work, by, after, access: false }, now).replace('a job', `a job from ${hirer}`);
 
 /** One on the board: "7. Rowan works for Edda: harvest 50 wheat by day 20. 38 of 50 done." */
 export function boardJobText({ number, hirer, worker, work, by, done, started, ready, overdue, state, owes }: BoardJob): string {
@@ -140,6 +160,9 @@ export function jobDidText(how: JobTold['how'], { number, work }: Pick<Job, 'num
     case 'taken':
     case 'reached':
     case 'unfinished':
+    case 'short':
+    case 'dayPassed':
+    case 'chapterEnded':
       return '';
   }
 }

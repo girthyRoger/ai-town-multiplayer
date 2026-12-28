@@ -98,7 +98,7 @@ export type LogData =
   | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side; job?: JobTerms }
   | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; job?: JobTerms; end: End }
   // What became of a job (town-g8u.22): `job`, its number in the chapter; `characters`: the hirer, and the worker; `by`: which of them did it.
-  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow; work: JobWork; done: number; by?: JobSide }
+  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow | 'posted' | 'cancelled'; work: JobWork; done: number; by?: JobSide }
   // A deal at a counter (town-beo.21): `playerId` bought there, or brought what was asked for; `characters`: theirs, and whose the wares or the order were.
   | { kind: 'dealt'; playerId: string; characters: string[]; counter: string; gave: Side; got: Side }
   // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
@@ -1322,7 +1322,7 @@ export function tellEvent(
     }
     case 'job': {
       const { kind: _, playerId: __, with: other, ...told } = data;
-      return { ...base, ...told, with: { name: other }, text: jobToldText({ ...data, news: 'job' }) };
+      return { ...base, ...told, ...(other === undefined ? {} : { with: { name: other } }), text: jobToldText({ ...data, news: 'job' }) };
     }
     case 'allowed': {
       const { kind: _, playerId: __, with: owner, ...told } = data;

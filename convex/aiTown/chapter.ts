@@ -14,6 +14,7 @@ import { Infer, v } from 'convex/values';
 import { Clock, timeOfDay } from './clock';
 import { Town, command } from './command';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
+import { PostHappened, postsEnded, postsPassed } from './jobPosts';
 import { JobHappened, leftUnfinished } from './jobs';
 import { forgetPaid } from './kept';
 import { noRefunds } from './paidFor';
@@ -216,6 +217,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   for (const p of humans(town)) p.coins = 0;
   town.world.debts = [];
   town.world.jobs = [];
+  town.world.posts = [];
   town.world.allowed = [];
   endOrders(town.world.counters);
   noRefunds(town.world);
@@ -223,11 +225,11 @@ function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
 }
 
-function end(town: ChapterTown): Array<ChapterHappened | OfferHappened | DebtHappened | JobHappened> {
+function end(town: ChapterTown): Array<ChapterHappened | OfferHappened | DebtHappened | JobHappened | PostHappened> {
   // With none, there is nothing to end, and `move` refuses it.
   move(town, { ...town.world.chapterNow, state: 'ended' } as Chapter);
   town.world.allowed = [];
-  return [{ what: 'chapterEnded', held: heldBy(town) }, ...leftUnfinished(town.world), ...leftUnpaid(town.world), ...datedOver(town)];
+  return [{ what: 'chapterEnded', held: heldBy(town) }, ...leftUnfinished(town.world), ...postsEnded(town.world), ...leftUnpaid(town.world), ...datedOver(town)];
 }
 
 /**
@@ -235,12 +237,12 @@ function end(town: ChapterTown): Array<ChapterHappened | OfferHappened | DebtHap
  * which ends the chapter. `World.moveClock` calls it before the clock moves, so there is no day past the last. A debt whose
  * day has passed is overdue (town-g8u.4); but as the chapter ends it is unpaid at its end, and was not overdue first.
  */
-export function chapterMorning(town: ChapterTown, clock: Clock): Array<ChapterHappened | OfferHappened | DebtHappened | JobHappened> {
+export function chapterMorning(town: ChapterTown, clock: Clock): Array<ChapterHappened | OfferHappened | DebtHappened | JobHappened | PostHappened> {
   const { chapterNow: chapter } = town.world;
   if (chapter.state !== 'running') return [];
   const coming = dayOf(chapter, clock);
   if (coming.day > coming.days) return end(town);
-  return [...(coming.day === coming.days ? [{ what: 'chapterLastDay' as const, ...coming, held: heldBy(town) }] : []), ...dayComes(town.world, coming.day)];
+  return [...(coming.day === coming.days ? [{ what: 'chapterLastDay' as const, ...coming, held: heldBy(town) }] : []), ...dayComes(town.world, coming.day), ...postsPassed(town.world, coming.day)];
 }
 
 /** Makes today a day of the chapter running, for trials; false, if it can't be. */

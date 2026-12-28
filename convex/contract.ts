@@ -143,7 +143,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `jobs` on look's `me`; debts with no `by`, for a job; and the section `jobs`. The event kinds `allowed` and `job`, with `text`, are told to a CLI from 0.4.18 on.
 // 0.4.22 adds what a character is used to (town-eno.20): `usedTo`, with `state` (`little`, `simple`, `good`, `fine`) and `text`, on look's `me` and
 // in `character`, neither during a conversation; the event kind `usedTo`, with `state` and `text`; and a last sentence in the `text` of `died`.
-export const SERVED_CONTRACTS = ['0.4.22', '0.3.0', '0.2.1'];
+// 0.4.23 adds jobs on the board (town-g8u.23): `hire` with the name `anyone`, and `job` with its `cancel`; `job` with `take`; `jobPosts`, those of one's own, and
+// `jobsToTake`, how many there are, next to the board, on look's `me`; `posts` in the reply to `job`; the section `jobsToTake`; and `jobs` in what is `known` of the board.
+export const SERVED_CONTRACTS = ['0.4.23', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -204,6 +206,8 @@ export const SHELTER_CONTRACT = '0.4.20';
 export const JOBS_CONTRACT = '0.4.21';
 /** The contract that tells a player what life they are used to (town-eno.20). */
 export const USED_TO_CONTRACT = '0.4.22';
+/** The contract that adds jobs on the board (town-g8u.23). */
+export const POSTS_CONTRACT = '0.4.23';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

@@ -24,8 +24,8 @@ import type { Offer } from './trades';
 export const JOB_WORDS = 120;
 
 type Working = Pick<Town['world'], 'jobs' | 'debts'>;
-/** The next number of the chapter: debts and jobs are numbered in one series. */
-export const nextNumber = ({ jobs, debts }: Working) => Math.max(0, ...jobs.map((j) => j.number), ...debts.map((d) => d.number)) + 1;
+/** The next number of the chapter: debts, jobs, and those put up on the board, are numbered in one series. */
+export const nextNumber = ({ jobs, debts, posts }: Pick<Town['world'], 'jobs' | 'debts' | 'posts'>) => Math.max(0, ...[...jobs, ...debts, ...posts].map((x) => x.number)) + 1;
 
 /** Something has become of a job, `job` as it is now; `by`: which of its two did it, if either. */
 export type JobHappened = { what: 'job'; how: JobHow; job: Job; by?: JobSide };
