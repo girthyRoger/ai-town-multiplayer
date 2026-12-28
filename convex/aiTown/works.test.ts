@@ -36,11 +36,11 @@ describe('the lists of the kinds of work', () => {
     expect([doingSince('eating bread'), doingSince('walking')]).toEqual([FARMING_CONTRACT, undefined]);
     const without = (all: ReadonlySet<string>) => [...all].filter((name) => !inputs(NEW).includes(name)).sort();
     const commands = Object.values(BEFORE).map(([command]) => command);
-    expect(without(STOPS_A_JOIN)).toEqual([...commands, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor'].sort());
+    expect(without(STOPS_A_JOIN)).toEqual([...commands, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'useStairs'].sort());
     expect(without(ENDS_A_WAIT)).toEqual(
       [
         ...commands,
-        ...['moveTo', 'eat', 'sleep', 'sit', 'useDoor', 'askToPlay', 'draughtsMove', 'draughtsAsk', 'draughtsResign'],
+        ...['moveTo', 'eat', 'sleep', 'sit', 'useDoor', 'useStairs', 'askToPlay', 'draughtsMove', 'draughtsAsk', 'draughtsResign'],
         // Holding ground for a building, which came with that work (town-beo.3).
         'placeSite',
         ...['startConversation', 'acceptInvite', 'rejectInvite', 'leaveConversation', 'startTyping', 'finishSendingMessage'],

@@ -5,6 +5,7 @@
 // (activityIn, convex/aiTown/commitment.ts), told about someone else. The page only adds its own
 // wording where a watcher is better served: the words in SAID, the room the character is in, and
 // what they carry.
+import { buildingOf, isUpstairs } from '../convex/aiTown/areas';
 import { ActivityKind, Commitment, activityIn } from '../convex/aiTown/commitment';
 import { Craft } from '../convex/aiTown/crafting';
 import { Farming } from '../convex/aiTown/farming';
@@ -49,9 +50,9 @@ export function doingLine(
   areaName: (id: string) => string | undefined,
 ): string {
   const activity = activityIn(world, player, nameOf, undefined, 'they');
-  const room = player.inside && WITH_ROOM.includes(activity.kind) ? areaName(player.inside) : undefined;
+  const room = player.inside && WITH_ROOM.includes(activity.kind) ? areaName(buildingOf(player.inside)!) : undefined;
   // Which food or tool, where there are several (town-eno.9).
   const making = player.crafting?.makes && !SAID[activity.kind] && activity.kind === player.crafting.doing ? ` ${player.crafting.makes}` : '';
-  const text = (SAID[activity.kind] ?? activity.text) + making + (room ? ` in ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : '');
+  const text = (SAID[activity.kind] ?? activity.text) + making + (room ? ` ${isUpstairs(player.inside) ? 'upstairs in' : 'in'} ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

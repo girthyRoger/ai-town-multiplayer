@@ -2,11 +2,11 @@
 // in place of how far off it is and which way; the character's own property, wherever they are; and the water, the trees and
 // the open ground about them. What is in view, and in which order, is the same for every CLI (vision.ts, things.ts).
 import { VISION } from '../constants';
-import { GROUND_CONTRACT } from '../contract';
+import { SERVED_CONTRACTS } from '../contract';
 import { distance } from '../util/geometry';
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
-import { areaName, townWidth } from './areas';
+import { floorOf, insideText, townWidth } from './areas';
 import { Cells, boxCells, cellText, shapeText, whereText } from './cells';
 import { MAY_WORK, Soil, cellOf, fieldName, ownFieldText, partsByCells, reaches, unnamedFieldText } from './fields';
 import { GroundTown, openPatches } from './ground';
@@ -42,12 +42,12 @@ export function playerByCells(p: PlayerInView, me: Actor, them: Actor | undefine
   return { ...withoutAway(p), where: cellText(p.position), ...(them && handsReach(me, them) ? { inReach: true } : {}) };
 }
 
-/** A thing, with all its cells; a field of one's own by what grows where in it. `name`: what it is called, where that is not its kind. */
+/** A thing, with all its cells; a field of one's own by what grows where in it. `name`: what it is called, where that is not its kind, which is already the one that the CLI knows. */
 export function thingByCells(thing: ThingInView, { me, map, soil, placed }: GroundLook) {
   const { nearest: _, near: __, ...told } = withoutAway(thing);
   const field = soil.fieldOf(thing.id);
   const built = placed.get(thing.id);
-  const name = field ? fieldName(field, me) : built?.owner ? placedName(built, me, map.places ?? []) : kindName(GROUND_CONTRACT, thing.kind);
+  const name = field ? fieldName(field, me) : built?.owner ? placedName(built, me, map.places ?? []) : kindName(SERVED_CONTRACTS[0], thing.kind);
   return {
     ...told,
     ...(name === thing.kind ? {} : { name }),
@@ -98,7 +98,9 @@ export const mineTold = (town: { soil: Soil; placed: ReadonlyMap<string, Placed>
 export function surroundings({ me: { position, inside }, map, soil, states }: Omit<GroundLook, 'placed'>) {
   if (inside) {
     const out = map.things?.find((t) => t.kind === DOOR && t.area === inside)?.to;
-    return { room: `You are inside ${areaName(map.areas, inside)}${out ? `; its door leads out to ${cellText({ x: out[0], y: out[1] })}` : ''}.` };
+    const floor = floorOf(map.areas, inside);
+    const ways = [...(out ? [`its door leads out to ${cellText({ x: out[0], y: out[1] })}`] : []), ...(floor ? [`its stairs lead ${floor === 'upstairs' ? 'down' : 'up'}`] : [])];
+    return { room: `You are ${insideText(map.areas, inside)}${ways.length ? `; ${ways.join(', and ')}` : ''}.` };
   }
   const water = cellsNear(position, map, (x, y) => tileProps(topTile(map, x, y))?.classId === 'water.open');
   const trees = (map.things ?? []).filter((t) => isTree(t) && !isFelled(states, t.id)).flatMap((t) => t.cells.filter(isNear(position)));

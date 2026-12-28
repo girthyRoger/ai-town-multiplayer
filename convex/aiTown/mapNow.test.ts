@@ -1,5 +1,5 @@
 // The map as it is now (town-beo): the saved one with what players put up joined in; nothing that was given is written to.
-import { areaAt } from './areas';
+import { areaAt, buildingOf, upstairsOf } from './areas';
 import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
 import { countReads } from './countReads.forTests';
 import { mapNow } from './mapNow';
@@ -7,7 +7,7 @@ import { inMainArea, isWalkable, worldMapsEqual } from './mapRefresh';
 import { Placed, addPlaced, finishPlaced, placedId, removePlaced } from './placed';
 import { BRAM, LOTS, ROSA, TOWN, map, standing } from './placedTown.forTests';
 import { LAYOUTS, ROOM_LAYER, roomRect } from './rooms';
-import { DOOR } from './things';
+import { DOOR, STAIRS } from './things';
 import { FLOWERS, tileProps, topTile } from './tileClasses';
 import { isTree } from './trees';
 import { waterEdge } from './water';
@@ -36,7 +36,7 @@ test('a building is a thing on all its cells and a named place; it closes those 
   // And what comes with its room.
   const [building, ...within] = now.things!.slice(map.things!.length);
   expect(building).toEqual({ id, kind: 'mill', cells });
-  expect(within.map((t) => [t.kind, t.area])).toEqual([[DOOR, undefined], [DOOR, id], ['millstone', id], ['counter', id]]);
+  expect(within.map((t) => [t.kind, t.area])).toEqual([[DOOR, undefined], [DOOR, id], [STAIRS, id], [STAIRS, upstairsOf(id)], ['millstone', id], ['counter', id]]);
   expect(now.places!.at(-1)).toMatchObject({ id, name: "Bram's mill", classId: 'structure.windmill', cells, height: expect.any(Number), blocksSight: true });
   expect(isWalkable(now, { x: LOT.x, y: LOT.y })).toBe(true);
   expect(isWalkable(now, { x: LOT.x + 1, y: LOT.y + 2 })).toBe(false);
@@ -113,21 +113,21 @@ test('a building\'s room is drawn east of the saved map as it is laid out, with 
   const ids = [...BAKERIES.values()].filter((p) => p.kind === 'bakery').map((p) => p.id);
   ids.forEach((id, slot) => {
     const area = now.areas!.find((a) => a.id === id)!;
-    expect(area).toMatchObject({ rect: roomRect(slot, layout), name: slot ? "Rosa's bakery" : "Bram's bakery" });
+    expect(area).toMatchObject({ rect: roomRect(BAKERIES.get(id)!.room!, layout), name: slot ? "Rosa's bakery" : "Bram's bakery" });
     const [x0, y0, x1, y1] = area.rect;
     layout.tiles.forEach((column, dx) => expect(now.bgTiles[ROOM_LAYER][x0 + dx].slice(y0, y1 + 1)).toEqual(column));
     const doors = now.things!.filter((t) => t.kind === DOOR && t.id.includes(id));
     const { x, y } = BAKERIES.get(id)!;
     expect(doors).toMatchObject([
-      { cells: [[x + 1, y + 5], [x + 2, y + 5]], to: [x0 + layout.entry[0], y0 + layout.entry[1]], leads: id },
-      { cells: [[x0 + layout.exit[0], y0 + layout.exit[1]]], to: [x + 1, y + 6], area: id },
+      { cells: [[x + 1, y + 5], [x + 2, y + 5]], to: [x0 + layout.entry![0], y0 + layout.entry![1]], leads: id },
+      { cells: [[x0 + layout.exit![0], y0 + layout.exit![1]]], to: [x + 1, y + 6], area: id },
     ]);
     for (const { to } of doors) expect(isWalkable(now, { x: to![0], y: to![1] })).toBe(true);
     expect(x1).toBeLessThan(now.width);
   });
   for (const layers of [now.bgTiles, now.objectTiles]) for (const layer of layers) expect([layer.length, new Set(layer.map((c) => c.length))]).toEqual([now.width, new Set([map.height])]);
   for (let x = map.width; x < now.width; x++) {
-    for (let y = 0; y < map.height; y++) if (isWalkable(now, { x, y })) expect([x, y, ids.includes(areaAt(now.areas, { x, y })?.id ?? '')]).toEqual([x, y, true]);
+    for (let y = 0; y < map.height; y++) if (isWalkable(now, { x, y })) expect([x, y, ids.includes(buildingOf(areaAt(now.areas, { x, y })?.id) ?? '')]).toEqual([x, y, true]);
   }
 });
 

@@ -5,7 +5,7 @@ import { STAND } from '../../convex/aiTown/buyers.ts';
 import { ThingDef, ThingState } from '../../convex/aiTown/things.ts';
 import { Point } from '../../convex/util/types.ts';
 import { useArt } from '../hooks/useArt.ts';
-import { boxOf, rowsAbove, withPanel } from '../panels.ts';
+import { boxOf, rowsAbove, stairsIn, withPanel } from '../panels.ts';
 
 // The stand and the board (town-3fb.9), and the hands over all that opens a panel (panels.ts). Only the bottom row of the
 // stand and of the board blocks, so the rows above it are drawn again here, over whoever stands behind them.
@@ -21,7 +21,7 @@ function Top({ name }: { name: string }) {
 export function MarketHands({ things, states, area, tileDim }: Props & { states: ReadonlyMap<string, ThingState> }) {
   return (
     <Container>
-      {withPanel(things, states, area).map((t) => {
+      {[...withPanel(things, states, area), ...stairsIn(things, area)].map((t) => {
         const { x, y, w, h } = boxOf(t, tileDim);
         return <Container key={t.id} interactive={true} cursor="pointer" hitArea={new Rectangle(x, y, w, h)} />;
       })}
