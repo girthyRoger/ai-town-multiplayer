@@ -55,6 +55,7 @@ import type { DebtNews, DebtState } from './debt';
 import type { Overdue } from './debts';
 import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
+import { AllowedTold, allowedToldText } from './permissions';
 import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
 import { BoardNews, boardNewsText } from './boardNews';
@@ -254,8 +255,9 @@ export type EventData =
   // Farm work ended: the cell being tilled (town-ryd.2), and of several how many were `asked` for and are done (town-8lk.10); or the tiles within reach sown or reaped,
   // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
   | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number; where?: string; passed?: Passed[] }
-  | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
-  | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
+  // `owner`: whose field it was, if not theirs.
+  | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason; owner?: string }
+  | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason; owner?: string }
   // Watering a field ended (town-8lk.11): `tiles` watered; `waiting`: how many cells of it still wait; `spilt`: an open bucket was not empty.
   | { kind: 'watered'; playerId: string; tiles: number; waiting: number; reason: FarmEndReason; spilt?: boolean }
   // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
@@ -318,6 +320,8 @@ export type EventData =
   | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
   // A debt of theirs (epic town-g8u).
   | ({ kind: 'debt'; playerId: string } & DebtNews)
+  // Someone lets them work what is theirs, or no longer does (town-g8u.20).
+  | ({ kind: 'allowed'; playerId: string } & AllowedTold)
   // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
   | { kind: 'keptSpoiled'; playerId: string; what: string; count: number }
   // A command of theirs that they were answered is done was refused by the engine (town-gko.5). `character`: theirs.
@@ -681,6 +685,8 @@ const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
+// These came later, with no contract of their own: such a CLI prints their `text`.
+const SINCE_HIRING = ['allowed'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
@@ -708,6 +714,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
   ...SINCE_NOTICES.map((k) => [k, NOTICES_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
+  ...SINCE_HIRING.map((k) => [k, SAWMILL_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -1162,7 +1169,7 @@ export function tellEvent(
       return { ...base, position: { x, y }, reason, ...run, text: tilledText(reason, run) };
     }
     case 'planted':
-      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason, !knows(tell.contract, ECONOMY_CONTRACT)) };
+      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason, !knows(tell.contract, ECONOMY_CONTRACT), data.owner) };
     case 'harvested':
       return {
         ...base,
@@ -1170,7 +1177,7 @@ export function tellEvent(
         tiles: data.tiles,
         gained: data.gained,
         reason: data.reason,
-        text: harvestedText(data.tiles, data.gained, data.crop, data.reason),
+        text: harvestedText(data.tiles, data.gained, data.crop, data.reason, data.owner),
       };
     case 'watered': {
       const { tiles, waiting, reason, spilt } = data;
@@ -1296,6 +1303,10 @@ export function tellEvent(
       const { kind: _, playerId: __, with: other, ...told } = data;
       // By name alone: the other may not be in the town.
       return { ...base, ...told, with: { name: other }, text: debtToldText(data) };
+    }
+    case 'allowed': {
+      const { kind: _, playerId: __, with: owner, ...told } = data;
+      return { ...base, ...told, with: { name: owner }, text: allowedToldText(data) };
     }
     case 'chapter': {
       const { kind: _, playerId: __, ...told } = data;

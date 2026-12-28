@@ -25,6 +25,7 @@ import type { Stack } from './stacks';
 import type { Stores } from './stores';
 import type { PutBy } from './putBy';
 import type { ThingDef, ThingState } from './things';
+import type { Permission } from './permissions';
 import type { Offer } from './trades';
 import type { SerializedWorldMap } from './worldMap';
 
@@ -40,6 +41,8 @@ export type Town = {
     stores: Stores;
     offers: Offer[];
     debts: Debt[];
+    /** What characters let others do with what is theirs. */
+    allowed: Permission[];
     kept: KeptFor;
     chapterNow: Chapter;
     stacks: Map<string, Stack>;

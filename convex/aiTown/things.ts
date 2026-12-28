@@ -47,7 +47,8 @@ import { askedAs, foodsMade, planMake } from './recipes';
 import { LettingOf, RentView, dueOf, lettingTo, lettingView, maySleepBy, maySleepIn, planPrice, planRent } from './rents';
 import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
-import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
+import type { MayWork } from './permissions';
+import { MAY_WORK, Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
@@ -278,6 +279,8 @@ export type ThingInView = {
   // cells it has, in view or not, how many are in each state, and each. Its `text` says it all.
   owner?: string;
   mine?: boolean;
+  /** A field of another's that I may work as they do (permissions.ts). */
+  allowed?: boolean;
   tiles?: number;
   states?: Partial<Record<SoilWord, number>>;
   // `waiting`: how many of them wait for water, and which; and who watered each last: "you" or their name (town-8lk.11).
@@ -366,6 +369,8 @@ export function thingsInView(opts: {
   character?: string;
   // The tilled soil (town-ryd.2), and whether the viewer is in a conversation, when it can't be worked.
   soil?: Soil;
+  /** Which soil I may work as its owner does; absent: my own. */
+  mayWork?: MayWork;
   talking?: boolean;
   // The work the viewer is at.
   doing?: Work;
@@ -572,8 +577,8 @@ export function thingsInView(opts: {
   // Each crop by name, as `bake` names foods; for an older CLI, whose crop is wheat, the verb alone.
   const asCommands = (action: string) => (action === 'plant' && knows(opts.contract, FIELDS_CONTRACT) ? plantActions(crops) : [action]);
   const work = free && Object.entries({
-    ...(opts.doing === 'planting' ? {} : { plant: planSow(soil, viewer) }),
-    ...(opts.doing === 'harvesting' ? {} : { harvest: planReap(soil, viewer) }),
+    ...(opts.doing === 'planting' ? {} : { plant: planSow(soil, viewer, opts.mayWork) }),
+    ...(opts.doing === 'harvesting' ? {} : { harvest: planReap(soil, viewer, opts.mayWork) }),
     ...(opts.doing === 'watering' ? {} : { water: planWater(soil, viewer, opts.farmers ?? []) }),
   });
   for (const field of fieldsInView(soil, viewer)) {
@@ -584,16 +589,18 @@ export function thingsInView(opts: {
     const words = plots.map((p) => soilWord(p.cell));
     const states = countWords(words);
     const mine = isOwn({ owner }, viewer);
+    const allowed = !mine && !!opts.mayWork?.({ owner });
     out.push({
       id,
       kind: SOIL,
       state: 'tilled',
       ...(owner ? { owner: owner.name } : {}),
       mine,
+      ...(allowed ? { allowed } : {}),
       tiles: plots.length,
       states,
       ...(waiting ? { waiting } : {}),
-      text: fieldText(field, viewer),
+      text: `${fieldText(field, viewer)}${allowed ? MAY_WORK : ''}`,
       distance: Math.round(d * 100) / 100,
       direction: compassDirection(opts.from, cell),
       nearest: cell,
@@ -614,7 +621,7 @@ export function thingsInView(opts: {
   return out;
 }
 
-// What someone may look for in fields of their own, by the name that a refusal points to it with and `move` walks to it by:
+// What someone may look for in fields of their own, or that they may work, by the name that a refusal points to it with and `move` walks to it by:
 // the states of a cell that is it, and how one is told.
 const SOIL_SPOTS: Record<string, { one: string; states: SoilWord[] }> = {
   'bare soil': { one: 'bare soil', states: ['bare', 'growing over'] },
@@ -624,14 +631,14 @@ const SOIL_SPOTS: Record<string, { one: string; states: SoilWord[] }> = {
 export function nearestSpot(inView: ThingInView[], from: Point, spot: string) {
   const { one, states } = SOIL_SPOTS[spot];
   return inView
-    .filter((t) => t.mine)
+    .filter((t) => t.mine || t.allowed)
     .flatMap((t) => {
       const cells = (t.plots ?? []).filter((p) => states.includes(p.state)).map((p) => [p.x, p.y]);
       return cells.length ? [{ id: t.id, kind: spot, one, cells, near: t.near, ...nearestCell({ cells }, from) }] : [];
     })
     .sort((a, b) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x)[0];
 }
-/** Is `query` something looked for in one's own fields ("bare soil", "a ripe crop")? Returns its name. */
+/** Is `query` something looked for in the fields one may work ("bare soil", "a ripe crop")? Returns its name. */
 export const spotOf = (query: string) => Object.keys(SOIL_SPOTS).find((spot) => spot === bareName(query));
 
 /** A field as a CLI on `contract` knows it: from before soil belonged to anyone, or before each stage had its word. Any other thing as it is. */

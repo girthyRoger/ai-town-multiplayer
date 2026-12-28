@@ -241,6 +241,8 @@ import type { Actor } from './aiTown/actor';
 import { countersNow } from './aiTown/countersNow';
 import { noteBoardRead } from './aiTown/boardSaved';
 import { noticeDef } from './api/notices';
+import { allowDef, disallowDef } from './api/permissions';
+import { mayWork, permissionsView } from './aiTown/permissions';
 import { spiritsOf } from './aiTown/workSpeed';
 import { bedsOnBoard, buildActions, mayEmpty, storeCalled } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
@@ -258,6 +260,7 @@ import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   COINS_CONTRACT,
   DEALS_CONTRACT,
+  JOBS_CONTRACT,
   FISHING_CONTRACT,
   FOODS_CONTRACT,
   HOMES_CONTRACT,
@@ -337,6 +340,7 @@ import {
   WorkRefused,
   WorldDoc,
   WorldPlayer,
+  playerNamed,
 } from './playerApi';
 
 // Heartbeats only send a `touch` input to the engine when the player hasn't done
@@ -746,6 +750,8 @@ export const look = query({
               ...(knows(args.contract, COINS_CONTRACT) && carry ? tradesView(offersKnown(carry.offers, args.contract), me, nameOf, chapterToday(carry.town.world)?.day) : {}),
               // What I owe and am owed (town-g8u.1): told to nobody else here.
               ...(knows(args.contract, DEALS_CONTRACT) && carry ? { ...myDebts(me, carry), ...myKept(me, carry, args.contract) } : {}),
+              // Who may work my fields, and whose I may (town-g8u.20): told to nobody else.
+              ...(knows(args.contract, JOBS_CONTRACT) && carry ? myPermissions(me, carry) : {}),
               // What I am doing, and why (town-a4x.4).
               ...(doing ? { doing } : {}),
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
@@ -2134,7 +2140,7 @@ export const plant = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'plant', args.contract);
     const bare = (field?: Field) => (field?.plots ?? []).filter((p) => isBare(p.cell)).length;
-    if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles: bare(fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
+    if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles: bare(fieldOfWork(carry.soil, mine, mine.farming!, mayWork(carry.town.world, mine))), already: true };
     const begun = { playerId: me.id, crop, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const plan = withHands(farmingCommands.plant.plan(carry.town, begun));
     if (!plan.ok) {
@@ -2164,7 +2170,7 @@ export const harvest = mutation({
       ...(knows(args.contract, FIELDS_CONTRACT) ? { crop } : {}),
       tiles: (field?.plots ?? []).filter(({ cell }) => cell.is === 'ripe' && cell.crop === crop).length,
     });
-    if (workOf(mine) === 'harvesting') return { ...reaping(mine.farming!.crop!, fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
+    if (workOf(mine) === 'harvesting') return { ...reaping(mine.farming!.crop!, fieldOfWork(carry.soil, mine, mine.farming!, mayWork(carry.town.world, mine))), already: true };
     const begun = { playerId: me.id, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const plan = withHands(farmingCommands.harvest.plan(carry.town, begun));
     if (!plan.ok) {
@@ -2446,6 +2452,9 @@ export const build = mutation(buildDef);
 export const takeDown = mutation(takeDownDef);
 // Repair what stands (epics town-b4k, town-beo; api/upkeep.ts).
 export const repair = mutation(repairDef);
+// Let others work my fields, or no longer (town-g8u.20; api/permissions.ts).
+export const allow = mutation(allowDef);
+export const disallow = mutation(disallowDef);
 export const price = mutation(tradeApi.price);
 export const saw = mutation(tradeApi.saw);
 export const stock = mutation(tradeApi.stock);
@@ -2708,23 +2717,6 @@ async function askForGame(
     .unique();
   await opts.send('askToPlay', { to, ...(sit ? { sit } : {}), ...(row ? { saved: row.saved } : {}) });
   return { did: askedMe === to && across === to ? 'agreed' : 'asked', with: them, ...(row ? { saved: true } : {}) };
-}
-
-// The player named, of those I can see.
-function playerNamed(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string, name: string | undefined) {
-  if (!name?.trim()) return undefined;
-  const target = findTarget({
-    me,
-    players: world.players,
-    conversations: world.conversations,
-    places: [],
-    info: (id) => ({ name: nameOf(id) }),
-    query: name,
-    playersOnly: true,
-  });
-  if ('error' in target) throw new ConvexError(target.error);
-  if (target.id === me.id) throw new ConvexError("That's you.");
-  return target.id;
 }
 
 // Chairs asked for but not yet sat on: the engine steps once a second. By player; the earliest has a
@@ -3028,6 +3020,12 @@ const nowOnBelt = ({ gets, onto }: Taking, me: WorldPlayer) => (onto ? { belt: b
 function myDebts(me: WorldPlayer, { town }: CarryState) {
   const mine = debtsView(town.world, me.human);
   return mine.length ? { debts: mine } : {};
+}
+
+/** Whom I let work what is mine, and who lets me (contract 0.4.20); absent: nobody. */
+function myPermissions(me: WorldPlayer, { town }: CarryState) {
+  const mine = permissionsView(town.world, me.human);
+  return mine.length ? { allowed: mine } : {};
 }
 
 /** What the town keeps for me (contract 0.4.11, town-g8u.3): all of it next to the board, and elsewhere only that something is. */

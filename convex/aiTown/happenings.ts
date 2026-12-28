@@ -7,6 +7,7 @@ import type { ChapterHappened, ChapterTold } from './chapter';
 import { distance } from '../util/geometry';
 import { DebtHappened, playerFor } from './debts';
 import { KeptHappened, News, changeKept, keptItems } from './kept';
+import { AllowedHappened, isAllowedNews, withAllowed } from './permissions';
 import type { Player } from './player';
 import type { Debt, DebtNews } from './debt';
 import type { EventData } from './eventLog';
@@ -34,7 +35,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
+export type Happened = AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -42,8 +43,8 @@ export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
   game.recordEvent({ kind: 'chapter', playerId, ...told }, [playerId]);
 }
 
-/** News that came with houses; the rest came with debts. */
-const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings', 'withered']);
+/** News that came with houses, or later, which a CLI from then on shows in its own words; the rest came with debts. */
+const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings', 'withered', 'allowed', 'disallowed']);
 type Hearer = Pick<Player, 'human' | 'knowsDebts' | 'knowsTakings'>;
 /** Whether the CLI of someone in the town is told such news: what it would not show waits for one that does (town-r1r.4). */
 const hears = (player: Hearer, { news }: Pick<News, 'news'>) => !!(OF_THEIRS.has(news) ? player.knowsTakings : player.knowsDebts);
@@ -91,6 +92,10 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
     game.recordEvent({ kind: news, playerId: player.id, ...what } as EventData, [player.id]);
     return;
   }
+  if (isAllowedNews(told)) {
+    game.recordEvent({ kind: 'allowed', playerId: player.id, ...told }, [player.id]);
+    return;
+  }
   const now: DebtNews = { ...told };
   if (now.news === 'paid' && now.through) {
     if (now.what === COINS) {
@@ -104,6 +109,16 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
 }
 
 const playerOf = (game: Game, id: string) => game.world.players.get(parseGameId('players', id));
+
+/** Whoever it is about is told; away, once they are back, unless it has been taken back, or given again, by then. */
+function tellAllowed(game: Game, { what: news, permission: { owner, who, what } }: AllowedHappened) {
+  const { kept } = game.world;
+  const told = { news, with: owner.name, what };
+  const waits = kept.get(who.character)?.news ?? [];
+  const left = withAllowed(waits, told);
+  if (left.length < waits.length) changeKept(kept, who.character, { news: left });
+  else tellNews(game, who.character, told);
+}
 
 // The type checker asks for a row here for every kind.
 const FOLLOWS: Follows = {
@@ -165,6 +180,8 @@ const FOLLOWS: Follows = {
     if (!owes.gone) tellNews(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
     if (!owed.gone) tellNews(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
   },
+  allowed: tellAllowed,
+  disallowed: tellAllowed,
   notDone: (game, { playerId, character, notDone }) => game.recordEvent({ kind: 'notDone', playerId, character, ...notDone }, [playerId]),
   // Whoever begins to fish or to cut a tree puts down what they were at.
   putDown: (game, { playerId, was: { eating, ...worked } }) => {

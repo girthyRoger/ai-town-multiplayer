@@ -105,7 +105,7 @@ import { fieldsInView, isOwn, reaches, seesRipe, seesSoil } from './fields';
 import { withersSoon } from './soil';
 import { witheredAmong, witheredCells } from './withered';
 import { playerName } from './names';
-import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
+import { FIELD_WORK, barredAt, fieldOfWork, nextCell } from './fieldWork';
 import { takeSpoiledOn } from './shelves';
 import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled, waits } from './soil';
 import {
@@ -128,6 +128,7 @@ import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
+import { mayWork, permissionsGone } from './permissions';
 import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
 import { countersInReach, isForAnyone } from './counters';
@@ -937,10 +938,14 @@ export class Player {
   private tickField(game: Game, now: number, dt: number, work: Farming) {
     const { soil, players } = game.world;
     const { ms, stops, done, tool } = FIELD_WORK[work.doing];
+    const may = mayWork(game.world, this);
     for (let time = dt; ; ) {
       // On the way to a cell, unless there is nothing to do there any more.
-      const field = fieldOfWork(soil, this, work);
-      const plot = field && nextCell(field, this, work, [...players.values()].filter((p) => p !== this));
+      // No longer allowed to work it, they finish the cell they are at, and no other (town-g8u.20).
+      const barred = barredAt(soil, work, may);
+      if (barred && (!barred.cell || this.pathfinding || !reaches(this.position, barred.cell))) return this.stopWork(game, 'disallowed');
+      const field = fieldOfWork(soil, this, work, may);
+      const plot = barred?.cell ?? (field && nextCell(field, this, work, [...players.values()].filter((p) => p !== this)));
       const over = plot ? stops(this, work, soil, plot) : 'done';
       if (!plot || over) return this.stopWork(game, over ?? 'done');
       if (work.at?.x !== plot.x || work.at.y !== plot.y) {
@@ -1066,10 +1071,12 @@ export class Player {
         game.recordEvent({ kind: 'watered', playerId: this.id, tiles, waiting, reason, ...(bucket ? { spilt: true } : {}) }, [this.id]);
         return;
       }
+      const { owner } = (farming.at && game.world.soil.get(plotId(farming.at.x, farming.at.y))) ?? {};
+      const whose = owner && owner.character !== this.human ? { owner: owner.name } : {};
       game.recordEvent(
         farming.doing === 'planting'
-          ? { kind: 'planted', playerId: this.id, crop: crop!, tiles, reason }
-          : { kind: 'harvested', playerId: this.id, crop: crop!, tiles, gained: farming.gained ?? 0, reason },
+          ? { kind: 'planted', playerId: this.id, crop: crop!, tiles, reason, ...whose }
+          : { kind: 'harvested', playerId: this.id, crop: crop!, tiles, gained: farming.gained ?? 0, reason, ...whose },
         [this.id],
       );
     }
@@ -1698,6 +1705,7 @@ export const playerInputs = {
       world.kept.delete(character);
       for (const [key, { who, counter }] of world.counters) if (who.character === character && !isForAnyone(world.placed, { id: counter })) world.counters.delete(key);
       partyGone(world, character);
+      permissionsGone(world, character);
       // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
       for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));
       return null;

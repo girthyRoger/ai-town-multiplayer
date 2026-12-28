@@ -43,6 +43,8 @@ const APPROVED: Record<string, string> = {
   'town:stock': 'player command: goods I carry put up for sale at a counter, or mine there taken off sale (town-beo.21)',
   'town:want': 'player command: goods I ask for at a counter, or what I asked for called off (town-beo.21)',
   'world:countersNow': 'spectator page: what is for sale and wanted at counters (town-beo.21)',
+  'town:allow': 'player command: let someone in view work my fields (town-g8u.20)',
+  'town:disallow': 'player command: take that back (town-g8u.20)',
   'town:price': 'player command: what I ask others for a day of a thing of mine within reach (town-r1r.4)',
   'town:saw': 'player command: logs I carry into planks, at a saw bench within reach (town-r1r.2)',
   'town:buy': 'player command: buy a book at the bookshelf within reach (town-0jt.2)',

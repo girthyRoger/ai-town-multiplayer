@@ -163,9 +163,9 @@ const whatIsKept = (kept: Iterable<Kept>) => [...kept].filter((k) => k.items.len
 const mapSeen = ({ width, things, places = [], areas = [], bgTiles, objectTiles }: SerializedWorldMap) => ({ width, things, places, areas, bgTiles, objectTiles });
 
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. Who laid what on the ground is the engine's own. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed, counters, putBy }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
+const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed, counters, putBy, allowed }: Pick<Town['world'], 'soil' | 'placed' | 'counters' | 'putBy' | 'allowed'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
+  JSON.parse(JSON.stringify({ putIn: [...putBy.values()].filter((p) => !p.id.startsWith('stack:')), soil: [...soil.values()], placed: [...placed.values()], counters: [...counters.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, allowed, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
 
 const both = (start: Start, queue: Input[]) => bothFrom(startWorld(start), meadow(start), queue);
 /** `later`: the world as the engine saves it once so much more time has passed. */
@@ -221,6 +221,9 @@ const ROSA_BO = { 'p:1': { carrying: bread(5), coins: 1 }, 'p:2': { coins: 12 } 
 const debt = (more: object = {}) => ({
   number: 1, owes: { character: 'human p:2', name: 'Bo' }, owed: { character: 'human p:1', name: 'Rosa' }, what: 'flour', count: 5, left: 5, by: 3, made: 1, offer: 'an offer', state: 'outstanding' as const, ...more,
 });
+const BO = { character: 'human p:2', name: 'Bo' };
+const GONE = { character: 'gone', name: 'Dee' };
+const ROSA_LETS_BO = { owner: { character: 'human p:1', name: 'Rosa' }, who: BO, what: 'fields' as const };
 const OVEN = readyOven({ flour: 2, water: 1 });
 /** Four of the flour in the oven are Cy's. */
 const FLOUR_OF_CY = { things: [{ id: 'oven:1', flour: 9 }], putBy: [{ id: 'oven:1', what: 'flour', shares: [{ character: 'human p:2', count: 5 }, { character: 'human p:3', count: 4 }] }] };
@@ -542,6 +545,14 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['another food, in place of bread', { players: { 'p:3': { crafting: { doing: 'baking', thingId: 'oven:1', left: 9, done: 0 } } }, world: { things: [{ ...OVEN, holds: [{ kind: 'pumpkin', count: 2 }] }] } }, ['bake', { playerId: 'p:3', food: 'pumpkin pie' }], 'done'],
     ['what is not baked', { world: { things: [OVEN] } }, ['bake', { playerId: 'p:3', food: 'fish stew' }], "Can't bake: noRecipe"],
     ['asleep', { players: { 'p:3': ASLEEP }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], "Can't work while asleep"],
+  ],
+  allow: [
+    ['someone who may not yet', {}, ['allow', { playerId: 'p:1', who: BO, permits: 'fields' }], 'done'],
+    ['someone who may already', { world: { allowed: [ROSA_LETS_BO] } }, ['allow', { playerId: 'p:1', who: BO, permits: 'fields' }], "Can't allow: already"],
+  ],
+  disallow: [
+    ['someone who may, who has left', { world: { allowed: [ROSA_LETS_BO, { ...ROSA_LETS_BO, who: GONE }] } }, ['disallow', { playerId: 'p:1', who: GONE, permits: 'fields' }], 'done'],
+    ['someone who may not', { world: { allowed: [ROSA_LETS_BO] } }, ['disallow', { playerId: 'p:2', who: BO, permits: 'fields' }], "Can't disallow: notAllowed"],
   ],
   offerTrade: [
     ['one more offer', { players: ROSA_BO, world: { offers: [offerFrom('p:3', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
@@ -898,6 +909,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           offerTrade: () => ({ ...(last = { to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}` }), give: side(), want: side(), at: n }),
           answerTrade: () => ({ playerId: last.to, offer: last.offer, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
+          allow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
+          disallow: () => ({ who: { character: `human ${pick(CLI)}`, name: 'someone' }, permits: 'fields' }),
           collect: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
           startChapter: () => ({}),
           endChapter: () => ({}),

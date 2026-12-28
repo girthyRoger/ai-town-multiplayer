@@ -206,7 +206,7 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything, and what was paid before is neither given back nor told of. */
+/** Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
 function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
@@ -214,6 +214,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS });
   for (const p of humans(town)) p.coins = 0;
   town.world.debts = [];
+  town.world.allowed = [];
   endOrders(town.world.counters);
   noRefunds(town.world);
   forgetPaid(town.world.kept);
@@ -223,6 +224,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
 function end(town: ChapterTown): Array<ChapterHappened | OfferHappened | DebtHappened> {
   // With none, there is nothing to end, and `move` refuses it.
   move(town, { ...town.world.chapterNow, state: 'ended' } as Chapter);
+  town.world.allowed = [];
   return [{ what: 'chapterEnded', held: heldBy(town) }, ...leftUnpaid(town.world), ...datedOver(town)];
 }
 
