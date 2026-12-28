@@ -55,6 +55,7 @@ const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   bench: Bench,
   straw: Straw,
   home: Home,
+  wares: Wares,
 };
 
 /** What is in the panel of a thing of a kind that has one (panels.ts). */
@@ -191,6 +192,25 @@ function Priced({ label, lines }: { label: string; lines: Array<Ware | Order> })
         ))}
       </div>
     </div>
+  );
+}
+
+/** What the visiting merchant sells (town-3fb.18), and how much of it is left. Who has bought is not on the page. */
+function Wares({ game }: Props) {
+  const wares = game.world.merchant?.visit?.wares;
+  if (!wares) return null;
+  return (
+    <Inset className="flex flex-col gap-2">
+      {wares.map(({ kind, price, left }) => (
+        <div key={kind} className="flex gap-3 items-center">
+          <Slot kind={kind} count={left} />
+          <div className="flex flex-grow justify-between items-center min-w-0 text-lg leading-tight">
+            {capital(kind)}
+            {left ? <Coins count={price} /> : <span className="text-sm text-brown-200">Sold out</span>}
+          </div>
+        </div>
+      ))}
+    </Inset>
   );
 }
 
@@ -449,6 +469,13 @@ function Board({ worldId }: Props) {
               </div>
             ))}
             <p className="text-center text-sm mt-1">{section.asOf ? WRITTEN_UP[section.asOf] : 'Nothing is written up yet.'}</p>
+          </div>
+        ) : section.kind === 'merchant' ? (
+          <div key="merchant" className="ui-paper">
+            <h3>Visiting merchant</h3>
+            {section.lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
           </div>
         ) : section.kind === 'jobsToTake' ? (
           <div key="jobsToTake" className="ui-paper">

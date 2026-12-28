@@ -5,6 +5,8 @@ import { BUILDS } from '../../convex/aiTown/builds';
 import { FIRES } from '../../convex/aiTown/fires';
 import { FURNITURE } from '../../convex/aiTown/furniture';
 import { FITTINGS } from '../../convex/aiTown/fittings';
+import { waresFor } from '../../convex/aiTown/merchant';
+import { HORSE_ID, MERCHANT_ID, STOP } from '../../convex/aiTown/merchantPlace';
 import type { Placed } from '../../convex/aiTown/placed';
 import { DAY_MS } from '../../convex/aiTown/clock';
 import { freshMood } from '../../convex/aiTown/mood';
@@ -297,4 +299,12 @@ test('a trade shows the pictures of its goods', () => {
   answers.trades = [{ id: 't', text: 'Bram offered.', give: [{ what: 'copper axe', count: 1, when: 'now' }], want: [{ what: 'coins', count: 9, when: 'now' }] }];
   const html = renderToStaticMarkup(<CharacterTab tab="Deals" game={gameOf([])} playerId={'p:1' as any} worldId={worldId} scrollViewRef={{ current: null }} />);
   expect(pictures(html)).toEqual(['copper-axe', 'coin']);
+});
+
+test('the visiting merchant and the horse both show what is for sale, its price, and what is sold out (town-3fb.18)', () => {
+  const wares = waresFor(2, []).map((w) => (w.kind === 'lollipop' ? { ...w, left: 0 } : w));
+  const visit = { state: 'selling' as const, way: [[31, 25]], walked: 0, walkedFor: 0, at: STOP, wares, flute: { left: 9e6, seed: 1 } };
+  const game = gameOf([], { world: { merchant: { chapter: 5, been: [], prices: [], visit } } });
+  const said = '|2|Rock candy|10|Lollipop|Sold out|2|Chocolate|10|2|Candy cane|10|1|Pot of tea|20|2|Wrapped gift|30|';
+  for (const id of [MERCHANT_ID, HORSE_ID]) expect(read(panel(game, id))).toBe(said);
 });
