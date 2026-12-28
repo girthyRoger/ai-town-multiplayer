@@ -1,7 +1,6 @@
 // What players are told of placing and raising what they build (epics town-p59, town-b4k, town-beo). Never what a building takes,
 // nor how much more of it a site wants: that is in the books, but for rough shelter's (shelter.ts).
-import { buildRow, doorstep, isFitted } from './building';
-import type { NoPlace } from './homes';
+import { buildRow, doorstep } from './building';
 import { shelterTold } from './bookOf';
 import { BUILDING_SITE, LEAN_TO, STRAW_BED, footprint } from './builds';
 import { cellText, keyed, whereText } from './cells';
@@ -31,7 +30,7 @@ export const askedText = (spot: Spot) =>
   keyed(`${capital(aThing(nameOf(spot.kind)))} would fit there. It would cover ${lies(spot)}. Nothing is marked yet: town build ${nameOf(spot.kind)} ${spot.x} ${spot.y} --confirm marks the ground as your building site.`);
 /** The answer once it is held. */
 export const heldText = ({ kind, x, y }: Spot, reader?: Reader) =>
-  keyed(`${isFitted(kind) ? `The place for ${aThing(nameOf(kind))} at ${whereText(footprint({ kind, x, y }))} is marked as your building site (${aThing(nameOf(kind))}). Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.` : `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${buildRow(kind)!.owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`} ${siteBook({ kind }, reader)}`);
+  keyed(`The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${buildRow(kind)!.owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone. ${siteBook({ kind }, reader)}`);
 /** Begun with what was in the arms (`put`), at what they build with bare hands. */
 export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: number }) =>
   `You put down ${told(put)} at ${cellText({ x, y })} and begin to build ${aThing(nameOf(kind))}.`;
@@ -48,7 +47,6 @@ export const takenDownText = (placed: Pick<Placed, 'kind' | 'owner' | 'site'>, r
 
 export type GroundRefused =
   | { reason: 'noKind' | 'inside' | 'outOfSight' | 'outOfReach' }
-  | NoPlace
   // Someone else was just before them.
   | { reason: 'taken' }
   // Of a lean-to: there is no straw bed there. And of it, or of straw: what it would go over, or into, is another's.
@@ -67,16 +65,10 @@ export function groundRefusal(plan: GroundRefused, { kind, x, y }: Spot): string
       return `You can't see ${cellText({ x, y })} from here. Go nearer, and choose a place in view.`;
     case 'outOfReach':
       return `${capital(aThing(nameOf(kind)))} is built where you are: ${cellText({ x, y })} is not next to you.`;
-    case 'notInHouse':
-      return `${capital(aThing(nameOf(kind)))} is built into a house of yours: go into it first.`;
-    case 'notYourHouse':
-      return plan.owner ? `This is ${plan.owner}'s house, and only ${plan.owner} can have ${aThing(nameOf(kind))} built into it.` : `This house is nobody's now, and nothing can be built into it.`;
-    case 'noPlace':
-      return `There is no place left for ${aThing(nameOf(kind))} in here: the house has ${plan.places}.`;
-    case 'taken':
-      return `The place for ${aThing(nameOf(kind))} is taken by now.`;
     case 'misfit':
       return misfitText(plan.kind, plan.found);
+    case 'taken':
+      return `The place for ${aThing(nameOf(kind))} is taken by now.`;
     case 'noStraw':
       return `${capital(aThing(nameOf(kind)))} goes over a straw bed, and there is none at ${cellText({ x, y })}. ${shelterTold(STRAW_BED)}`;
     case 'notTheirs':
@@ -105,6 +97,7 @@ export function workRefusal({ reason, at }: WorkRefusedAt, reader?: Reader): str
 function insideText(left: Inside): string {
   if ('coins' in left) return `${coinsText(left.coins)} set aside at the counter for what you ask for (town want none)`;
   if ('guest' in left) return 'a bed that somebody has paid for tonight';
+  if ('furniture' in left) return `${listNames([...new Set(left.furniture)].map((kind) => { const count = left.furniture.filter((k) => k === kind).length; return count > 1 ? told({ kind, count }) : aThing(kind); }))} (town grab takes furniture up)`;
   return `${listNames(left.what)} ${left.at === 'floor' ? 'on the floor' : left.at === COUNTER ? 'on the counter' : `in ${aThing(left.at)}`}`;
 }
 /** Why nothing is taken down. */

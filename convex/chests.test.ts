@@ -171,7 +171,7 @@ describe('a bed built in is its owner\'s', () => {
   test('the owner sleeps in it; another beside it sleeps on the ground, by the answer and by the engine', async () => {
     for (const [name, on] of [['Bram', 'bed'], ['Rosa', 'ground']] as const) {
       const t = await homesTown({ ...bed, [name.toLowerCase()]: { at: BY.beds[0], ...tired } });
-      expect(await t.thing(name, BEDS[0])).toMatchObject(name === 'Bram' ? { state: 'free', text: 'Your bed. Nobody else may sleep in it.', actions: ['sleep', 'price'] } : { state: 'free', text: "Bram's bed. Bram lets nobody else sleep in it.", actions: [] });
+      expect(await t.thing(name, BEDS[0])).toMatchObject(name === 'Bram' ? { state: 'free', text: 'Your bed. Nobody else may sleep in it.', actions: ['sleep', 'grab bed', 'price'] } : { state: 'free', text: "Bram's bed. Bram lets nobody else sleep in it.", actions: [] });
       expect(await t.as(name, sleep)).toMatchObject({ on });
       await t.engine();
       expect((await t.me(name)).sleep).toMatchObject({ on });

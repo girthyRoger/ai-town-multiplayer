@@ -150,6 +150,8 @@ export type LogData =
   | { kind: 'builtUp'; character?: string; what: string; thing: string; by: string[] }
   | { kind: 'givenUp'; character?: string; what: string; thing: string; now: Lapsed }
   | (Doer & { kind: 'pulledDown'; what: string; thing: string; site?: true; owner?: string })
+  // Furniture set in its place in a building, and taken up from there (town-eno.24); `thing`: which it was there.
+  | (Doer & { kind: 'furniturePlaced' | 'furnitureTakenUp'; what: string; thing: string })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -312,7 +314,7 @@ export type EventData =
   // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
   // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
   // lonely, so it wakes nobody.
-  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; noWorse?: boolean }
+  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; /** The names of those it was shared with. */ with?: string[]; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
   // What they had in their store has spoiled since they were last next to it (town-3fb.4).
@@ -383,7 +385,8 @@ export type EventData =
       cells: number;
       spot?: Point;
     }
-  // Someone in view started or stopped walking, eating, working, or talking, or fainted or came round.
+  // Someone in view started or stopped walking, eating, working, or talking, or fainted or came round; or someone the viewer
+  // talks with started to eat (`was`: talking).
   | {
       kind: 'activityChanged';
       viewer: string;
@@ -1004,8 +1007,8 @@ export function tellEvent(
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
   const withBook = (text: string, book: string | undefined) => (book && isSentToBooks(tell.contract ?? UNVERSIONED_CLI_CONTRACT) ? `${text} ${book}` : text);
-  const withFeeling = (feeling: FeelingKind | undefined, who?: string) => {
-    const told = feeling && tellsFeelings ? feelingText(feeling, who) : undefined;
+  const withFeeling = (feeling: FeelingKind | undefined, who?: string, shared?: string[]) => {
+    const told = feeling && tellsFeelings ? feelingText(feeling, who, shared) : undefined;
     return told ? { feelingText: told } : {};
   };
   // An event's sentence, and after it the feeling it started, also alone: in `feelingText`, and in
@@ -1258,7 +1261,7 @@ export function tellEvent(
     case 'usedTo':
       return { ...base, state: data.state, text: gotUsedToText(data.state, data.was) };
     case 'feeling': {
-      const told = withFeeling(data.feeling, data.who);
+      const told = withFeeling(data.feeling, data.who, data.with);
       return { ...base, text: told.feelingText, ...told };
     }
     // Only in the history (its `to` is empty): never in a player's list.
@@ -1295,6 +1298,8 @@ export function tellEvent(
     case 'builtUp':
     case 'givenUp':
     case 'pulledDown':
+    case 'furniturePlaced':
+    case 'furnitureTakenUp':
     case 'dayEnded':
       return base;
     case 'tradeOffer': {

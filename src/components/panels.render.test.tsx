@@ -3,6 +3,7 @@ import { jest } from '@jest/globals';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BUILDS } from '../../convex/aiTown/builds';
 import { FIRES } from '../../convex/aiTown/fires';
+import { FURNITURE } from '../../convex/aiTown/furniture';
 import { FITTINGS } from '../../convex/aiTown/fittings';
 import type { Placed } from '../../convex/aiTown/placed';
 import { DAY_MS } from '../../convex/aiTown/clock';
@@ -92,13 +93,13 @@ test('a building shows whose it is, and once it is worn how much of it is left, 
   expect(read(panel(game, 'smithy:10,3'))).toBe('|Owner|Bram|Condition|');
   expect(panel(game, 'smithy:10,3')).toContain('width:20%');
   expect(read(panel(game, 'mill:17,3'))).toBe('|Owner|Nobody|Anyone may take it down|');
-  expect(read(panel(game, 'workbench:24,3'))).toBe('|Owner|Bram|Anyone can make tools here|');
+  expect(read(panel(game, 'workbench:24,3'))).toBe('|Owner|Bram|Anyone can make tools and furniture here|Ingredients|Nothing in it.|');
 });
 
 /** A building of each kind, and all that can be fitted into it, with what else is so. */
 const furnished = (people: Parameters<typeof placedTown>[0] = [], change: (placed: Map<string, Placed>) => void = () => {}) => {
   const placed = standing({ kind: 'smithy', x: 3, y: 3 }, { kind: 'sawmill', x: 10, y: 3 }, { kind: 'mill', x: 17, y: 3 }, { kind: 'bakery', x: 24, y: 3 }, { kind: 'house', x: 31, y: 3 });
-  for (const kind of ['bed', 'chest']) placed.set(`${kind}:1`, { id: `${kind}:1`, kind, x: 90, y: 5, idleFor: 0, area: 'house:31,3' });
+  for (const kind of Object.keys(FURNITURE)) placed.set(`${kind}:1`, { id: `${kind}:1`, kind, x: 90, y: 5 + Object.keys(FURNITURE).indexOf(kind) * 2, idleFor: 0, area: 'house:31,3' });
   change(placed);
   const game = gameOf(people, { placed });
   for (const [id, name] of [['p:1', 'Ada'], ['p:2', 'Rosa']]) game.playerDescriptions.set(id as any, { playerId: id, name, character: 'f2' } as any);

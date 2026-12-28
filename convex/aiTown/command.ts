@@ -64,8 +64,10 @@ export type Town = {
   /** The ground itself, for where open water is (water.ts) and what can be tilled (farming.ts); undefined: no map is loaded. */
   readonly map?: SerializedWorldMap;
   /**
-   * To be called once `world.placed` has changed: `things` and `map` are as it is now. No command that a player gives puts up
-   * what blocks the ground as it is applied: that takes work that takes time, or a host, so that the engine alone moves people.
+   * To be called once `world.placed` has changed: `things` and `map` are as it is now. Whoever stands where the ground is blocked
+   * then is moved aside by the engine alone: in the player API's replay they are where they were until it has. Only placing
+   * furniture blocks any at once (furnishing.ts), a cell or two in a room, where nobody is moved further than they reach; a building
+   * is raised by work that takes time.
    */
   rejoin: (why: Rejoined) => void;
   /** Whether something can lie on a tile, for goods put down where someone is. */
@@ -80,6 +82,8 @@ export type Town = {
   talkOf: (a: string, b: string) => string | undefined;
   /** Whether a player is in a conversation, or walking over to one. */
   inTalk: (id: string) => boolean;
+  /** Whether a yes has been said and one of the two is still walking over to the other. */
+  meeting: (id: string) => boolean;
 };
 
 type AnyPlan = { ok: true } | { ok: false; reason: string };
@@ -180,6 +184,11 @@ export const townOf = (game: Game, now: number): Town => ({
   inTalk: (id) => {
     const player = game.world.players.get(parseGameId('players', id));
     return !!player && !!(game.world.activeConversation(player.id) || game.world.walkingConversation(player));
+  },
+  meeting: (id) => {
+    const player = game.world.players.get(parseGameId('players', id));
+    const conversation = player && game.world.walkingConversation(player);
+    return !!conversation?.meetingApart(game);
   },
 });
 

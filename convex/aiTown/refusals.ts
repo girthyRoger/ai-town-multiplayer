@@ -8,7 +8,7 @@ import { CONTAINERS, FillPlan, OVEN, PutPlan, TakeBackPlan } from './containers'
 import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
 import { isTool } from './tools';
-import { Carrying, DropPlan, GUTTED_FISH, GrabPlan, WATER, WOOD, areSeveral, pileTold, some, told } from './stacks';
+import { Carrying, DropPlan, GUTTED_FISH, GrabPlan, WATER, WOOD, areSeveral, isOneThing, pileTold, some, told } from './stacks';
 import type { EquipPlan, UnequipPlan } from './belt';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
@@ -214,7 +214,7 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
     case 'wrongKind':
       if (plan.into === BUILDING_SITE) return noUseText(plan.holding.kind, plan.built!, reader);
       // What goes in there is part of what its book tells (town-8lk.44).
-      if (plan.into === FURNACE || plan.into === ANVIL) return `${capital(some(plan.holding.kind))} can't be put into ${aThing(plan.into)}. ${goesIn(plan.into, reader)}`;
+      if (plan.into === FURNACE || plan.into === ANVIL || plan.into === WORKBENCH) return `${capital(some(plan.holding.kind))} can't be put into ${aThing(plan.into)}. ${goesIn(plan.into, reader)}`;
       return takesOnly(called(plan.into), listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
       return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
@@ -237,7 +237,7 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
     case 'otherKind':
       return `There's ${pileTold(plan.there)} ${where}, and a cell holds only one kind of thing.`;
     case 'tileFull':
-      if (isTool(plan.there.kind)) return `There's ${pileTold(plan.there)} ${where} already, and a cell holds only one tool.`;
+      if (isOneThing(plan.there.kind)) return `There's ${pileTold(plan.there)} ${where} already, and a cell holds only one ${isTool(plan.there.kind) ? 'tool' : 'piece of furniture'}.`;
       return `The stack ${where} is full: ${told(plan.there)} is as much as a cell holds.`;
     case 'tooMany':
       return only(plan.holding);
@@ -398,7 +398,7 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
     case 'soil':
       return `${Where} is tilled soil already.`;
     case 'stack':
-      return `There's ${pileTold(plan.stack)} on ${where}: a cell holding a ${isTool(plan.stack.kind) ? 'tool' : 'stack'} can't be tilled.`;
+      return `There's ${pileTold(plan.stack)} on ${where}: a cell holding ${isTool(plan.stack.kind) ? 'a tool' : isOneThing(plan.stack.kind) ? 'furniture' : 'a stack'} can't be tilled.`;
     case 'taken':
       return `${named(nameOf(plan.by))} is tilling ${where}.`;
     case 'beside':
@@ -580,7 +580,7 @@ export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => s
     case 'wornOut':
       return wornOutText(plan.of, at);
     case 'lacks': {
-      const what = isTool(makes) ? aThing(makes) : makes;
+      const what = isOneThing(makes) ? aThing(makes) : makes;
       const lack = at !== FURNACE || !plan.what.includes(WOOD) ? makesNo(at, what) : noFuel(plan.what.length > 1 ? `, and what is in it does not make ${what}` : '');
       return `${lack} ${recipeTold(makes, reader)}`;
     }
@@ -589,6 +589,34 @@ export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => s
       return armsInTheWay(plan, verb);
     default:
       return `${capital(makes)} can't be made here.`;
+  }
+}
+
+/** Of making furniture at a workbench (town-eno.24). What it is made of is for the book, as in a smithy. */
+export function woodworkRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, makes: string, reader?: Reader): string {
+  switch (plan.reason) {
+    case 'already':
+      return `You are making ${aThing(makes)} already.`;
+    case 'talking':
+      return "You can't make anything while you're in a conversation.";
+    case 'none':
+      return `There's no ${WORKBENCH} within reach.`;
+    case 'noTool':
+      return 'Furniture is made with a hammer, and there is none on your belt. A mallet is one.';
+    case 'taken':
+      return `${named(nameOf(plan.by))} is woodworking at this ${WORKBENCH}.`;
+    case 'wornOut':
+      return wornOutText(plan.of, WORKBENCH);
+    case 'lacks':
+      return `${makesNo(WORKBENCH, aThing(makes))} ${recipeTold(makes, reader)}`;
+    case 'unpaid':
+    case 'notLet':
+      return unpaidText(plan);
+    case 'otherKind':
+    case 'full':
+      return armsInTheWay(plan, 'make');
+    default:
+      return `${capital(aThing(makes))} can't be made here.`;
   }
 }
 

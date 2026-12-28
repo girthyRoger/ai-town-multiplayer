@@ -222,10 +222,11 @@ describe('one is taken down', () => {
     const [OVEN, COUNTER] = ['oven', 'counter'].map((kind) => placedId(kind, at(kind).x, at(kind).y));
     const floor = { x: at('chest').x, y: at('chest').y + 1 };
     const wheat = { id: `stack:${floor.x},${floor.y}`, kind: 'wheat', count: 9, ...floor, area: A };
-    /** A town with a bakery, Bram's or abandoned, and a chest in it. */
-    const bakery = ({ abandoned = false, world = {} as Partial<SerializedWorld> } = {}) => {
+    /** A town with a bakery, Bram's or abandoned, and a chest in it, unless it is `bare`. */
+    const bakery = ({ abandoned = false, bare = false, world = {} as Partial<SerializedWorld> } = {}) => {
       const placed = standing({ kind: 'bakery', ...LOT, ...(abandoned ? { owner: undefined } : {}) });
       const chest = addPlaced({ placed }, { kind: 'chest', ...at('chest'), area: A }).id;
+      if (bare) placed.delete(chest);
       return { ...placedTown([], { placed, world }), chest };
     };
     const FILLED: Record<string, [(t: ReturnType<typeof bakery>) => void, Inside]> = {
@@ -243,7 +244,7 @@ describe('one is taken down', () => {
       const t = bakery();
       fill(t);
       const [before, mapBefore] = [saved(t.game), t.game.worldMap];
-      expect(insideOf(townOf(t.game, NOW), A)).toEqual([inside]);
+      expect(insideOf(townOf(t.game, NOW), A)).toEqual(expect.arrayContaining([inside, { furniture: ['chest'] }]));
       expect(() => t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true })).toThrow(`Something is still in ${A}, which is someone's`);
       expect(() => applyMapRefresh(t.game, NOW, blocked)).toThrow(`the new one has no ground for Bram's bakery (${A}, owner: Bram), and there is something in it.`);
       expect(saved(t.game)).toEqual(before);
@@ -262,8 +263,15 @@ describe('one is taken down', () => {
       }
     });
 
+    test('furniture has to be taken out first; on a new map, which is no fault of its owner\'s, it lies there whole', () => {
+      const t = bakery();
+      expect(() => t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true })).toThrow('Something is still in');
+      expect(applyMapRefresh(t.game, NOW, blocked).takenDown).toEqual([A]);
+      expect([...t.game.world.stacks.values()].filter((s) => s.kind === 'chest')).toMatchObject([{ count: 1 }]);
+    });
+
     test('water is no goods, nor are the logs of a fire: they lie there as far as they do not burn yet', () => {
-      const t = bakery({ world: { things: [{ id: OVEN, water: 5, burnsFor: 2.5 * FIRES.oven.logMs }] } });
+      const t = bakery({ bare: true, world: { things: [{ id: OVEN, water: 5, burnsFor: 2.5 * FIRES.oven.logMs }] } });
       expect(insideOf(townOf(t.game, NOW), A)).toEqual([]);
       t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true });
       expect([...t.game.world.stacks.values()].filter((s) => s.kind === 'wood').reduce((sum, s) => sum + s.count, 0)).toBe(2);
@@ -271,7 +279,7 @@ describe('one is taken down', () => {
     });
 
     test('what was paid for the use of something in it goes with it', () => {
-      const t = bakery();
+      const t = bakery({ bare: true });
       t.game.world.rents = { day: 1, paid: [{ character: ROSA.character, thing: OVEN }, { character: ROSA.character, thing: 'windmill' }] };
       t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true });
       expect(t.game.world.rents!.paid).toEqual([{ character: ROSA.character, thing: 'windmill' }]);
@@ -291,10 +299,10 @@ describe('one is taken down', () => {
     test('with no ground free near it, its materials lie further off, where they can be fetched, and none are kept', () => {
       const near = footprint({ kind: 'mill', ...LOT }).flatMap(([x, y]) => Array.from({ length: 41 * 41 }, (_, i) => [x - 20 + (i % 41), y - 20 + Math.floor(i / 41)]));
       const cells = new Map(near.filter(([x, y]) => x >= 0 && y >= 0 && inMainArea(map, { x, y })).map(([x, y]) => [`stack:${x},${y}`, { x, y }]));
-      const t = bakery({ world: { stacks: [...cells].map(([id, cell]) => ({ id, kind: 'berries', count: 10, ...cell })) } });
+      const t = bakery({ bare: true, world: { stacks: [...cells].map(([id, cell]) => ({ id, kind: 'berries', count: 10, ...cell })) } });
       t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true });
       const left = [...t.game.world.stacks.values()].filter((s) => s.kind !== 'berries');
-      expect(left.reduce((sum, s) => sum + s.count, 0)).toBe(45 + 10 + 2 + 1);
+      expect(left.reduce((sum, s) => sum + s.count, 0)).toBe(45 + 10);
       for (const { x, y, area } of left) expect([area, inMainArea(t.game.worldMap, { x, y })]).toEqual([undefined, true]);
       expect(t.game.world.kept.size).toBe(0);
     });

@@ -7,12 +7,12 @@
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { toolSpeed } from './belt';
-import { PIECE_MS, bring, buildRow, isConfirmed, isFitted, wantsOf } from './building';
+import { PIECE_MS, bring, buildRow, isConfirmed, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
 import { LEAN_TO, STRAW_BED, footprint, isBuild } from './builds';
 import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { misfits } from './ground';
-import { freePlace, ownerOf } from './homes';
+import { ownerOf } from './homes';
 import { Placed, addPlaced, fittingsOf, placedId } from './placed';
 import { withinReach } from './reach';
 import { WorkRefusedAt, planTakeDown, planWork } from './sites';
@@ -26,15 +26,8 @@ import { InSpirits, inSpirits, workTime } from './workSpeed';
 type Spot = { kind: string; x: number; y: number };
 type Refused<Why> = { ok: false } & Why;
 
-/**
- * Whether the ground can be held for something, its top left cell there: a building's by whoever sees the spot, and what is
- * built with bare hands where they are; and that of a bed or a chest by the owner of the house they are in, at its next free place.
- */
+/** Whether the ground can be held for something, its top left cell there: a building's by whoever sees the spot, and what is built with bare hands where they are. */
 export function planGround({ map, world }: Pick<Town, 'map'> & { world: Pick<Town['world'], 'soil' | 'placed'> }, who: Actor, { kind, x, y }: Spot): { ok: true } | Refused<GroundRefused> {
-  if (isFitted(kind)) {
-    const place = freePlace(world.placed, who, kind);
-    return !place.ok || (place.x === x && place.y === y) ? place : { ok: false, reason: 'taken' };
-  }
   if (!isBuild(kind)) return { ok: false, reason: 'noKind' };
   if (who.inside || !map) return { ok: false, reason: 'inside' };
   if (!canSeePlayer(who.position, { x, y })) return { ok: false, reason: 'outOfSight' };
@@ -55,10 +48,6 @@ const isBeside = (who: Actor, spot: Spot) => withinReach(who.position, { kind: s
 
 /** The nearest cell in reach where it fits, north first of those as near, and the one they stand on last. */
 export function spotInReach(town: Parameters<typeof planGround>[0], who: Actor, kind: string): { x: number; y: number } | undefined {
-  if (isFitted(kind)) {
-    const place = freePlace(town.world.placed, who, kind);
-    return place.ok ? { x: place.x, y: place.y } : undefined;
-  }
   if (isShelter(kind)) {
     // Over the straw, or into the lean-to, that is there for it.
     const there = [...town.world.placed.values()].find((p) => p.kind === (kind === LEAN_TO ? STRAW_BED : LEAN_TO) && !p.site && planGround(town, who, { kind, x: p.x, y: p.y }).ok);
@@ -79,8 +68,8 @@ function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed 
   const who = town.playerOf(playerId)!;
   const leanTo = kind === STRAW_BED ? bareLeanToAt(town.world.placed, x, y) : undefined;
   const owner = buildRow(kind)!.owned && !leanTo && { character: who.human!, name: town.nameOf(playerId) };
-  // Of what is in a house, the house says whose it is, and of straw in a lean-to, the lean-to.
-  const site = addPlaced(town.world, { kind, x, y, ...(owner ? { owner } : {}), ...(isFitted(kind) ? { area: who.inside } : leanTo ? { area: leanTo.id } : {}), site: { brought: [], done: 0 } });
+  // Of straw in a lean-to, the lean-to says whose it is.
+  const site = addPlaced(town.world, { kind, x, y, ...(owner ? { owner } : {}), ...(leanTo ? { area: leanTo.id } : {}), site: { brought: [], done: 0 } });
   // A site blocks nothing, so nobody has to make way.
   town.rejoin('opened');
   return site;

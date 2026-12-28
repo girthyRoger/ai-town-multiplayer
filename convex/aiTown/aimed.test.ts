@@ -29,6 +29,8 @@ const CASES: Record<Aimed, Case> = {
   saw: { kind: 'saw bench', who: carrying('wood', 5), args: { food: 'plank' } },
   smelt: { kind: 'furnace', state: holds('copper ore', 'wood'), args: { food: 'copper' } },
   forge: { kind: 'anvil', who: belt('mallet'), state: holds('copper', 'wood'), args: { food: 'nails' } },
+  woodwork: { kind: 'workbench', who: belt('mallet'), state: holds('plank'), args: { food: 'chair' } },
+  takeUp: { kind: 'chair', row: { area: 'house:1,1' }, args: { piece: 'chair' } },
   mill: { kind: 'millstone', who: carrying('wheat', 5) },
   bake: { kind: 'oven', state: { burnsFor: 1e9, flour: 5, water: 5 }, args: { food: 'bread' } },
   cook: { kind: 'fire pit', who: carrying('raw fish', 2), state: { burnsFor: 1e9 }, args: { food: 'cooked fish' } },
@@ -49,6 +51,8 @@ function twoOf({ kind, who = {}, state, row = {} }: Case) {
     world.placed.clear();
     for (const { id, x, y } of rows) worldMap.things.push({ id, kind, cells: [[x, y]] });
   }
+  // In a room, which the map has once its house is there.
+  if (kind === 'chair') for (const { id, x, y } of rows) worldMap.things.push({ id, kind, cells: [[x, y]] });
   for (const { id, owner: whose } of rows) {
     if (state) world.things.set(id, { id, ...state });
     if (kind !== 'counter') continue;
@@ -59,7 +63,7 @@ function twoOf({ kind, who = {}, state, row = {} }: Case) {
 }
 
 /** What a plan is about. */
-const about = (plan: any) => plan.reason ?? plan.thing?.id ?? plan.shelf.counter;
+const about = (plan: any) => plan.reason ?? plan.thing?.id ?? plan.id ?? plan.shelf.counter;
 
 test.each(Object.entries(CASES) as Array<[Aimed, Case]>)('%s is done to the thing that its player was told of', (name, on) => {
   const t = twoOf(on);

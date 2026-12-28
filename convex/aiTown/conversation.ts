@@ -30,9 +30,10 @@ import {
   endReasonValidator,
 } from './conversationState';
 import { messageEvents } from './perception';
+import { DAY_MS } from './clock';
 import { creditMessage } from './social';
 import { GoesOn, meetingPlan, meetingTime, shortestWalk, walkBeside } from './meeting';
-import { workThroughTalk } from './crafting';
+import { goesOnWith, workThroughTalk } from './crafting';
 import { tablemates } from './seating';
 import { mustStaySeated } from './draughts';
 import {
@@ -60,34 +61,38 @@ import {
 // Notices from the game itself about a conversation (town-a6y) reach both players as a message
 // from "The town" (a message event whose author is no player): the text says what happened and
 // what they can do, as any client already shows a message.
-import { TOWN_VOICE } from './names';
+import { TOWN_VOICE, playerName } from './names';
 export { TOWN_VOICE };
 export const QUIET_NUDGE_TEXT =
   'Nobody has spoken for a minute. Say something (town say), or leave (town leave). ' +
   'If it stays quiet for another minute, the conversation ends.';
+/** How near in time, by the town's clock, two meals in one conversation are one that was shared (town-eno.25). */
+export const SHARED_MEAL_WITHIN = DAY_MS / 4;
 export const QUIET_END_TEXT = 'Nobody spoke for two minutes, so the conversation has ended.';
 
 /** Near enough to talk without walking: next to each other, or at the same table (town-7lw.1). */
 export const closeEnough = (a: Pick<Player, 'position' | 'seat'>, b: Pick<Player, 'position' | 'seat'>) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b);
 
-/** Whether someone is not to be moved or turned for a talk: they are on a chair (town-7lw.1), or at work that goes on through it. */
-const staysPut = (p: Player) => !!p.seat || !!workThroughTalk(p);
+/** Whether someone is not to be moved for a talk: they are on a chair (town-7lw.1), or at work or a meal that goes on through it. */
+const staysPut = (p: Player) => !!p.seat || !!goesOnWith(p);
+/** Nor turned: who eats turns to those they talk with, as they need not face their food. */
+const keepsFacing = (p: Player) => !!p.seat || !!workThroughTalk(p);
 
 type Stands = { id: string; position: Point };
-type Meets = Stands & Pick<Player, 'seat' | 'tilling' | 'farming' | 'crafting'>;
+type Meets = Stands & Pick<Player, 'seat' | 'tilling' | 'farming' | 'crafting' | 'eating'>;
 /**
  * How two come together once an invite is accepted. `here`: they are near enough already. `steps`: the longer walk; both walk, but for
- * who goes on with their work (`goesOn`): the other comes to them.
+ * who goes on with their work or meal (`goesOn`): the other comes to them.
  */
 export type Meeting =
   | { ok: true; here?: true; steps: number; goesOn: GoesOn }
-  // Why not: both are at work that keeps them where they are; there is no free place beside the one who is; or no way between them.
+  // Why not: both are at work, or at a meal, that keeps them where they are; there is no free place beside the one who is; or no way between them.
   | { ok: false; reason: 'bothStay' | 'noRoom' | 'noWay' };
 
 /** The rule for it, for the engine and the player API alike. `everyone`: in the town. */
 export function planMeeting(map: Parameters<typeof meetingPlan>[0], inviter: Meets, invitee: Meets, everyone: Iterable<Stands>): Meeting {
   const goesOn = [inviter, invitee].flatMap((p) => {
-    const doing = workThroughTalk(p);
+    const doing = goesOnWith(p);
     return doing ? [{ playerId: p.id, doing }] : [];
   });
   if (closeEnough(inviter, invitee)) return { ok: true, here: true, steps: 0, goesOn };
@@ -151,6 +156,8 @@ export class Conversation {
   arrivals: Arrival[];
   grown?: boolean;
   formerMembers: GameId<'players'>[];
+  // Who finished a meal while talking here: when the last was, by the town's clock, and with whom they were told they shared one.
+  meals: Array<{ playerId: GameId<'players'>; at: number; told: GameId<'players'>[] }>;
 
   constructor(serialized: SerializedConversation) {
     const { id, creator, created, isTyping, lastMessage, numMessages, participants, nudged } =
@@ -161,6 +168,7 @@ export class Conversation {
     this.arrivals = (serialized.arrivals ?? []).map(parseArrival);
     this.grown = serialized.grown;
     this.formerMembers = (serialized.formerMembers ?? []).map((id) => parseGameId('players', id));
+    this.meals = (serialized.meals ?? []).map(({ playerId, at, told }) => ({ playerId: parseGameId('players', playerId), at, told: told.map((id) => parseGameId('players', id)) }));
     // `lastWord` is the older name, read so a world saved by an older version still loads.
     const leaving = serialized.leaving ?? serialized.lastWord;
     this.id = parseGameId('conversations', id);
@@ -319,10 +327,10 @@ export class Conversation {
     // Orient the two players towards each other if they're not moving.
     if (member1.status.kind === 'participating' && member2.status.kind === 'participating') {
       const v = normalize(vector(player1.position, player2.position));
-      if (!player1.pathfinding && !staysPut(player1) && v) {
+      if (!player1.pathfinding && !keepsFacing(player1) && v) {
         player1.facing = v;
       }
-      if (!player2.pathfinding && !staysPut(player2) && v) {
+      if (!player2.pathfinding && !keepsFacing(player2) && v) {
         player2.facing.dx = -v.dx;
         player2.facing.dy = -v.dy;
       }
@@ -355,7 +363,7 @@ export class Conversation {
     for (const id of this.participants.keys()) {
       const p = game.world.players.get(id);
       const v = p && normalize(vector(p.position, centre));
-      if (p && !p.pathfinding && !staysPut(p) && v) p.facing = v;
+      if (p && !p.pathfinding && !keepsFacing(p) && v) p.facing = v;
     }
   }
 
@@ -388,8 +396,8 @@ export class Conversation {
     if (player.seat && this.state()?.state !== 'accepted') {
       return;
     }
-    // Someone at work waits for it there, and then for the other to come.
-    if (workThroughTalk(player)) return;
+    // Someone at work or at a meal waits for it there, and then for the other to come.
+    if (goesOnWith(player)) return;
 
     // Keep moving towards the other player: a walk of the player's own goes on (an inviter's
     // while the invite waits; an accept cancels both players' walks).
@@ -405,11 +413,11 @@ export class Conversation {
   // Where a player walking over heads next, on the shortest walk between the two (town-6wn).
   // After the accept both meet halfway, on cells next to each other; it is planned from the
   // inviter's side, so both take the same way round an obstacle. Before it, the inviter walks
-  // towards the invitee: halfway when far, else next to them. To someone who goes on with their work the other goes all the way.
+  // towards the invitee: halfway when far, else next to them. To someone who goes on with their work or meal the other goes all the way.
   // Null when there is no way.
   walkOverTo(game: Game, player: Player, other: Player): Point | null {
     if (this.state()?.state === 'accepted') {
-      if (workThroughTalk(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
+      if (goesOnWith(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
       const inviter = this.creator === player.id ? player : other;
       const invitee = inviter === player ? other : player;
       const plan = meetingPlan(game.worldMap, inviter.position, invitee.position);
@@ -421,6 +429,12 @@ export class Conversation {
     }
     const last = walk.length - 1;
     return last >= MIDPOINT_THRESHOLD ? walk[Math.floor(last / 2)] : walk[last - 1];
+  }
+
+  /** Whether a yes has been said and the two are not near enough to talk yet. */
+  meetingApart(game: Game): boolean {
+    const [a, b] = [...this.participants.keys()].map((id) => game.world.players.get(id));
+    return this.state()?.state === 'accepted' && !!a && !!b && !closeEnough(a, b);
   }
 
   // Whether `player`, invited, and the inviter can walk to each other at all.
@@ -609,6 +623,24 @@ export class Conversation {
     const status = this.participants.get(id)?.status;
     if (status?.kind !== 'participating' || !this.lastMessage || this.lastMessage.timestamp < status.started) return false;
     return !!game.world.players.get(id)?.feel('goodTalk');
+  }
+
+  // A member finished a meal (town-eno.25). Everyone talking here whose own last meal here was within SHARED_MEAL_WITHIN of
+  // another's shared one with them: it starts afresh for whom this meal is among those, and they are told as it is with someone new.
+  mealEaten(game: Game, eater: GameId<'players'>) {
+    if (this.leaving || this.state()?.state !== 'talking') return;
+    const at = game.world.clock?.time ?? 0;
+    const mine = this.meals.find((m) => m.playerId === eater);
+    if (mine) mine.at = at;
+    else this.meals.push({ playerId: eater, at, told: [] });
+    const here = [...this.participants.keys()].flatMap((id) => this.meals.find((m) => m.playerId === id) ?? []);
+    for (const meal of here) {
+      const others = here.filter((m) => m !== meal && Math.abs(m.at - meal.at) <= SHARED_MEAL_WITHIN).map((m) => m.playerId);
+      if (!others.length || (meal.playerId !== eater && !others.includes(eater))) continue;
+      const news = others.some((id) => !meal.told.includes(id));
+      meal.told = [...new Set([...meal.told, ...others])];
+      game.world.players.get(meal.playerId)?.sharedMeal(others.map((id) => playerName(game.playerDescriptions, id)), news);
+    }
   }
 
   // End the conversation: record how far it got, why and by whom (archived from this record by
@@ -842,6 +874,7 @@ export class Conversation {
       ...(this.arrivals.length ? { arrivals: this.arrivals } : {}),
       ...(this.grown ? { grown: true } : {}),
       ...(this.formerMembers.length ? { formerMembers: this.formerMembers } : {}),
+      ...(this.meals.length ? { meals: this.meals } : {}),
     };
   }
 }
@@ -880,6 +913,8 @@ export const serializedConversation = {
   arrivals: v.optional(v.array(v.object(serializedArrival))),
   grown: v.optional(v.boolean()),
   formerMembers: v.optional(v.array(playerId)),
+  // Meals finished while talking here (town-eno.25).
+  meals: v.optional(v.array(v.object({ playerId, at: v.number(), told: v.array(playerId) }))),
   // Older name of `leaving`, read when loading a world saved by an older version; never written.
   lastWord: v.optional(
     v.object({
@@ -951,8 +986,8 @@ export const conversationInputs = {
         // TODO: pass it back to the client for them to show an error.
         throw new Error(error);
       }
-      // Someone who goes on with their work does so for the reason they gave for that.
-      if (!workThroughTalk(player)) player.commitment = {
+      // Someone who goes on with their work or meal does so for the reason they gave for that.
+      if (!goesOnWith(player)) player.commitment = {
         kind: 'invite',
         since: now,
         ...(args.label ? { label: args.label } : {}),

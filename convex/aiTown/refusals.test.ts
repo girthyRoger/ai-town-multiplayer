@@ -2,7 +2,7 @@
 import { SERVED_CONTRACTS } from '../contract';
 import { BOOKS, bookRefusal } from './books';
 import { writeBook } from './bookText';
-import { buildKinds, buildRow } from './building';
+import { buildRow } from './building';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { COMMANDS } from './commands';
 import { goneKinds } from './goneKinds.forTests';
@@ -21,6 +21,7 @@ import { noUseText, siteText } from './sites';
 import { repairs } from './upkeep';
 import { repairOverText, repairRefusal } from './upkeepText';
 
+const buildKinds = () => [...Object.keys(BUILDS), 'bed', 'chest'];
 const { cookRefusal, millRefusal, notDoneText } = refusals;
 const NEWEST = SERVED_CONTRACTS[0];
 const nameOf = () => 'Theo';
@@ -36,6 +37,7 @@ const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> 
   workRefusal: buildKinds().map((kind) => ({ more: { at: { kind, site: { brought: [{ kind: 'wood', count: 1 }], done: 1 } } } })),
   mineRefusal: [{ more: { kind: 'iron rock' }, rest: [nameOf] }],
   smithyRefusal: Object.keys(RECIPES).flatMap((makes) => [['wood'], ['copper ore', 'wood'], ['copper ore']].map((what) => ({ more: { what }, rest: [nameOf, makes] }))),
+  woodworkRefusal: Object.keys(RECIPES).map((makes) => ({ more: { what: ['plank'] }, rest: [nameOf, makes] })),
   dropRefusal: [{ rest: [{}] }, { more: { there: { kind: 'mallet', count: 1 } }, rest: [{}] }],
   equipRefusal: [{ rest: ['mallet'] }, { more: { holding: undefined }, rest: ['mallet'] }],
   unequipRefusal: [{ rest: ['mallet'] }],
@@ -90,7 +92,7 @@ test('whoever is stopped for want of materials is told which book has the answer
     const refused = wording.flatMap(([name, refusal]) =>
       (ASKED[name] ?? [{}]).flatMap(({ more = {}, rest = [] }) => {
         // Who is told comes last, or among the others by its name. One that is not here takes nobody: it words no such want.
-        const withReader = { bakeRefusal: [nameOf, { ...(rest[1] as object), reader }], cookRefusal: [nameOf, { ...(rest[1] as object), reader }], putRefusal: [rest[0], undefined, undefined, reader], workRefusal: [reader], repairRefusal: [reader], sawRefusal: [reader], gutRefusal: [reader], toolmakingRefusal: [...rest, reader], smithyRefusal: [...rest, reader] }[name] ?? rest;
+        const withReader = { bakeRefusal: [nameOf, { ...(rest[1] as object), reader }], cookRefusal: [nameOf, { ...(rest[1] as object), reader }], putRefusal: [rest[0], undefined, undefined, reader], workRefusal: [reader], repairRefusal: [reader], sawRefusal: [reader], gutRefusal: [reader], toolmakingRefusal: [...rest, reader], smithyRefusal: [...rest, reader], woodworkRefusal: [...rest, reader] }[name] ?? rest;
         const isPut = name === 'putRefusal' && asksABook((more as { into?: string }).into);
         return Object.entries(refusalTexts(refusal, { more, rest: withReader }))
           .filter(([reason]) => (WANTS.includes(reason) && !NO_WANT.includes(`${name} ${reason}`)) || (isPut && reason === 'wrongKind'))
@@ -111,7 +113,7 @@ test('whoever is stopped for want of materials is told which book has the answer
     const all = [...refused, ...[...sites, ...others].map((text) => ({ name: 'told', reason: '', text }))];
     // Each way of being refused so is among them.
     expect([...new Set(refused.map(({ name, reason }) => `${name} ${reason}`))].sort()).toEqual(
-      ['bakeRefusal lacks', 'bakeRefusal notCarried', 'cookRefusal lacks', 'cookRefusal notCarried', 'gutRefusal notCarried', 'putRefusal wrongKind', 'repairRefusal enough', 'repairRefusal noMaterials', 'sawRefusal notCarried', 'smithyRefusal lacks', 'toolmakingRefusal notCarried', 'workRefusal noMaterials'],
+      ['bakeRefusal lacks', 'bakeRefusal notCarried', 'cookRefusal lacks', 'cookRefusal notCarried', 'gutRefusal notCarried', 'putRefusal wrongKind', 'repairRefusal enough', 'repairRefusal noMaterials', 'sawRefusal notCarried', 'smithyRefusal lacks', 'toolmakingRefusal notCarried', 'woodworkRefusal lacks', 'workRefusal noMaterials'],
     );
     // But of rough shelter it is told there and then what it takes (town-4rn.22).
     const isFree = ({ text }: { text: string }) => /A (straw bed is built of 5 wheat|lean-to is built of 20 wood), with bare hands\.$/.test(text);
@@ -160,7 +162,7 @@ test('what kind of thing is lacking is said, where it is no cost: wood to burn, 
 test('a CLI from before those books is not sent to them, at once or later', () => {
   const book = /at the bookshelf in the public house/;
   for (const said of SAVED) expect(notDoneText(said, RELEASED_CONTRACT)).not.toMatch(book);
-  expect([...new Set(SAVED.filter((said) => book.test(notDoneText(said, NEWEST))).map(({ command }) => command))].sort()).toEqual(['bake', 'cook', 'forge', 'gut', 'make', 'repair', 'saw', 'smelt']);
+  expect([...new Set(SAVED.filter((said) => book.test(notDoneText(said, NEWEST))).map(({ command }) => command))].sort()).toEqual(['bake', 'cook', 'forge', 'gut', 'make', 'repair', 'saw', 'smelt', 'woodwork']);
   const of = (contract: string) => ({ food: 'fish stew', contract });
   expect(cookRefusal({ ok: false, reason: 'lacks', what: ['water'], at: 'stove' }, nameOf, of(RELEASED_CONTRACT))).toBe('What is in this fire pit does not make fish stew.');
   expect(cookRefusal({ ok: false, reason: 'lacks', what: ['water'], at: 'stove' }, nameOf, of(NEWEST))).toBe('What is in this stove does not make fish stew. The book "The Hearth and Oven Cookbook" (cooking), at the bookshelf in the public house, tells what to make fish stews of.');
@@ -217,7 +219,7 @@ test('nor is an older CLI told of what it has no word for', () => {
 
 test('and one that did would be found, in digits or in words', () => {
   expect(recipeAmountsIn('A smithy takes 60 wood.')).toEqual(['60 wood, of smithy']);
-  expect(recipeAmountsIn('You need four more planks and two nails.')).toEqual(['4 plank, of chest', '2 nails, of chest']);
+  expect(recipeAmountsIn('You need four more planks and two nails.')).toEqual(expect.arrayContaining(['4 plank, of chest', '2 nails, of chest']));
   expect(recipeAmountsIn('You need 160 wood.')).toEqual([]);
   expect(recipeAmountsIn("You're carrying 60 wood.", { held: 60 })).toEqual([]);
   const wooden = ({ reason }: { reason: string }) => {

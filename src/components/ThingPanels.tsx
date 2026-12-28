@@ -194,7 +194,7 @@ function Priced({ label, lines }: { label: string; lines: Array<Ware | Order> })
 
 /** A workbench is for anyone (town-8lk.21), and once it is nobody's, theirs to take down as well. */
 function Bench({ thing: { id }, game }: Props) {
-  return <Inset>{ownerOf(game.world.placed, id) ? 'Anyone can make tools here' : 'Anyone can make tools here, or take it down'}</Inset>;
+  return <Inset>{ownerOf(game.world.placed, id) ? 'Anyone can make tools and furniture here' : 'Anyone can make tools and furniture here, or take it down'}</Inset>;
 }
 
 /** The bookshelf (town-0jt.2). Who has bought a book is not on the page either. */

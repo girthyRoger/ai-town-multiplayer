@@ -4,7 +4,7 @@ import { v } from 'convex/values';
 import { Town, aimedAtOnce, answeredAtOnce, handsOf } from './command';
 import type { Making } from './crafting';
 import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, paceOf, planMake } from './recipes';
-import { bakeRefusal, cookRefusal, gutRefusal, sawRefusal, smithyRefusal, toolmakingRefusal } from './refusals';
+import { bakeRefusal, cookRefusal, gutRefusal, sawRefusal, smithyRefusal, toolmakingRefusal, woodworkRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
 import { GUTTED_FISH } from './stacks';
@@ -71,6 +71,14 @@ export const recipeCommands = {
     apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'toolmaking', made, { because, spirits }),
     error: (_, { reason }) => error('toolmaking', reason),
     refusal: ({ playerId, food }, refused, town) => toolmakingRefusal(refused, food, town.playerOf(playerId)),
+  }),
+  // A piece of furniture at a workbench, anybody's, of what is in it, with a hammer (town-eno.24): one, as it fills the arms.
+  woodwork: aimedAtOnce({
+    args: { ...args, food: v.string() },
+    plan: (town, { playerId, food }) => plan(town, playerId, 'woodworking', food),
+    apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'woodworking', made, { count: 1, because, spirits }),
+    error: (_, { reason }) => error('woodworking', reason),
+    refusal: ({ playerId, food }, refused, town) => woodworkRefusal(refused, town.nameOf, food, town.playerOf(playerId)),
   }),
   // At a saw bench (town-r1r.2): all the logs they carry go on it, for `count` planks or as many as there are logs.
   saw: aimedAtOnce({

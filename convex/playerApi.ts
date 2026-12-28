@@ -10,9 +10,12 @@ import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { findTarget, visiblePlayerIds } from './aiTown/vision';
 import { groundOf } from './aiTown/mapRefresh';
-import { Carrying, Stack, checkCount, dropAll, spills } from './aiTown/stacks';
+import { isFurniture } from './aiTown/furniture';
+import { Carrying, Stack, checkCount, dropAll, knowsStack, spills } from './aiTown/stacks';
 import { positionAt } from './aiTown/movement';
-import { workOf, workThroughTalk, workerAt } from './aiTown/crafting';
+import { goesOnWith, workOf, workerAt } from './aiTown/crafting';
+import { closeEnough } from './aiTown/conversation';
+import { deriveConversationState } from './aiTown/conversationState';
 import { joinsFromWork } from './aiTown/group';
 import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
@@ -91,7 +94,7 @@ const whereIn = (t: Pick<ThingInView, 'id' | 'kind'>, { inside }: Pick<WorldPlay
 // No store of theirs within reach: whose the one there is, or else pointing to the nearest in view.
 export function refuseNoStoreInReach(contract: string | undefined, world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState): never {
   const { placed } = carry.town.world;
-  const stores = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry).filter((t) => isStore(t.kind)) : [];
+  const stores = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry).filter((t) => isStore(t.kind) && t.count === undefined) : [];
   const next = stores.find((t) => mayUse(placed, whereIn(t, me), me));
   const [nearest] = stores;
   if (nearest && !mayUse(placed, whereIn(nearest, me), me) && withinReach(me.position, nearest)) throw new ConvexError(notTheirsText(placed, whereIn(nearest, me)));
@@ -141,6 +144,8 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
 export const asTold = <T extends { kind: string }>(contract: string | undefined, things: T[]): T[] =>
   things.flatMap((t) => {
     const kind = kindFor(contract, t.kind);
+    // A bed that lies on the ground is goods, which an older CLI is not told of, though it is of beds.
+    if (isFurniture(t.kind) && (t as { count?: number }).count !== undefined && !knowsStack(contract, t.kind)) return [];
     return kind ? [{ ...t, kind }] : [];
   });
 
@@ -216,9 +221,9 @@ export type CarryState = {
 
 // The inputs that end work and eating a bread, as the engine applies them.
 const ENDS_WORK = new Set<string>(['moveTo', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn']);
-/** Of those, whether one is for a talk that their work goes on through (works.ts, `walks`): they stay where they are for it. */
+/** Of those, whether one is for a talk that their work (works.ts, `walks`) or their meal goes on through: they stay where they are for it. */
 function talksAtWork(world: WorldDoc, who: WorldPlayer, name: string, conversationId: string | undefined): boolean {
-  if (name === 'startConversation' || name === 'acceptInvite') return !!workThroughTalk(who);
+  if (name === 'startConversation' || name === 'acceptInvite') return !!goesOnWith(who);
   const members = name === 'joinIn' && world.conversations.find((c) => c.id === conversationId)?.participants.map((m) => m.playerId);
   return !!members && joinsFromWork(who, world.players.filter((p) => members.includes(p.id)).map((p) => p.position));
 }
@@ -263,6 +268,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     talkOf: (a, b) =>
       world.conversations.find((c) => [a, b].every((id) => c.participants.some((m) => m.playerId === id && m.status.kind === 'participating')))?.id,
     inTalk: (id) => inTalk(world, { id }),
+    meeting: (id) => isMeeting(world, { id }),
   };
   const dropOffers = (playerId: string) => {
     town.world.offers = town.world.offers.filter((o) => o.from !== playerId && o.to !== playerId);
@@ -365,12 +371,20 @@ export const inTalk = (world: WorldDoc, me: { id: string }) =>
     c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
   );
 
+/** Walking over to talk after a yes, or waiting for the other to, not near enough yet. */
+export const isMeeting = (world: WorldDoc, me: { id: string }) =>
+  world.conversations.some((c) => {
+    if (!c.participants.some((m) => m.playerId === me.id) || deriveConversationState(c)?.state !== 'accepted') return false;
+    const [a, b] = c.participants.map((m) => world.players.find((p) => p.id === m.playerId));
+    return !!a && !!b && !closeEnough(a, b);
+  });
+
 // What stops a player from working the soil at all (town-ryd.2, town-ryd.3).
 export function refuseIfCantFarm(world: WorldDoc, me: WorldPlayer, what: string, contract: string | undefined) {
   refuseIfNoFarming(contract);
   refuseIfFainted(me, what, contract);
   if (inTalk(world, me)) {
-    const doing = workThroughTalk(me);
+    const doing = goesOnWith(me);
     throw new ConvexError(doing ? `You are ${doing}, which goes on while you talk. To begin anything else, leave the conversation first.` : `You can't ${what} while you're in a conversation. Leave it first.`);
   }
 }
@@ -450,6 +464,7 @@ export function thingsFrom(
     doing: carry && workOf(carry.carrierOf(me.id) ?? {}),
     farmers: carry && [...carry.town.players()].filter((p) => p.id !== me.id),
     talking: inTalk(world, me),
+    meeting: isMeeting(world, me),
     debtActions,
     contract,
     closer,

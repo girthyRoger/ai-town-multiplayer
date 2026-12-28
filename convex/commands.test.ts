@@ -231,6 +231,17 @@ const doing = (playerId: string, what: string): Input => ['doJob', { playerId, c
 const OVEN = readyOven({ flour: 2, water: 1 });
 /** Four of the flour in the oven are Cy's. */
 const FLOUR_OF_CY = { things: [{ id: 'oven:1', flour: 9 }], putBy: [{ id: 'oven:1', what: 'flour', shares: [{ character: 'human p:2', count: 5 }, { character: 'human p:3', count: 4 }] }] };
+const withPlanks = (count: number, who: object = {}): Start => ({ placed: [WORKBENCH], players: { 'p:1': { belt: [{ kind: 'mallet', count: 1 }], ...who } }, world: { things: [{ id: WORKBENCH.id, holds: [{ kind: 'plank', count }] }] } });
+const CHAIR = { carrying: { kind: 'chair', count: 1 } };
+/** Rosa and Bo in her house, by the first place for a chair, where one stands or not. */
+function rosasHouse(who: object, chair = false): Start {
+  const placed = standing({ kind: 'house', x: 2, y: 9, owner: { character: 'human p:1', name: 'Rosa' } });
+  const [x0, y0] = roomRect(0, LAYOUTS.houseRoom);
+  const [dx, dy] = LAYOUTS.houseRoom.spots.find((s) => s.kind === 'chair')!.at;
+  if (chair) addPlaced({ placed }, { kind: 'chair', x: x0 + dx, y: y0 + dy, area: 'house:2,9' });
+  const inIt = { inside: 'house:2,9', position: { x: x0 + dx, y: y0 + dy - 1 } };
+  return { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), players: { 'p:1': { ...inIt, ...who }, 'p:2': { ...inIt, position: { x: x0 + dx - 1, y: y0 + dy }, ...CHAIR } } };
+}
 const AT_BOARD = { position: { x: 18, y: 5 } };
 const MISERABLE = { feelings: [{ kind: 'sleptOnGround', left: 9e6 }, { kind: 'malnourished' }], level: 0 };
 const ASLEEP = { sleep: { on: 'ground' as const, since: 0 } };
@@ -319,6 +330,23 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['some of one of two', { placed: [counterOf('p:1')], counters: [shelf('p:1', { waiting: [{ kind: 'wood', count: 3 }, bread(2)] })] }, ['fetch', { playerId: 'p:1', kind: 'wood', count: 2 }], 'done'],
     ['which of two', { placed: [counterOf('p:1')], counters: [shelf('p:1', { waiting: [{ kind: 'wood', count: 3 }, bread(2)] })] }, ['fetch', { playerId: 'p:1' }], "Can't fetch: which"],
     ["what waits for another", { counters: [shelf('p:2', { counter: MARKET, waiting: [bread(2)] })], players: { 'p:1': AT_BOARD } }, ['fetch', { playerId: 'p:1' }], "Can't fetch: nothing"],
+  ],
+  woodwork: [
+    ['a chair, of what is in it', withPlanks(5), ['woodwork', { playerId: 'p:1', food: 'chair', because: 'to sit' }], 'done'],
+    ['no hammer', withPlanks(5, { belt: [] }), ['woodwork', { playerId: 'p:1', food: 'chair' }], "Can't woodwork: noTool"],
+    ['too few planks', withPlanks(1), ['woodwork', { playerId: 'p:1', food: 'chair' }], "Can't woodwork: lacks"],
+    ['the arms are full', withPlanks(5, { carrying: bread(1) }), ['woodwork', { playerId: 'p:1', food: 'chair' }], "Can't woodwork: otherKind"],
+  ],
+  place: [
+    ['in their own house', rosasHouse(CHAIR), ['place', { playerId: 'p:1', piece: 'chair' }], 'done'],
+    ['out in the town', { players: { 'p:1': { carrying: { kind: 'chair', count: 1 } } } }, ['place', { playerId: 'p:1', piece: 'chair' }], "Can't place: notInHouse"],
+    ['another thing by now', { players: { 'p:1': wood(2) } }, ['place', { playerId: 'p:1', piece: 'chair' }], "Can't place: notFurniture"],
+    ['nothing', {}, ['place', { playerId: 'p:1', piece: 'chair' }], "Can't place: empty"],
+  ],
+  takeUp: [
+    ['a chair of theirs', rosasHouse({}, true), ['takeUp', { playerId: 'p:1', piece: 'chair' }], 'done'],
+    ['the arms are full', rosasHouse(wood(1), true), ['takeUp', { playerId: 'p:1', piece: 'chair' }], "Can't takeUp: otherKind"],
+    ['none there', {}, ['takeUp', { playerId: 'p:1', piece: 'chair' }], "Can't takeUp: none"],
   ],
   mine: [
     ['a rock, with a reason', atRock(), ['mine', { playerId: 'p:1', because: 'for a pan' }], 'done'],
@@ -485,7 +513,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a bare bush', { world: { things: [{ id: 'bush:1', berries: 0, bareFor: 9 }] } }, ['eat', { playerId: 'p:1', thingId: 'bush:1' }], 'bush:1 is bare'],
     ['someone eats there', { players: { 'p:2': { eating: { thingId: 'bush:1' } } } }, ['eat', { playerId: 'p:1', thingId: 'bush:1' }], 'Someone else is eating at bush:1'],
     ['full', { players: { 'p:1': { hunger: { value: 100 }, carrying: bread(1) } } }, ['eat', { playerId: 'p:1' }], 'Already full'],
-    ['in a conversation', { players: { 'p:1': { carrying: bread(1) } }, world: { conversations: [talk('p:1', 'p:2')] } }, ['eat', { playerId: 'p:1' }], "Can't eat while in a conversation"],
+    ['in a conversation', { players: { 'p:1': { carrying: bread(1) } }, world: { conversations: [talk('p:1', 'p:2')] } }, ['eat', { playerId: 'p:1' }], 'done'],
     ['asleep', { players: { 'p:1': { ...ASLEEP, carrying: bread(1) } } }, ['eat', { playerId: 'p:1' }], "Can't eat while asleep"],
     ['a built-in character', {}, ['eat', { playerId: 'p:9' }], 'No player with hunger: p:9'],
   ],
@@ -782,18 +810,13 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
   });
 
-  test('a bed is begun in a house and worked on in one queue, by its owner and by another (town-mzt.2)', async () => {
-    const house = [...standing({ kind: 'house', x: 2, y: 9, owner: { character: 'human p:1', name: 'Rosa' } }).values()].map((p) => ({ ...p, asOf: 0 }));
-    const [x0, y0] = roomRect(0, LAYOUTS.houseRoom);
-    const { at: [dx, dy] } = LAYOUTS.houseRoom.spots.find((s) => s.kind === 'bed')!;
-    const [x, y] = [x0 + dx, y0 + dy];
-    const inIt = { inside: house[0].id, position: { x: x + 1, y: y + 2 } };
-    const start = { placed: house, players: { 'p:1': inIt, 'p:2': { ...inIt, position: { x, y: y + 2 }, ...MALLET, carrying: { kind: 'plank', count: 8 } } } };
-    const { answers, engine, replayed, maps } = await both(start, [['placeSite', { playerId: 'p:2', kind: 'bed', x, y }], ['placeSite', { playerId: 'p:1', kind: 'bed', x, y }], ['put', { playerId: 'p:2', into: 'building site' }], ['work', { playerId: 'p:2', thingId: `bed:${x},${y}` }]]);
-    expect(answers).toEqual(["Can't placeSite: notYourHouse", 'done', 'done', 'done']);
+  test('furniture is placed and taken up in one queue, by its owner alone (town-eno.24)', async () => {
+    const p = { piece: 'chair' };
+    const { answers, engine, replayed, maps } = await both(rosasHouse(CHAIR), [['place', { playerId: 'p:2', ...p }], ['place', { playerId: 'p:1', ...p }], ['takeUp', { playerId: 'p:2', ...p }], ['takeUp', { playerId: 'p:1', ...p }], ['place', { playerId: 'p:1', ...p }]]);
+    expect(answers).toEqual(["Can't place: notYours", 'done', "Can't takeUp: notYours", 'done', 'done']);
     expect(replayed).toEqual(engine);
     expect(maps.replayed).toEqual(maps.engine);
-    expect(engine.placed.at(-1)).toMatchObject({ kind: 'bed', area: house[0].id, site: { brought: [{ kind: 'plank', count: 6 }] } });
+    expect(engine.placed.at(-1)).toMatchObject({ kind: 'chair', area: 'house:2,9' });
   });
 
   test('one that takes down an abandoned building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
@@ -908,6 +931,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           mine: () => ({ ...count, ...mood }),
           smelt: () => ({ food: pick(['copper', 'copper', 'iron']), ...count, ...mood }),
           forge: () => ({ food: pick(['nails', 'copper axe', 'copper blade']), ...count, ...mood }),
+          woodwork: () => ({ food: pick(['chair', 'table', 'bed']), ...mood }),
+          place: () => ({ piece: 'chair' }),
+          takeUp: () => ({ piece: 'chair' }),
           gut: () => ({ ...count, ...mood }),
           pick: () => count,
           eat: () => (random(3) ? { food: pick(['bread', 'cooked fish']) } : { thingId: 'bush:1' }),
@@ -964,7 +990,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         return shelf(id, { counter, wares: [{ kind: sold, price: 1 + random(3), items: [some(sold, 1 + random(4))] }], orders: [{ kind: pick(KINDS), price: 1 + random(3), left: 1 + random(4) }], waiting: [some(waits, 1 + random(4))] });
       }));
       // It stands, or is being built.
-      const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6, state: { wear: 1 + random(90) } };
+      const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6, state: { wear: 1 + random(90), holds: [{ kind: 'plank', count: 1 + random(9) }] } };
       // In the place of the stand: with it there, nothing is sold.
       const theirs = random(2) ? [pick([anvil, sawBench, sawBench, counterOf])(pick(CLI))] : [];
       // Those that grow back do so before the second queue.
@@ -985,7 +1011,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       after.forEach(([name], i) => second.answers[i] === 'done' && applied.add(name));
     }
     for (const often of [trees.grown, trees.held]) expect(often).toBeGreaterThan(10);
-    expect([...applied].sort()).toEqual(Object.keys(COMMANDS).sort());
+    // Nobody is in a house of theirs here: those two have a queue of their own, above.
+    expect([...applied].sort()).toEqual(Object.keys(COMMANDS).filter((name) => !['place', 'takeUp'].includes(name)).sort());
   });
 });
 

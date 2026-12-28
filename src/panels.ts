@@ -12,6 +12,7 @@ import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
 import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
 import { isBuilding } from './buildings';
+import { newPieces } from '../convex/aiTown/furniture';
 import type { Selected } from './components/Player.tsx';
 import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
@@ -43,6 +44,7 @@ const FITTED: Record<string, PanelPart[]> = {
   [COUNTER]: ['owner', 'counter'],
   [BED]: ['owner', 'sleeper', 'fee'],
   [CHEST]: ['owner', 'stored'],
+  ...Object.fromEntries(newPieces().map((kind) => [kind, ['owner']])),
 };
 // With its ore in it there is nothing to say of one that is not to be seen.
 const rock = (kind: string): Panel => ({ title: capital(kind), shows: ['rock'], while: (state) => state?.minedFor !== undefined });
@@ -55,7 +57,7 @@ export const PANELS: Record<string, Panel> = {
   [WINDMILL]: { title: 'Windmill', shows: ['fee'] },
   [COPPER_ROCK]: rock(COPPER_ROCK),
   [IRON_ROCK]: rock(IRON_ROCK),
-  [WORKBENCH]: { title: 'Workbench', shows: ['owner', 'bench', 'wear'] },
+  [WORKBENCH]: { title: 'Workbench', shows: ['owner', 'bench', 'holds', 'wear'] },
   [STRAW_BED]: { title: 'Straw bed', shows: ['owner', 'abandoned', 'sleeper', 'straw'] },
   [LEAN_TO]: { title: 'Lean-to', shows: ['owner', 'abandoned', 'sleeper', 'fee', 'straw'], rowsAbove: 2 },
   // Its title is what it is to be (`titleOf`).

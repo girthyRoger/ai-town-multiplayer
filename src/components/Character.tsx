@@ -5,8 +5,7 @@ import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
-import { artUrl } from '../art.ts';
-import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
+import { StackItem, carriedHeight } from './Stacks.tsx';
 import type { WorkKind } from '../../convex/aiTown/works.ts';
 import { Carrying, WATER } from '../../convex/aiTown/stacks.ts';
 
@@ -60,6 +59,7 @@ const WORK_ANIMATIONS: Record<WorkKind, { kind: string; frames?: number }> = {
   // The nearest that the pack has to hammering.
   building: { kind: 'axe' },
   repairing: { kind: 'axe' },
+  woodworking: { kind: 'axe' },
   forging: { kind: 'axe' },
   smelting: { kind: 'lift' },
   sawing: { kind: 'lift' },
@@ -126,7 +126,6 @@ export const Character = ({
   asleep,
   hidesZs = false,
   seated = false,
-  eating = false,
   carrying,
   working,
   isViewer = false,
@@ -159,8 +158,6 @@ export const Character = ({
   hidesZs?: boolean;
   // Sitting on a chair whose cell is (x, y) (town-7lw.1).
   seated?: boolean;
-  // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6).
-  eating?: boolean;
   // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
   // buckets at hand level, one in each hand (town-ryd.4).
   carrying?: Carrying;
@@ -223,7 +220,7 @@ export const Character = ({
   const bucket = (i: number) =>
     carrying && buckets[i] && <StackItem key={i} item={carrying} x={buckets[i].x * mirror} y={buckets[i].y + drop} />;
   // Bubbles, the hunger cloud and the emoji start above what is carried, so neither hides the other.
-  const top = HEAD_TOP - (overhead ? CARRIED_HEIGHT : 0);
+  const top = HEAD_TOP - (overhead ? carriedHeight(overhead.kind) : 0);
 
   // The same list on every render: a new one would start the animation again, and so render again.
   const frames = work?.frames;
@@ -269,7 +266,6 @@ export const Character = ({
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
-      {eating && <EatingBubble x={0} y={top} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
         <HungerCloud key={hunger} kind={hunger} x={0} y={top} />
@@ -404,12 +400,4 @@ function ViewerIndicator() {
   }, []);
 
   return <Graphics draw={draw} />;
-}
-
-// Eating (town-3xm.2): the pack's speech bubble with the yummy face (UI/speech bubble, emojis,
-// reaction.png, from npm run art's UI pieces), its tail at the top of the head.
-const EATING_URL = '/ai-town/assets/tiny/ui/eating.png';
-function EatingBubble({ x, y }: { x: number; y: number }) {
-  const texture = useMemo(() => PIXI.Texture.from(artUrl(EATING_URL), { scaleMode: PIXI.SCALE_MODES.NEAREST }), []);
-  return <Sprite texture={texture} x={x} y={y} anchor={{ x: 0.5, y: 1 }} />;
 }

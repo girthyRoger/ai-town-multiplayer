@@ -72,7 +72,7 @@ test('a house whose chests hold every kind and 20,000 tools: its owner is told w
   await t.change('Bram', { inside: undefined, position: { x: 6, y: 11 } });
   const why = await t.refused('Bram', takeDown);
   spent.push(t.counts());
-  expect(why).toMatch(/^Your house can't be taken down until it is empty\. Still there: .*iron pickaxe.* in a chest; .* in a chest\.$/);
+  expect(why).toMatch(/^Your house can't be taken down until it is empty\. Still there: .*iron pickaxe.* in a chest; .* in a chest; .*2 chests.*\.$/);
   const before = t.rows('stored').length;
   await t.engine();
   expect(t.rows('stored')).toHaveLength(before);

@@ -35,7 +35,7 @@ export const layouts = {
       [-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],
     ],
     floor: [[3,4],[3,5],[3,6],[3,7],[3,8],[4,4],[4,5],[4,6],[4,7],[4,8],[5,4],[5,5],[5,6],[5,7],[5,8],[6,4],[6,5],[6,6],[6,7],[6,8],[7,4],[7,5],[7,6],[7,7],[7,8],[7,9],[8,4],[8,5],[8,6],[8,7],[8,8],[9,4],[9,5],[9,6],[9,7],[9,8]],
-    spots: [{ kind: "fireplace", at: [5,4] }, { kind: "bed", at: [3,4] }, { kind: "bed", at: [9,4] }, { kind: "chest", at: [4,4] }, { kind: "chest", at: [8,4] }, { kind: "counter", at: [9,7] }],
+    spots: [{ kind: "fireplace", at: [5,4] }, { kind: "bed", at: [3,4] }, { kind: "bed", at: [9,4] }, { kind: "chest", at: [4,4] }, { kind: "chest", at: [8,4] }, { kind: "counter", at: [9,7] }, { kind: "table", at: [5,7] }, { kind: "chair", at: [5,6], faces: "down" }, { kind: "chair", at: [6,6], faces: "down" }, { kind: "chair", at: [4,7], faces: "right" }, { kind: "chair", at: [7,7], faces: "left" }, { kind: "light", at: [7,4] }, { kind: "decoration", at: [9,8] }],
   },
   bakeryRoom: {
     w: 13,

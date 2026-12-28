@@ -11,7 +11,7 @@ import { TREE } from './reach';
 import { WATER, some } from './stacks';
 import { kindName } from './telling';
 import { CAN_BE_MINED } from './mining';
-import { SOIL, ThingInView, kindOf } from './things';
+import { SOIL, ThingInView, kindsOf } from './things';
 import { placeAbout } from './townMap';
 import { PlayerInView, matchName } from './vision';
 import type { Place } from './worldMap';
@@ -102,14 +102,14 @@ function subjects(asked: Asked): Subject[] {
 export function aboutOf(query: string, asked: Asked): About | { error: string } {
   const near = subjects(asked);
   const q = query.trim().replace(/^my\s+/i, 'your ');
-  const kind = kindOf(q.replace(/^your\s+/i, ''));
-  const ofKind = near.find((s) => kind && s.kind === kind && (!/^your\s/i.test(q) || s.names[0].startsWith('your ')));
+  const kinds = kindsOf(q.replace(/^your\s+/i, ''));
+  const ofKind = kinds.map((kind) => near.find((s) => s.kind === kind && (!/^your\s/i.test(q) || s.names[0].startsWith('your ')))).find(Boolean);
   const found = ofKind ? [ofKind] : matchName(near.flatMap((subject) => subject.names.map((name) => ({ name, subject }))), q).map(({ subject }) => subject);
   // Of several that are called alike, the nearest.
   const told = new Map(found.map(({ names: [name], where, text }) => [name, { name, where, text }] as const).reverse());
   const all = told.size ? [...told.values()].reverse() : placeAbout(q, asked.map).map((p) => ({ ...p, text: sentences(OUT_OF_VIEW, p.text) }));
   if (all.length > 1) return { error: `"${query.trim()}" could be ${all.map((a) => a.name).join(', ')}.` };
-  if (!all.length) return { error: `There's no "${query.trim()}" in view or of yours, and no place of that name in the town.${kind === SOIL && asked.withered ? ` ${asked.withered}` : ''}` };
+  if (!all.length) return { error: `There's no "${query.trim()}" in view or of yours, and no place of that name in the town.${kinds.includes(SOIL) && asked.withered ? ` ${asked.withered}` : ''}` };
   const [{ name, where, text }] = all;
   // How a shape is read is said once, with the first of them.
   return keyed(where) === where ? { name, where, text: keyed(text) } : { name, where: keyed(where), text };

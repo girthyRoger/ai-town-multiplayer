@@ -27,12 +27,12 @@ export const LAPSES_AFTER = DAY_MS;
 // What holds a building together, or is fitted into it, and is no work of its own: it has to be there before the last piece.
 export const FASTENS: ReadonlySet<string> = new Set(['nails', 'copper blade']);
 
-/** What is built into a building that stands, at the places its room has for it (homes.ts): a bed, a chest. */
+/** What was built into a building that stood, before furniture was made and placed: a site for a bed or a chest that was begun then can still be finished. */
 export const isFitted = (kind: string) => !!FITTINGS[kind]?.takes && !Object.hasOwn(BUILDS, kind);
 /** The row of anything that players build: what is fitted into a house is hammered together as a building is. undefined: nobody builds it. */
 export const buildRow = (kind: string): Build | undefined => (Object.hasOwn(BUILDS, kind) ? BUILDS[kind] : isFitted(kind) ? { ...FITTINGS[kind], takes: FITTINGS[kind].takes!, tool: 'hammer' } : undefined);
-/** All the kinds of thing that players build. */
-export const buildKinds = () => [...Object.keys(BUILDS), ...Object.keys(FITTINGS).filter(isFitted)];
+/** All the kinds of thing that there can be a site for. */
+const siteKinds = () => [...Object.keys(BUILDS), ...Object.keys(FITTINGS).filter(isFitted)];
 
 type Built = Pick<Placed, 'kind' | 'site'>;
 type Counts = Array<{ kind: string; count: number }>;
@@ -46,7 +46,7 @@ export const piecesOf = (kind: string) => pieces(takesOf(kind));
 /** The kind of building a player means by a name, in any case. */
 export const buildCalled = (name: string): string | undefined => {
   const asked = name.trim().toLowerCase().replace(/^(a|an|the)\s+/, '');
-  return buildKinds().find((kind) => buildRow(kind)!.names.includes(asked));
+  return siteKinds().find((kind) => buildRow(kind)!.names.includes(asked));
 };
 /** Whether its ground is held only once it is asked for a second time: a building's. */
 export const isConfirmed = (kind: string) => buildRow(kind)?.classId !== undefined;

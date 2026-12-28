@@ -13,8 +13,8 @@ import type { Actor } from './actor';
 import { thingsInReach, usable } from './containers';
 import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FarmWork, Farming, farmWorkOf } from './farming';
-import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
-import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
+import { EatingFood, FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
+import { BERRIES, BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
 import { aThing, listNames } from './names';
 import { MILLSTONE } from './fittings';
 import type { FeeDue, NotLet, Unpaid } from './rents';
@@ -59,6 +59,8 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('toolmaking'), ...made, ...went }),
   v.object({ doing: v.literal('smelting'), ...made }),
   v.object({ doing: v.literal('forging'), ...made, ...went }),
+  // Furniture at a workbench (town-eno.24): as forging, out of what is in it.
+  v.object({ doing: v.literal('woodworking'), ...made }),
   v.object({ doing: v.literal('gutting'), ...made, thingId: v.optional(v.string()) }),
   v.object({ doing: v.literal('mining'), thingId: v.string(), left: v.number(), done: v.number(), count: v.number(), ...inSpirits }),
   // Logs into planks at a saw bench (town-r1r.2): as cooking, with all the logs on the bench from the start.
@@ -93,6 +95,12 @@ export const workThroughTalk = (p: Parameters<typeof workOf>[0]): Work | undefin
   const work = workOf(p);
   return work && goesOnTalking(work) ? work : undefined;
 };
+
+/** What someone eats, as others see it: a food of FOODS, or the berries of the bush they are at. */
+export const eatingSeen = ({ eating }: { eating?: { thingId?: string; food?: string } }): EatingFood | undefined =>
+  eating && eatingFood(eating.thingId === undefined ? eating.food : BERRIES);
+/** What a player goes on with through a talk, if anything (town-b4k.41, town-eno.25): such work, or a meal. They stay where they are for it. */
+export const goesOnWith = (p: Parameters<typeof workThroughTalk>[0] & Parameters<typeof eatingSeen>[0]): Work | EatingFood | undefined => workThroughTalk(p) ?? eatingSeen(p);
 
 /** What others are told a player is at, besides eating at a bush: work, or eating what is carried (foods.ts). */
 export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?: number; food?: string } }) =>
@@ -213,6 +221,9 @@ const notUsed = (kind: string, did: string, { held = 0, lies = 0 }: { held?: num
 /** The end of smelting, and of forging what is no tool (town-beo.7). */
 export const smeltedText = (count: number, reason: CraftEndReason, metal: string) => madeText('smelted', count, reason, metal);
 export const forgedText = (count: number, reason: CraftEndReason, goods: string) => madeText('forged', count, reason, goods);
+/** The end of making a piece of furniture (town-eno.24), at a workbench or an anvil: it is in their arms. */
+export const furnitureMadeText = (count: number, reason: CraftEndReason, piece: string) =>
+  count ? `You made ${aThing(piece)}. It is in your arms. In a house of yours, town place puts it in its place.` : `You didn't finish making ${aThing(piece)}.${reason === 'done' ? '' : ` ${WHY[reason]}`}`;
 /** The end of mining (town-beo.6). `count`: the ore that came of it, at their feet, out of so many `rocks` of a `kind`. */
 export const minedText = (kind: string, rocks: number, ore: { kind: string; count: number }, reason: CraftEndReason) =>
   [

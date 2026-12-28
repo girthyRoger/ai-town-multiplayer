@@ -132,6 +132,7 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // The event kinds `movedAside` and `takenDown`, both with `text`, are told to a CLI from 0.4.15 on, as `seen` is, and the feeling
 // `sleptByFire` to any that is told of feelings, with no addition of their own. So is `text` in the reply to `accept` and to an `invite` that
 // is a yes to theirs, and on the event `accepted` (who walks over, and who goes on with what), to any that knows the work: a CLI may ignore it.
+// Likewise a meal that goes on through a talk (town-eno.25), and the feeling `sharedMeal`, with `with`, the names.
 // 0.4.19 adds titles to notices (town-7wv): `title` and `renew` of `notice`, `title` in its reply and in the section `notices`, and `did` `renewed`.
 // The event kind `noticeEnding`, with `text`, and what `seen` says of the board (`board`, `trust`, and in its `text`) are told to a CLI from 0.4.18 on.
 // 0.4.20 adds rough shelter (town-4rn.19): the thing kinds `straw bed`, with the states `free` and `taken`, and `lean-to`, with `no straw` too, both told
@@ -142,10 +143,13 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `jobs` on look's `me`; debts with no `by`, for a job; and the section `jobs`. The event kinds `allowed` and `job`, with `text`, are told to a CLI from 0.4.18 on.
 // 0.4.22 adds what a character is used to (town-eno.20): `usedTo`, with `state` (`little`, `simple`, `good`, `fine`) and `text`, on look's `me` and
 // in `character`, neither during a conversation; the event kind `usedTo`, with `state` and `text`; and a last sentence in the `text` of `died`.
+// 0.4.23 adds furniture (town-eno.24): `bed`, `chest`, `table`, `chair`, `potted plant` and `candlestick`, goods as well; the last four are thing
+// kinds too; `make` of them; `place`, also among the `actions` of what I carry; and `grab` of a placed one, among its `actions`, with `from` in its reply.
+// `build` begins no bed and no chest any more, for any CLI.
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
-export const SERVED_CONTRACTS = ['0.4.22', '0.3.0', '0.2.1'];
+export const SERVED_CONTRACTS = ['0.4.23', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -206,6 +210,8 @@ export const SHELTER_CONTRACT = '0.4.20';
 export const JOBS_CONTRACT = '0.4.21';
 /** The contract that tells a player what life they are used to (town-eno.20). */
 export const USED_TO_CONTRACT = '0.4.22';
+/** The contract that adds furniture: made, carried and sold as goods, and placed in a building (town-eno.24). */
+export const FURNITURE_CONTRACT = '0.4.23';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

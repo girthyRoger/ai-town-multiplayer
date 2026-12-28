@@ -20,7 +20,7 @@ export type Layout = {
   spots: Spot[];
 };
 export type LayoutId = keyof typeof rooms.layouts;
-export const LAYOUTS: Record<LayoutId, Layout> = rooms.layouts;
+export const LAYOUTS: Record<LayoutId, Layout> = rooms.layouts as Record<LayoutId, Layout>;
 
 /** The layer of the map's background that rooms are drawn in, and the colour the page draws around them. */
 export const ROOM_LAYER = rooms.roomlayer;

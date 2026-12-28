@@ -1,12 +1,13 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics, Sprite, Text } from '@pixi/react';
 import { useCallback } from 'react';
+import { isFurniture } from '../../convex/aiTown/furniture.ts';
 import { COOKED_FISH, GUTTED_FISH, RAW_FISH, Stack, WATER, WOOD, freshness } from '../../convex/aiTown/stacks.ts';
 import { useArt } from '../hooks/useArt.ts';
-import { goodsPicture } from '../pictures.ts';
+import { goodsPicture, goodsSize } from '../pictures.ts';
 
 // Stacks of things (town-ryd.1). However many there are, a stack is drawn as one item: on the
-// ground with its count in the tile's bottom-right corner, above a carrier's head without one
+// ground with its count in the tile's bottom-right corner (but for furniture, of which there is one), above a carrier's head without one
 // (town-ryd.7). Water is only ever carried, one item for each bucket (town-ryd.4).
 
 // Without the art, or for a kind this page has no picture of: a plain marker, coloured by kind.
@@ -28,6 +29,9 @@ const COLOURS: Record<string, number> = {
   'fish tacos': 0xe69c5a,
   'blueberry muffin': 0x8a3fa0,
   'pumpkin pie': 0xd9601f,
+  'potted plant': 0x4b7f3a,
+  candlestick: 0xe3b83f,
+  ...Object.fromEntries(['bed', 'chest', 'table', 'chair'].map((kind) => [kind, 0xa8713a])),
 };
 // Food or raw fish that will soon spoil (town-ryd.6): grey-green, as chosen in town-ryd.7.
 const STALE_COLOUR = 0x7f8a6a;
@@ -39,7 +43,7 @@ const OUTLINE = 0x281a1c;
 
 // How far an item held above the head stands over the top of the head: what else is drawn there
 // starts above it.
-export const CARRIED_HEIGHT = 9;
+export const carriedHeight = (kind: string) => (isFurniture(kind) ? goodsSize(kind).h : 9);
 
 function drawBucket(g: PIXI.Graphics) {
   g.lineStyle(1, OUTLINE).arc(0, -5.5, 3, Math.PI, 0);
@@ -87,7 +91,7 @@ export function Stacks({ stacks, area, tileDim }: { stacks: Map<string, Stack>; 
         .map((s) => (
           <Container key={s.id} x={s.x * tileDim} y={s.y * tileDim}>
             <StackItem item={s} x={tileDim / 2} y={tileDim} />
-            <Text x={tileDim} y={tileDim} scale={0.4} resolution={8} text={`${s.count}`} style={COUNT_STYLE} anchor={{ x: 1, y: 1 }} />
+            {!isFurniture(s.kind) && <Text x={tileDim} y={tileDim} scale={0.4} resolution={8} text={`${s.count}`} style={COUNT_STYLE} anchor={{ x: 1, y: 1 }} />}
           </Container>
         ))}
     </Container>

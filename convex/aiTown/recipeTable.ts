@@ -51,6 +51,12 @@ const toolOf = (tier: Tier): Recipe =>
     ? { doing: 'toolmaking', at: WORKBENCH, takes: { [WOOD]: WOOD_FOR_A_TOOL }, from: 'arms', ms: MINUTE, book: 'tools' }
     : forged({ [tier]: BARS_FOR_A_TOOL, [WOOD]: 1 }, 2 * MINUTE);
 
+/** Game time to work one plank into a piece of furniture. A trial number. */
+const PLANK_MS = 30 * SECOND;
+/** Furniture of wood, out of what is in a workbench (town-eno.24). */
+const joined = (takes: Record<string, number>): Recipe =>
+  ({ doing: 'woodworking', at: WORKBENCH, takes, from: 'thing', needs: 'hammering', ms: takes.plank * PLANK_MS, book: 'building' });
+
 /** By the kind of goods made. */
 export const RECIPES: Record<string, Recipe> = {
   [BREAD]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1 }, from: 'thing', ms: LOAF_MS, book: 'cooking' },
@@ -68,6 +74,12 @@ export const RECIPES: Record<string, Recipe> = {
   iron: smelted('iron'),
   nails: forged({ copper: 1 }, 30 * SECOND, 5),
   'copper blade': forged({ copper: 3 }, 2 * MINUTE),
+  bed: joined({ plank: 6 }),
+  chest: joined({ plank: 4, nails: 2 }),
+  table: joined({ plank: 4 }),
+  chair: joined({ plank: 2 }),
+  'potted plant': joined({ plank: 1, [BERRIES]: 3 }),
+  candlestick: forged({ copper: 2 }, MINUTE),
   ...Object.fromEntries(Object.entries(TOOLS).map(([kind, { tier }]) => [kind, toolOf(tier)])),
 };
 /** What is made where it is not said: all there was before the others (town-eno.9), and what an older CLI means. */

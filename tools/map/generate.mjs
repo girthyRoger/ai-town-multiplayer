@@ -464,7 +464,7 @@ function layoutOf([name, room]) {
   const [w, h] = [room.rows[0].length, room.rows.length];
   const taken = new Set(furnitureIn(room));
   const isFloor = ([x, y]) => !!room.tiles[room.rows[y]?.[x]]?.walk && !taken.has(String([x, y]));
-  const places = Object.entries(room.spots || {}).flatMap(([kind, all]) => all.map((cells) => [kind, cells]));
+  const places = Object.entries(room.spots || {}).flatMap(([kind, all]) => all.map((cells, i) => [kind, cells, room.faces?.[kind]?.[i]]));
   const held = places.flatMap(([, cells]) => cells).map(String);
   if (new Set(held).size < held.length || !places.every(([, cells]) => cells.every(isFloor))) fail(`interiors.json: the spots of ${name} must be floor, each cell of one alone`);
   for (const cell of [room.entry, room.exit]) if (!isFloor(cell) || held.includes(String(cell))) fail(`interiors.json: ${name}'s entry and exit must be open floor`);
@@ -473,7 +473,7 @@ function layoutOf([name, room]) {
     name, w, h, entry: room.entry, exit: room.exit,
     tiles,
     floor: tiles.flatMap((column, x) => column.map((_, y) => [x, y])).filter(isFloor),
-    spots: places.map(([kind, [at]]) => ({ kind, at })),
+    spots: places.map(([kind, [at], faces]) => ({ kind, at, faces })),
   };
 }
 const roomLayouts = layouts.map(layoutOf);
@@ -557,7 +557,7 @@ ${roomLayouts.map((l) => `  ${l.name}: {
 ${l.tiles.map((col) => `      [${col.join(',')}],`).join('\n')}
     ],
     floor: ${JSON.stringify(l.floor)},
-    spots: [${l.spots.map(({ kind, at }) => `{ kind: "${kind}", at: ${JSON.stringify(at)} }`).join(', ')}],
+    spots: [${l.spots.map(({ kind, at, faces }) => `{ kind: "${kind}", at: ${JSON.stringify(at)}${faces ? `, faces: "${faces}"` : ''} }`).join(', ')}],
   },`).join('\n')}
 };
 `;

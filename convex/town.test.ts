@@ -2005,7 +2005,7 @@ describe('the draughts table (town-7lw.1, town-7lw.2)', () => {
     }
   });
 
-  test('in a talk across the board, needs and feelings are held back as in any talk', async () => {
+  test('in a talk across the board, feelings are held back as in any talk, and hunger is told', async () => {
     const t = await table();
     await t.start();
     await t.patchPlayer('Rowan', { hunger: { value: 45, level: 1 } });
@@ -2015,7 +2015,7 @@ describe('the draughts table (town-7lw.1, town-7lw.2)', () => {
     await t.engineRun();
     const me = (await t.send('Rowan', look)).me;
     expect(me.doing.kind).toBe('playing');
-    expect(me.needs).not.toHaveProperty('hunger');
+    expect(me.needs.hunger).toBe('hungry');
     expect(me).not.toHaveProperty('feelings');
   });
 });
@@ -4392,9 +4392,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'bake', 'buy', 'buyWare', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'grab', 'gut', 'harvest', 'make', 'mill', 'mine', 'pick', 'placeSite', 'plant', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'work']);
-    // These need a newer CLI: see foods, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions and jobs.test.ts in api/.
-    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'allow', 'disallow', 'doJob']).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'bake', 'buy', 'buyWare', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'grab', 'gut', 'harvest', 'make', 'mill', 'mine', 'pick', 'place', 'placeSite', 'plant', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'takeUp', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'woodwork', 'work']);
+    // These need a newer CLI: see foods, furniture, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions and jobs.test.ts in api/.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'woodwork', 'place', 'takeUp', 'allow', 'disallow', 'doJob']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {
@@ -5114,6 +5114,30 @@ describe('fishing (town-8lk.1)', () => {
       await t.db.patch(map._id, { objectTiles });
       expect(await t.refused(accept)).toBe("You can't accept Theo's invite: there's no way to walk from here to Theo. town decline Theo");
     });
+  });
+
+  test('and eating: the yes leaves the meal be, a meal is offered and begun in the talk, and what is eaten is seen (town-eno.25)', async () => {
+    const t = await pond(FISHING_CONTRACT, { Tess: { x: 5, y: 5 }, Theo: { x: 14, y: 7 } });
+    const bread = { hunger: { value: 45, level: 1 }, carrying: { kind: 'bread', count: 2 } };
+    for (const name of ['Tess', 'Theo']) await t.patchPlayer(name, bread);
+    await t.now('Tess', eat, { food: 'bread' });
+    await t.engineRun();
+    await t.now('Theo', invite, { name: 'Tess' });
+    await t.engineRun();
+    expect((await t.now('Tess', accept)).text).toBe('Theo walks over to you, and you go on eating bread.');
+    await t.engineRun();
+    expect((await t.me()).doing.text).toBe('eating bread, and Theo is walking over to talk with you');
+    expect(await t.refused(eat, { food: 'bread' })).toBe("You can't eat while someone is walking over to talk with you.");
+    await t.patchPlayer('Theo', { position: { x: 6, y: 5 }, pathfinding: undefined });
+    await t.engineRun();
+    expect((await t.me()).doing.text).toBe('eating bread, talking with Theo');
+    await t.db.patch(t.worldId, { stacks: [{ id: 'stack:7,5', kind: 'bread', count: 1, x: 7, y: 5 }] });
+    const { me, players, things } = await t.now('Theo', look);
+    expect(things.find((s: any) => s.kind === 'bread').actions).toContain('eat bread');
+    expect([me.needs.hunger, me.carrying.actions, players.find((p: any) => p.name === 'Tess').activity]).toEqual(['hungry', ['eat bread'], 'eating bread']);
+    await t.now('Theo', eat, { food: 'bread' });
+    await t.engineRun();
+    expect((await t.me('Theo')).doing.text).toBe('eating bread, talking with Tess');
   });
 
   test('a CLI from before fishing is told nothing of it: no spot, no raw fish, nobody fishing, no events, and no command (criterion 12)', async () => {

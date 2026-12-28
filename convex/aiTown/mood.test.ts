@@ -164,6 +164,8 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
       // town-7lw.5: one for each opponent.
       ['wonAtDraughts', 'beat {who} at draughts', 5, 1],
       ['lostAtDraughts', 'lost to {who} at draughts', -5, 1],
+      // town-eno.25.
+      ['sharedMeal', 'shared a meal with {with}', 5, 1],
     ]);
   });
 
@@ -609,7 +611,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
   test('its contract is still served, on the line of the newest (criterion 16; town-eno.5 criterion 17)', () => {
     expect(verdictFor(MOOD_CONTRACT)).toEqual({ compatible: true });
     expect(MOOD_CONTRACT).toBe('0.4.6');
-    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.22', '0.3.0', '0.2.1'], '0.4.7', '0.26.0']);
+    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.23', '0.3.0', '0.2.1'], '0.4.7', '0.26.0']);
   });
 });
 
@@ -692,7 +694,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   test('each of them in words: cause, effect, how long, and the whole (criteria 1 to 4, 6)', () => {
     // Those of the other foods are worded as these are (town-eno.9).
     const worded = KINDS.filter((kind) => !['ateBakedPotato', 'atePumpkinSoup', 'ateFishTacos', 'ateFishStew', 'ateBlueberryMuffin', 'atePumpkinPie'].includes(kind));
-    expect(worded.map((kind) => feelingView({ kind, who: { key: 'c:2', name: 'Sorrel' } }))).toEqual([
+    expect(worded.map((kind) => feelingView({ kind, who: { key: 'c:2', name: 'Sorrel' }, with: ['Clover', 'Rowan'] }))).toEqual([
       { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood somewhat', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood somewhat, for about a day.' },
       { id: 'malnourished', cause: 'malnourished', effect: 'lowers your mood a lot', lasts: 'while you are starving', text: 'Malnourished: lowers your mood a lot, while you are starving.' },
       { id: 'veryLonely', cause: 'very lonely', effect: 'lowers your mood a lot', lasts: 'while you are very lonely', text: 'Very lonely: lowers your mood a lot, while you are very lonely.' },
@@ -704,6 +706,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       { id: 'ateCookedFish', cause: 'ate a cooked fish', effect: 'lifts your mood a little', lasts: 'for about a day', text: 'Ate a cooked fish: lifts your mood a little, for about a day.' },
       { id: 'wonAtDraughts', cause: 'beat Sorrel at draughts', effect: 'lifts your mood a little', lasts: 'for about a day', text: 'Beat Sorrel at draughts: lifts your mood a little, for about a day.' },
       { id: 'lostAtDraughts', cause: 'lost to Sorrel at draughts', effect: 'lowers your mood a little', lasts: 'for about a day', text: 'Lost to Sorrel at draughts: lowers your mood a little, for about a day.' },
+      { id: 'sharedMeal', cause: 'shared a meal with Clover and Rowan', effect: 'lifts your mood a little', lasts: 'for about a day', text: 'Shared a meal with Clover and Rowan: lifts your mood a little, for about a day.' },
     ]);
   });
 
@@ -721,7 +724,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   });
 
   test('the sentence for each starting (criterion 7)', () => {
-    expect(KINDS.map((k) => feelingText(k, 'Sorrel'))).toEqual([
+    expect(KINDS.map((k) => feelingText(k, 'Sorrel', ['Clover', 'Rowan']))).toEqual([
       'You slept on the ground: it lowers your mood somewhat.',
       'You are malnourished: it lowers your mood a lot.',
       'You are very lonely: it lowers your mood a lot.',
@@ -739,6 +742,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       'You ate a pumpkin pie: it lifts your mood somewhat.',
       'You beat Sorrel at draughts: it lifts your mood a little.',
       'You lost to Sorrel at draughts: it lowers your mood a little.',
+      'You shared a meal with Clover and Rowan: it lifts your mood a little.',
     ]);
   });
 
