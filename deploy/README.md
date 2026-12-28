@@ -526,7 +526,7 @@ town has not been set up yet.)
    step: what is played after the backup is not in it.
 5. **Publish the server's release** (`v0.19.0`). That deploys it to production, and production's town is cleared and made anew by itself.
 6. **Publish the CLI's release** (`v0.20.0`), after the server's and soon after: its release check fails before, and until players have it they
-   can't build, make tools or mine. Tell them to run `town update`.
+   can't build, make tools or mine, nor, with a CLI below 0.19.0, water, mill or bake. Tell them to run `town update`.
 
 Nobody has to sign in again, unless you go back (below).
 
@@ -536,7 +536,7 @@ earlier release while the new town is there. To go back, with the admin connecti
 1. `npx convex run testing:wipeAllTables`, and wait until `npx convex data worldStatus` and
    `npx convex data characters` say there are none. This removes the sign-ins too: the backup has them.
 2. Deploy the earlier release: on production, Actions > **Deploy (production)** with its tag. Staging runs only `main`, so there merge a pull request
-   that reverts the change, with `SERVER_VERSION` raised once more, as CI asks for that; have it ready, with its checks passed, before step 1. (That way
+   that reverts the change, with `SERVER_VERSION` raised once more, as CI asks for that; have it ready, with its checks passed, before you wipe. (That way
    has not been tried.)
 3. `npx convex import --replace-all <the backup>.zip`, then `npx convex run testing:kick`.
 

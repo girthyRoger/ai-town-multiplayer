@@ -1125,7 +1125,7 @@ A character next to a tree can cut it down, and wood lies where it stood (town-8
 - **`look`** lists a tree only within reach: one, that which `chop` would cut, or else the nearest, with `state`, `standing` or `being cut down`, and `chopper`,
   who is cutting it; `chop` is among its `actions` only when this player could cut it now. Of the stumps it lists the nearest in view. `move to tree`
   and `move to stump` go to the nearest in view.
-- **Wood** is goods. It is carried, dropped, grabbed, traded, owed and stored as any other, it never spoils, and the stand does not buy it.
+- **Wood** is goods. It is carried, dropped, grabbed, traded, owed and stored as any other, it never spoils, and the stand buys it (see The stand).
 - **The log.** Each tree is in the game's history as `treeFelled` (see The town's log).
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.13 is told nothing of cutting, of stumps, of wood, nor of these events; they
   can't cut, can't pick wood up, and no offer with wood in it is made to them or by them. The ground of a felled tree is open to them as to everyone. Built-in
