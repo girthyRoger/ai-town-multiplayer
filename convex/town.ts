@@ -115,7 +115,10 @@ import { isFelled } from './aiTown/trees';
 import { loadMap } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { waterInReach } from './aiTown/water';
-import { cellText, whereText } from './aiTown/cells';
+import { cellText, didYouMean, whereText } from './aiTown/cells';
+import { countersInReach } from './aiTown/counters';
+import { fetchRefusal } from './aiTown/counterWords';
+import { waitingWithered } from './aiTown/withered';
 import { Run, alreadyTillingText, cellsOfBox, cropToPlant, directionOf, otherFieldsText, tileAt, tillingText } from './aiTown/farming';
 import { boxAsked, cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
@@ -234,6 +237,7 @@ import * as tradeApi from './api/trade';
 import { writeBook } from './aiTown/bookText';
 import { applyBuy, bookNamed, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
+import type { Actor } from './aiTown/actor';
 import { countersNow } from './aiTown/countersNow';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
@@ -242,7 +246,7 @@ import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/toldKinds';
 import { townMapSections } from './aiTown/townMap';
-import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
+import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, goesIn, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, nothingToCook, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
 import { beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
@@ -568,9 +572,10 @@ export const look = query({
 
     // By its cells, for a CLI that knows the ground (epic town-zy8).
     const ground = me && lookMap && carry && knowsGround(args.contract) ? { me, map: lookMap, soil: carry.soil, placed: carry.town.world.placed, states: carry.states } : undefined;
+    const withered = ground && waitingWithered(carry!.town.world.kept.get(me!.human!)?.news);
 
     const around = ground && surroundings(ground);
-    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, things: thingsSeen(true), players: view.players });
+    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, ...(withered ? { withered } : {}), things: thingsSeen(true), players: view.players });
 
     const lookFading =
       me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
@@ -1057,8 +1062,17 @@ export const move = mutation({
     // one to the other: that takes a door.
     const there = areaAt(map?.areas, { x: args.x, y: args.y })?.id;
     const inTown = args.x < (map?.townWidth ?? width);
+    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
+    // The two numbers the other way round, as a shape has its rows first: said if that is a cell they can walk to, or one of a place or a thing.
+    const swapped = { x: args.y, y: args.x };
+    const meant = () =>
+      map && knowsGround(args.contract) && args.x !== args.y && !me.inside && swapped.x >= 0 && swapped.x < (map.townWidth ?? width) && swapped.y >= 0 && swapped.y < height &&
+      (walkTarget(map, me.position, swapped, others)?.reachable || [...(map.places ?? []), ...(map.things ?? [])].some((p) => p.cells.some(([x, y]) => x === swapped.x && y === swapped.y)))
+        ? didYouMean(swapped)
+        : undefined;
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height || (!there && !inTown)) {
-      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})`);
+      const hint = meant();
+      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})${hint ? `. ${hint}` : ''}`);
     }
     if (there !== me.inside) {
       throw new ConvexError(
@@ -1072,12 +1086,12 @@ export const move = mutation({
     // A spot that can't be reached is said up front, with the nearest one walked to instead
     // (town-5gf).
     const requested = { x: args.x, y: args.y };
-    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
     const spot = map ? walkTarget(map, me.position, requested, others) : null;
     const destination = spot ? { x: spot.x, y: spot.y } : requested;
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: `(${destination.x}, ${destination.y})`, ...because });
-    return { requested, destination, reachable: spot ? spot.reachable : true };
+    const hint = spot && !spot.reachable ? meant() : undefined;
+    return { requested, destination, reachable: spot ? spot.reachable : true, ...(hint ? { hint } : {}) };
   },
 });
 
@@ -1423,7 +1437,7 @@ export const put = mutation({
     const isMeant = (told: string | undefined) => !!told && (into === undefined || told === into);
     const plan = planPut((map?.things ?? []).filter((t) => isMeant(kindFor(args.contract, t.kind))), carry.states, mine, undefined, count, (container, k) => knowsTaken(args.contract, container, k), carry.town.world.placed, feesDue(carry.town.world, mine.human));
     if (!plan.ok) {
-      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind));
+      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind), mine);
       switch (plan.reason) {
         case 'none': {
           // The nearest of what was named; else, for water, the nearest barrel (town-ryd.4, criterion 12).
@@ -1448,15 +1462,15 @@ export const put = mutation({
       put: plan.put,
       ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
       into: kindName(args.contract, plan.thing.kind),
-      ...putInto(plan.thing, carry, args.contract, mine.human),
+      ...putInto(plan.thing, carry, args.contract, mine),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
     };
   },
 });
 
 /** What is in a thing once something is put into it, as it is told of in view. */
-function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, character: string | undefined) {
-  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, character);
+function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, who: Pick<Actor, 'human' | 'books'>) {
+  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, who);
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
@@ -1616,7 +1630,10 @@ export const sellOrRefuse = internalMutation({
     if (!plan.ok) {
       const why = sellRefusal(plan);
       if (plan.reason === 'none') {
-        const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isBuyer(t.kind));
+        const seen = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
+        // Whoever asks for what they carry comes before a buyer of other goods.
+        const wants = knows(args.contract, SAWMILL_CONTRACT) ? tradeApi.askedForAt(carry, mine) : () => false;
+        const next = seen.find((t) => wants(t) || (isBuyer(t.kind) && !!mine.carrying && mine.carrying.kind in BUYERS[t.kind].buys)) ?? seen.find((t) => isBuyer(t.kind));
         const side = next && isAtWrongSide(me.position, next) ? ' It buys only from in front, on its south side.' : '';
         throw new ConvexError(`${pointing(args.contract, why, next, ', and nothing in view.')}${side}`);
       }
@@ -1925,6 +1942,10 @@ export const collect = mutation({
     const { kept } = carry.town.world;
     const plan = planCollect(carry.town.things, kept, mine, kind, count);
     if (!plan.ok) {
+      // At a counter it is that they mean.
+      if (plan.reason === 'noBoard' && knows(args.contract, SAWMILL_CONTRACT) && countersInReach(carry.town.things, mine).length) {
+        throw new ConvexError(`${fetchRefusal({ ok: false, reason: 'nothing' })}${keptItems(kept, mine.human).length ? ` ${KEPT_SOMEWHERE}` : ''}`);
+      }
       const why = collectRefusal(plan, kind);
       if (plan.reason !== 'noBoard') throw new ConvexError(why);
       const map = await mapAfter(ctx.db, world, carry);
@@ -2261,10 +2282,10 @@ async function makeFood(ctx: MutationCtx, verb: keyof typeof MAKING, args: { tok
   if (!plan.ok) {
     // With nothing named there is no one food to speak of, and the fire is not told what it lacks for one.
     if (newer && !named && verb === 'cook' && (plan.reason === 'notCarried' || plan.reason === 'lacks')) {
-      throw new ConvexError(`There's nothing to cook here now: not in this ${kindName(args.contract, ('at' in plan && plan.at) || at!)}, and not in your arms.`);
+      throw new ConvexError(nothingToCook(kindName(args.contract, ('at' in plan && plan.at) || at!), { contract: args.contract, reader: mine }));
     }
     const refusal = (refused: MakePlan & { ok: false }, nameOf: (playerId: string) => string) =>
-      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract });
+      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract, reader: mine });
     return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal, at });
   }
   await keepWorldAlive(ctx, worldStatus);
@@ -2852,8 +2873,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [COPPER_ROCK]: 'A copper rock has ore in it: next to one, with a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [IRON_ROCK]: 'An iron rock has ore in it, and wants a harder pickaxe than copper ore does: next to one, with such a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [RUBBLE]: 'Rubble is what is left of a rock that was mined. In time it has ore again.',
-  [FURNACE]: (_, price) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. A book tells what goes in. ${ownedEffect(FURNACE, price)}`,
-  [ANVIL]: (_, price) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. A book tells what goes in. ${ownedEffect(ANVIL, price)}`,
+  [FURNACE]: (_, price) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. ${goesIn(FURNACE)} ${ownedEffect(FURNACE, price)}`,
+  [ANVIL]: (_, price) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. ${goesIn(ANVIL)} ${ownedEffect(ANVIL, price)}`,
   'copper ore': stackEffect('Copper ore'),
   copper: stackEffect('Copper'),
   'copper scrap': `${stackEffect('Copper scrap')} It can be smelted again.`,
@@ -3068,6 +3089,7 @@ export const moveTo = mutation({
       return found;
     };
     let memory: Remembered | undefined;
+    let placeId: string | undefined;
     // Bare soil or a ripe crop of my own (town-8lk.12), as `plant` and `harvest` point to it: the cell, not just the field.
     const spot = carry && spotOf(args.target);
     if (spot) {
@@ -3112,6 +3134,7 @@ export const moveTo = mutation({
         if (!memory) throw new ConvexError(found.error);
         target = asTarget(memory);
       } else {
+        if (found.kind === 'place') placeId = found.place.id;
         target = {
           kind: found.kind,
           name: found.name,
@@ -3122,10 +3145,13 @@ export const moveTo = mutation({
         };
       }
     }
-    const cells = target.cells;
+    // A building is gone to by its door, to the cells in front of it, where `door` works.
+    const building = memory?.id ?? target.thingId ?? placeId;
+    const itsDoor = building && !me.inside && knowsGround(args.contract) ? map?.things?.find((t) => t.kind === DOOR && t.area === undefined && t.leads === building) : undefined;
+    const cells = itsDoor ? itsDoor.cells.map(([x, y]) => ({ x, y })) : target.cells;
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
     const to = memory ? memory.kind : kind;
-    const stop = map && approachCell(map, me.position, cells, others, !!to && hasFront(to), !!to && isStoodOn(to));
+    const stop = map && approachCell(map, me.position, cells, others, !!itsDoor || (!!to && hasFront(to)), !!to && isStoodOn(to));
     if (!stop) {
       throw new ConvexError(`You can't find a way to ${target.name} from here.`);
     }

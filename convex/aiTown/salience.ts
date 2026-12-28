@@ -93,6 +93,8 @@ export const INTENSITY: Record<string, number> = {
   takenDown: 0.5,
   // What I was paid while I was away (takings.ts); while I am there, see `intensityOf`.
   takings: 0.5,
+  // Crops of mine withered (withered.ts).
+  withered: 0.5,
   // My building stands, or one I worked on; or what I built was left too long (town-beo.4, town-b4k.11).
   built: 0.8,
   lapsed: 0.5,
@@ -223,6 +225,7 @@ const OWN = new Set([
   'movedAside',
   'takenDown',
   'takings',
+  'withered',
   'built',
   'lapsed',
   'toolWorn',

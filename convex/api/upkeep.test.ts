@@ -65,7 +65,7 @@ describe('repair', () => {
     expect(await t.as('Rosa', repair)).toMatchObject({ already: true, text: 'You are repairing this already.' });
     await t.heard('Rosa');
     await t.engine(2 * PIECE_MS + 1000);
-    expect((await t.heard('Rosa')).find((e) => e.kind === 'worked')).toMatchObject({ doing: 'repairing', thing: 'workbench', count: 2, reason: 'done', text: 'You worked 2 pieces into the workbench. It wants more repair.' });
+    expect((await t.heard('Rosa')).find((e) => e.kind === 'worked')).toMatchObject({ doing: 'repairing', thing: 'workbench', count: 2, reason: 'done', text: 'You worked 2 pieces into the workbench. It wants more repair. The book "A Toolmaker\'s Primer" (tools), at the bookshelf in the public house, tells what a workbench is repaired with.' });
     expect(t.rows('placed')[0].state).toEqual({ wear: 20 });
   });
 
@@ -81,8 +81,8 @@ describe('repair', () => {
     ];
     expect(all).toEqual([
       "There's nothing within reach that can be repaired.",
-      'You carry nothing that the smithy is repaired with.',
-      'You carry nothing that the smithy is repaired with.',
+      'You carry nothing that the smithy is repaired with. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a smithy is repaired with.',
+      'You carry nothing that the smithy is repaired with. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a smithy is repaired with.',
       'The smithy is repaired with a hammer, and there is none on your belt. A mallet is one.',
       'The smithy is as good as new: it wants no repair.',
     ]);

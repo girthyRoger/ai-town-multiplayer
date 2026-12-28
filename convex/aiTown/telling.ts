@@ -6,7 +6,7 @@ import { distance } from '../util/geometry';
 import type { Point } from '../util/types';
 import { areaName } from './areas';
 import { BUILDS } from './builds';
-import { Cells, cellText, whereText } from './cells';
+import { Cells, cellText, keyed, whereText } from './cells';
 import { FIRE_PIT } from './fires';
 import { aThing } from './names';
 import { hasFront, withinReach } from './reach';
@@ -46,7 +46,7 @@ export function whereIs(t: Away): string {
 }
 
 /** "at (30, 16)", "at 25: 36-38"; to an older CLI, `whereIs`. */
-export const whereTold = (contract: string | undefined, t: Away & { cells: Cells }) => (knowsGround(contract) ? `at ${whereText(t.cells)}` : whereIs(t));
+export const whereTold = (contract: string | undefined, t: Away & { cells: Cells }) => (knowsGround(contract) ? `at ${keyed(whereText(t.cells))}` : whereIs(t));
 
 /** What someone stands in front of, by its name: a thing that is used from there alone, or a building, at its door (town-zy8.8). */
 export function inFrontOf({ things, areas }: Pick<WorldMap, 'things' | 'areas'>, at: Point): string | undefined {

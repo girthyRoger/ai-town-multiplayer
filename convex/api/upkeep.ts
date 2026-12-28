@@ -24,7 +24,7 @@ export const repairDef = {
     const { worldStatus, mine, town, answered } = await atWork(ctx, args, 'repair anything', 'Repairing');
     const plan = withHands(upkeepCommands.repair.plan(town, { playerId: mine.id }));
     if (!plan.ok && plan.reason === 'already') return { did: 'repairing' as const, already: true, text: repairRefusal(plan) };
-    if (!plan.ok) throw new ConvexError(repairRefusal(plan));
+    if (!plan.ok) throw new ConvexError(repairRefusal(plan, mine));
     const { id, kind } = plan.thing;
     const row = town.world.placed.get(id);
     // What is fitted into a building, and the stove, is there but once.

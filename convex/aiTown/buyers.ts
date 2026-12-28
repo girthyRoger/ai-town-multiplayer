@@ -16,7 +16,7 @@ import { Clock, dayGone, timeOfDay } from './clock';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { carryingNo, sellRefusal } from './refusals';
-import { Carrying, freshness } from './stacks';
+import { Carrying, WOOD, freshness } from './stacks';
 import { STAND } from './reach';
 import type { ThingDef } from './things';
 
@@ -47,6 +47,11 @@ export const BUYERS: Record<string, Buyer> = {
       'fish stew': { price: 9, limit: 5 },
       'blueberry muffin': { price: 9, limit: 3 },
       'pumpkin pie': { price: 12, limit: 3 },
+      // What a woodcutter and a miner bring, so that they can earn their first book. At the least there is,
+      // and as many a day as of the crops at that price. Planks it does not buy (the owner's decision, 27 Dec 2026).
+      [WOOD]: { price: 1, limit: 20 },
+      'copper ore': { price: 1, limit: 15 },
+      'iron ore': { price: 1, limit: 15 },
     },
     contract: COINS_CONTRACT,
   },

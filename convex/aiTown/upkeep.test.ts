@@ -132,7 +132,7 @@ describe('the stove (town-b4k.10)', () => {
     t.input('repair', { playerId: 'p:1' });
     t.input('repair', { playerId: 'p:2', count: 1 });
     t.pass((2 * PIECE_MS) / 1000 + 1);
-    expect(t.told('p:1').find((e) => e.kind === 'worked')).toMatchObject({ count: 2, reason: 'noMaterials', text: 'You worked 2 pieces into the stove. You carry nothing more to repair it with. It wants more repair.' });
+    expect(t.told('p:1').find((e) => e.kind === 'worked')).toMatchObject({ count: 2, reason: 'noMaterials', text: 'You worked 2 pieces into the stove. You carry nothing more to repair it with. It wants more repair. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a stove is repaired with.' });
     expect([t.wear(STOVE.id), t.p('p:2').carrying]).toEqual([60, { kind: 'wood', count: 8 }]);
     t.input('repair', { playerId: 'p:2' });
     t.pass(PIECE_MS / 1000 + 1);
@@ -144,7 +144,7 @@ describe('the stove (town-b4k.10)', () => {
   test('a repair that was answered as begun and then was not is told in words', () => {
     const t = town([cook('p:1')], { world: { things: [{ id: STOVE.id, wear: 90 }] } });
     t.attempt('repair', { playerId: 'p:1', answered: { character: 'human p:1' } });
-    expect(t.told('p:1').filter((e) => e.kind === 'notDone').map((e) => notDoneText(e, SMITHY_CONTRACT))).toEqual(['You did not repair it after all. Why, at the time: The stove is repaired with logs, and you carry none.']);
+    expect(t.told('p:1').filter((e) => e.kind === 'notDone').map((e) => notDoneText(e, SMITHY_CONTRACT))).toEqual(['You did not repair it after all. Why, at the time: The stove is repaired with logs, and you carry none. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a stove is repaired with.']);
   });
 
   test('fish left in it goes off as it does anywhere in a room: stale first, and then gone; pumpkins keep', () => {
@@ -278,9 +278,9 @@ describe('what players built wears as it is used (town-beo.5)', () => {
     expect(work('nails', 9)).toBe(4);
     // The planks are as worn as before, and it is as worn as what is worn the most.
     expect(t.wear(BAKERY)).toBe(50);
-    expect(t.told('p:1').filter((e) => e.kind === 'worked').at(-1)).toMatchObject({ count: 5, reason: 'done', text: 'You worked 5 pieces into the bakery. It wants more repair.' });
+    expect(t.told('p:1').filter((e) => e.kind === 'worked').at(-1)).toMatchObject({ count: 5, reason: 'done', text: 'You worked 5 pieces into the bakery. It wants more repair. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a bakery is repaired with.' });
     expect(work('nails', 4)).toBe("Can't repair: enough");
-    expect(repairRefusal({ reason: 'enough', kind: 'bakery' })).toBe('The bakery wants no more of what you carry, but something else.');
+    expect(repairRefusal({ reason: 'enough', kind: 'bakery' })).toBe('The bakery wants no more of what you carry, but something else. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a bakery is repaired with.');
     // It wears on in all of it.
     usePlaced(t.game.world, OVEN);
     expect(t.wear(BAKERY)).toBe(51);

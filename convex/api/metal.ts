@@ -4,14 +4,14 @@
 import { ConvexError, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import { workerAt } from '../aiTown/crafting';
-import { ANVIL, FURNACE } from '../aiTown/fittings';
+import { ANVIL } from '../aiTown/fittings';
 import type { Aimed } from '../aiTown/commands';
 import type { InputArgs } from '../aiTown/inputs';
 import { ROCKS, planMine } from '../aiTown/mining';
 import { SOMEONE, aThing } from '../aiTown/names';
 import { MakePlan, foodsMade, madeBy, makerAt, planMake, whatToMake } from '../aiTown/recipes';
 import { RECIPES } from '../aiTown/recipeTable';
-import { gutRefusal, mineRefusal, smithyRefusal } from '../aiTown/refusals';
+import { gutRefusal, mineRefusal, nothingToSmelt, smithyRefusal } from '../aiTown/refusals';
 import { feesDue } from '../aiTown/rents';
 import { GUTTED_FISH, RAW_FISH, knowsStack, stackKindOf, told } from '../aiTown/stacks';
 import { spiritsOf } from '../aiTown/workSpeed';
@@ -80,8 +80,8 @@ const planAt = ({ carry, mine: who, things, others }: AtWork, makes: string): Ma
   planMake(makes, things, carry.states, who, (id) => makerAt(others, id)?.id, feesDue(carry.town.world, who.human));
 
 /** Refused in the words for what they would make. */
-const refuse = (ctx: MutationCtx, contract: string | undefined, { world, me, carry }: AtWork, plan: MakePlan & { ok: false }, makes: string) =>
-  refuseWork(contract, ctx.db, world, me, carry, plan, { refusal: (refused, nameOf) => smithyRefusal(refused, nameOf, makes), at: RECIPES[makes].at });
+const refuse = (ctx: MutationCtx, contract: string | undefined, { world, me, mine: who, carry }: AtWork, plan: MakePlan & { ok: false }, makes: string) =>
+  refuseWork(contract, ctx.db, world, me, carry, plan, { refusal: (refused, nameOf) => smithyRefusal(refused, nameOf, makes, who), at: RECIPES[makes].at });
 
 // Smelt the ore, or the scrap, that is in a furnace of my own with the wood that is in it (town-beo.7), one bar after another
 // into my arms: `count` of them, or until there is not enough left, or my arms are full. `metal`: which; not needed when only
@@ -101,7 +101,10 @@ export const smelt = {
     const { makes: metal, plan } = choice;
     if (!plan.ok) {
       // With none named there is no one metal to speak of.
-      if (!named && plan.reason === 'lacks') throw new ConvexError(`There is nothing that can be smelted in this ${FURNACE} as it is.`);
+      if (!named && plan.reason === 'lacks') {
+        const lacking = metals.map((makes) => planAt(at, makes)).flatMap((p) => (!p.ok && p.reason === 'lacks' ? [p.what] : []));
+        throw new ConvexError(nothingToSmelt(lacking, at.mine));
+      }
       return refuse(ctx, args.contract, at, plan, metal);
     }
     const speed = await at.begin('smelt', { food: metal, at: plan.thing!.id, ...(count === undefined ? {} : { count }) });
@@ -155,7 +158,7 @@ export const gut = {
       return { count: now.count === undefined ? left : Math.min(now.count - now.done, left), already: true, text: 'You are gutting fish already.' };
     }
     const plan = planAt(at, GUTTED_FISH);
-    if (!plan.ok) return refuseWork(args.contract, ctx.db, at.world, at.me, at.carry, plan, { refusal: gutRefusal });
+    if (!plan.ok) return refuseWork(args.contract, ctx.db, at.world, at.me, at.carry, plan, { refusal: (refused) => gutRefusal(refused, at.mine) });
     const all = plan.raw!.count;
     const count = Math.min(asked ?? all, all);
     const speed = await at.begin('gut', count < all ? { count } : {}, { what: RAW_FISH, count });

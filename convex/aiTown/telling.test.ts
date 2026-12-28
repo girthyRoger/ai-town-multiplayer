@@ -18,7 +18,7 @@ const told = (world: Parameters<typeof propertyOf>[0], who = bram) =>
 
 test('where something is: by its cells, and to an older CLI as ever', () => {
   const bush = { cells: [[30, 16], [31, 16]], distance: 8.2, direction: 'north-west' as const, near: { name: 'the copse' } };
-  expect(whereTold(GROUND_CONTRACT, bush)).toBe('at 16: 30-31');
+  expect(whereTold(GROUND_CONTRACT, bush)).toBe('at 16: 30-31 (rows y: columns x)');
   expect(whereTold(GROUND_CONTRACT, { ...bush, cells: [[30, 16]] })).toBe('at (30, 16)');
   expect(whereTold(RELEASED_CONTRACT, bush)).toBe('8 cells north-west, by the copse');
   expect(tooFar(GROUND_CONTRACT, { x: 39, y: 21 }, 'Bram', { x: 41, y: 21 }, 'trade')).toBe('Bram is at (41, 21), 2 cells away: too far to trade.');

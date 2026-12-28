@@ -17,7 +17,7 @@ export const tellSite: Teller = (thing, { viewer, placed, inReach, hands, free }
   const { carrying } = viewer;
   const canPut = hands && inReach && !!carrying && wantsOf(site, carrying.kind) > 0;
   return {
-    ...siteTold(placed, site.id, viewer.human),
+    ...siteTold(placed, site.id, viewer),
     actions: [
       ...(canPut ? [`put ${BUILDING_SITE}`] : []),
       ...(free && planWork([thing], placed, viewer).ok ? ['build'] : []),

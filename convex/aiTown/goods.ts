@@ -84,6 +84,6 @@ export const goodsCommands = {
     applied: (game, { playerId }, { thing, kind, put }) => {
       if (kind === WOOD && hasFire(thing.kind)) game.log({ kind: 'woodPut', ...doer(game, playerId), thing: thing.kind, count: put });
     },
-    refusal: ({ into }, plan) => putRefusal(plan, into),
+    refusal: ({ playerId, into }, plan, town) => putRefusal(plan, into, undefined, undefined, town.playerOf(playerId)),
   }),
 };

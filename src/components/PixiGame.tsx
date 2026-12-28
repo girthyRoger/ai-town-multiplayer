@@ -15,7 +15,7 @@ import { Soil } from './Farming.tsx';
 import PixiViewport from './PixiViewport.tsx';
 import { DebugPath } from './DebugPath.tsx';
 import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
-import { SHOW_DEBUG_UI } from './Game.tsx';
+import { SHOW_DEBUG_UI } from '../debug.ts';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { Sky } from './Sky.tsx';

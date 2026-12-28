@@ -512,8 +512,9 @@ and with nothing for you to run. It happens once, on every server: staging as th
 production as you publish the release, which deploys it. Everything of the town goes: the world, its
 history, goods, coins, debts and soil. Approved emails, sign-ins and characters stay, and the characters keep what they
 remember, whom they know and their books (docs/DESIGN.md). Players who are in the town are out of it
-at once, and are told that the town has not been set up yet until the new one is there, seconds to a
-few minutes later.
+at once, and until the new one is there, seconds to a few minutes later, are told: "The town is being
+made anew for a new edition: try again in a minute." (In the minute before the clearing begins they are told that the
+town has not been set up yet.)
 
 **Take a backup with [`backup.sh`](backup.sh) before you publish such a release** (on staging, before you
 merge the change). There is no way back but that: the old town is gone, and the backend refuses an
@@ -525,6 +526,17 @@ earlier release while the new town is there. To go back, with the admin connecti
 3. `npx convex import --replace-all <the backup>.zip`, then `npx convex run testing:kick`.
 
 Import the backup only once the earlier release is deployed: the new one would clear the old town again.
+
+**Going back signs out whoever plays meanwhile.** A player whose CLI calls the town between the wipe and the
+import is told "This sign-in has ended", and the CLI throws its sign-in away. The import brings theirs back
+on the server, but not on their machine: they must sign in again, with `town login`. A running `town watch`
+calls all the time, so count on it for everyone who is playing. The town can't tell them, since they are no longer
+signed in to it, so tell them yourself, where you gave them the address of the town:
+
+- before the wipe: "The town goes back to an earlier version now. Stop `town watch` (or your agent) and run no
+  `town` command until I say so." Whoever does that stays signed in.
+- after the import: "The town is back. If `town status` says that you are signed out, run `town login`. Your
+  character is as it was."
 
 The deploy workflows wait for the new town. To look for yourself, with the admin connection and key set
 as above:

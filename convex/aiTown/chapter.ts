@@ -76,6 +76,10 @@ const leftIn = (mark: ChapterMark, chapter: Chapter) => mark.state !== 'none' &&
 /** What today is of the chapter running: its day, from 1, and how many it lasts. */
 export const dayOf = ({ firstDay, days }: Running, clock: Clock | undefined) => ({ day: timeOfDay(clock).day - firstDay + 1, days });
 
+/** What a day of the town is called: by the chapter whose day it is, as players are told it, or else, before one or after it, as the town's. */
+export const dayCalled = (chapter: Chapter, day: number) =>
+  chapter.state !== 'none' && day >= chapter.firstDay && day < chapter.firstDay + chapter.days ? `day ${day - chapter.firstDay + 1}` : `town day ${day}`;
+
 /** The same of a saved world, for the page: undefined when none is running. */
 export function chapterDay(stored: StoredChapter | undefined, clock: Clock | undefined): { day: number; days: number } | undefined {
   const chapter = loadChapter(stored);

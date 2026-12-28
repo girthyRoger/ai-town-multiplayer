@@ -278,6 +278,15 @@ describe('a new edition of the town (town-b4k.15)', () => {
     expect(world.nextId).toBe(40);
   });
 
+  test('a player is told so while it is cleared, and that it takes a minute; a host\'s own clearing is no new edition (the end-to-end run, A-2)', async () => {
+    const t = await livedBefore();
+    await t.run(restartDeadWorlds);
+    await t.next();
+    for (const [fn, args] of [[look, {}], [listen, { listener: 'x', follow: true }], [join, {}]] as const) expect(await t.refused('Tess', fn, args)).toBe('The town is being made anew for a new edition: try again in a minute.');
+    await t.background();
+    expect((await t.as('Tess', look)).me.inWorld).toBe(false);
+  });
+
   test('it happens once, however often it is looked for', async () => {
     const t = await livedBefore();
     const look = async () => {

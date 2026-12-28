@@ -9,9 +9,10 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import type { Cells } from './cells';
 import { capital } from './names';
-import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, pass, plotId, soilWord, thirst, waits } from './soil';
+import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, isBare, pass, plotId, soilWord, thirst, waits } from './soil';
 import { some } from './stacks';
 import { sightRange } from './vision';
+import type { WitheredHappened } from './withered';
 
 // Its id is that of its northernmost cell, of those the westernmost.
 export type Field = { id: string; owner?: Owner; plots: Plot[] };
@@ -81,13 +82,17 @@ export class Soil extends Map<string, Plot> {
   }
 }
 
-/** Game time passing over the soil. */
-export function tickSoil(soil: Soil, dt: number) {
+/** Game time passing over the soil. It answers which of someone's crops withered, each as it was. */
+export function tickSoil(soil: Soil, dt: number): WitheredHappened[] {
+  const withered = new Map<string, Plot[]>();
   for (const plot of soil.values()) {
     const next = pass(plot.cell, dt);
+    // The soil it was in may be grass already.
+    if (plot.owner && !isBare(plot.cell) && (!next || isBare(next))) withered.set(plot.owner.character, [...(withered.get(plot.owner.character) ?? []), { ...plot }]);
     if (next) plot.cell = next;
     else soil.delete(plot.id);
   }
+  return [...withered].map(([character, plots]) => ({ what: 'withered' as const, character, plots }));
 }
 
 /** What reaping a cell would give, as the soil is now. */
@@ -100,16 +105,19 @@ export const cellOf = ({ x, y }: Point): Spot => ({ x: Math.round(x), y: Math.ro
 export const reaches = (from: Point, { x, y }: Spot) => Math.max(Math.abs(x - Math.round(from.x)), Math.abs(y - Math.round(from.y))) <= 1;
 export const distanceTo = (from: Point, p: Spot) => Math.hypot(p.x - from.x, p.y - from.y);
 
+/** Whether they can see any of some cells of soil, which lie together. */
+export function seesSoil({ position, inside }: Viewer, cells: Cells): boolean {
+  if (inside) return false;
+  const range = sightRange(0, cells.length);
+  return cells.some(([x, y]) => distanceTo(position, { x, y }) <= range);
+}
+
 /**
  * The fields a player can see. Soil lies flat, so it is seen from as far as a stack, and a larger field from further.
  * With any of it in view they are told of the whole field. There is none in a room.
  */
 export function fieldsInView(soil: Soil, who: Viewer): Field[] {
-  if (who.inside) return [];
-  return soil.fields().filter(({ plots }) => {
-    const range = sightRange(0, plots.length);
-    return plots.some((p) => distanceTo(who.position, p) <= range);
-  });
+  return soil.fields().filter(({ plots }) => seesSoil(who, plots.map(({ x, y }) => [x, y])));
 }
 
 /** Whether a ripe crop of a kind is in a field in a player's view. */

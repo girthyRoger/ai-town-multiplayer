@@ -1,7 +1,11 @@
 // Things of use coming into view (town-ntj): who is told, of what, in which words, and whether it wakes them.
-import { HEALTH_CONTRACT } from '../contract';
+import { GROUND_CONTRACT, HEALTH_CONTRACT } from '../contract';
 import { coinsTown } from './coinsTown.forTests';
+import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
+import { placeBy } from './things';
 import { SHIELDS } from './commitment';
+import { person, placedTown, standing } from './placedTown.forTests';
 import { EventData, knowsKind, tellEvent } from './eventLog';
 import { NOVELTY_DECREMENT, baseScore, recovered, stimulusOf } from './salience';
 import { decideWake } from './wake';
@@ -27,7 +31,7 @@ describe('things of use coming into view (town-ntj)', () => {
   test('told as it comes into view, not while it stays in view, and again when they come back to it', () => {
     const t = town([at('fishing spot', 18, 5)]);
     expect(t.to(5)).toEqual([]);
-    expect(t.to(7)).toEqual([{ kind: 'seen', viewer: 'p:1', thingId: 'fishing spot:18,5', thing: 'the fishing spot', direction: 'east', cells: 11, spot: { x: 18, y: 5 } }]);
+    expect(t.to(7)).toEqual([{ kind: 'seen', viewer: 'p:1', thingId: 'fishing spot:18,5', thing: 'the fishing spot', named: 'the fishing spot', direction: 'east', cells: 11, spot: { x: 18, y: 5 } }]);
     expect([t.to(8), t.to(8), t.to(1)]).toEqual([[], [], []]);
     expect(t.to(7)).toHaveLength(1);
   });
@@ -69,5 +73,27 @@ describe('things of use coming into view (town-ntj)', () => {
     const told = tellEvent(1, { at: 0, data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract: HEALTH_CONTRACT });
     expect(told.text).toBe('You see the fishing spot, 11 cells east.');
     expect([knowsKind(HEALTH_CONTRACT, 'seen'), knowsKind('0.4.14', 'seen')]).toEqual([true, false]);
+  });
+
+  test('a building is told by its name, and what is in a room by the building, by no cell of the room (the end-to-end run, C-5)', () => {
+    const t = placedTown([person('p:1', 2, 28)], { placed: standing({ kind: 'mill', x: 40, y: 22, owner: { character: 'odile', name: 'Odile' } }) });
+    const mill = 'mill:40,22';
+    const to = (x: number, y: number, inside?: string) => {
+      t.game.events = [];
+      t.game.beginStep(0);
+      Object.assign(t.game.world.players.get('p:1' as any)!, { position: { x, y }, inside });
+      t.game.perceive();
+      const seen = t.game.events.filter((e) => e.data.kind === 'seen');
+      return (contract: string) => seen.map((e) => tellEvent(1, { at: 0, data: e.data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }).text);
+    };
+    expect(to(38, 26)(GROUND_CONTRACT)).toEqual(expect.arrayContaining([expect.stringMatching(/^You see Odile's mill at \(\d+, \d+\)\.$/)]));
+    const room = t.game.worldMap.areas.find((a) => a.id === mill)!;
+    const inside = to(room.rect[0] + 2, room.rect[3] - 2, mill);
+    expect(inside(GROUND_CONTRACT)).toEqual(expect.arrayContaining(["You see the millstone in Odile's mill.", "You see the counter in Odile's mill."]));
+    for (const text of inside(GROUND_CONTRACT)) expect(text).not.toMatch(/\d|windmill/);
+    // In the towns there were before players could build, nothing was a place by its own id, so an older CLI's words are as they were.
+    for (const { things = [], places = [] } of [oldTown(), defaultWorldMap()] as any[]) expect(things.filter((thing: any) => placeBy(thing, places)?.id === thing.id)).toEqual([]);
+    // An older one as ever: by the word it has.
+    expect(inside(HEALTH_CONTRACT).filter((text: any) => /windmill/.test(text))).toEqual([expect.stringMatching(/^You see the windmill, \d+ cells? /)]);
   });
 });

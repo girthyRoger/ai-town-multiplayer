@@ -7,6 +7,7 @@
 import { v } from 'convex/values';
 import { internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
+import { dayCalled, loadChapter } from './aiTown/chapter';
 import { characterDay, limitsReached, townDays } from './playtestDays';
 
 const MIN = 60_000;
@@ -75,6 +76,8 @@ export const report = internalQuery({
 
     // Coins, the stand, stores, the board, trades and what is taken from another, by town day (town-3fb.10).
     const days = townDays(events, from, to);
+    // By the days of the chapter there is, as its players were told them.
+    const chapter = loadChapter((await ctx.db.get(worldId))?.chapter);
 
     const characters = await ctx.db.query('characters').collect();
     const nameOf = (id: string | undefined) => characters.find((c) => c._id === id)?.name ?? 'someone unknown';
@@ -233,6 +236,6 @@ export const report = internalQuery({
         })),
       });
     }
-    return { from, to, days: days.map((d) => ({ day: d.day, from: d.from, to: d.to, whole: d.whole, limits: limitsReached(d) })), players };
+    return { from, to, days: days.map((d) => ({ day: d.day, called: dayCalled(chapter, d.day), from: d.from, to: d.to, whole: d.whole, limits: limitsReached(d) })), players };
   },
 });

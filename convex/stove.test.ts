@@ -91,14 +91,14 @@ test('what is roasted is not made at it: that is said, of what is named and of w
   await t.patch({ carrying: { kind: 'raw fish', count: 2 } });
   expect(await t.refused(NEW)(cook)).toBe(other('raw fish'));
   const empty = await kitchen({ stove: LIT });
-  expect(await empty.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this stove, and not in your arms.");
-  expect(await empty.refused(NEW)(cook, { food: 'fish stew' })).toBe('What is in this stove does not make fish stew.');
+  expect(await empty.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this stove, and not in your arms. Your copy of \"The Hearth and Oven Cookbook\" (cooking) says what can be cooked, and of what: it is read at the bookshelf in the public house.");
+  expect(await empty.refused(NEW)(cook, { food: 'fish stew' })).toBe('What is in this stove does not make fish stew. Your copy of "The Hearth and Oven Cookbook" (cooking) says what to make fish stews of: it is read at the bookshelf in the public house.');
   // And the other way round.
   const pit = await kitchen({ stove: LIT, as: 'fire pit' });
   expect(await pit.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("You can't cook pumpkin soup at this campfire: it wants another fire.");
-  expect(await pit.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this campfire, and not in your arms.");
+  expect(await pit.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this campfire, and not in your arms. Your copy of \"The Hearth and Oven Cookbook\" (cooking) says what can be cooked, and of what: it is read at the bookshelf in the public house.");
   const away = await kitchen({ far: true });
-  expect(await away.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("There's no stove within reach. Nearest: a stove at 4: 79-80.");
+  expect(await away.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("There's no stove within reach. Nearest: a stove at 4: 79-80 (rows y: columns x).");
 });
 
 describe('a CLI from before it', () => {
@@ -137,12 +137,17 @@ describe('a CLI from before it', () => {
     expect((await t.on(OLD)(look, {}, 'Theo')).me.carrying).toMatchObject({ kind: 'pumpkin soup', count: 2 });
   });
 
-  test('every refusal to cook there calls it a fire pit, and says of a fish that it wants another', async () => {
+  test('every refusal to cook there calls it a fire pit, and says of a fish that a campfire cooks it, which a newer CLI can build', async () => {
+    const NO_FISH = 'This fire pit cooks no raw fish: a campfire does, and building one needs a newer town CLI. Update the town CLI.';
     const out = await kitchen({ stove: { id: STOVE, ...OF_SOUP }, carrying: { kind: 'raw fish', count: 2 } });
     expect(await out.refused(OLD)(cook, { food: 'pumpkin soup' })).toBe('This fire pit is not lit: there is no wood in it.');
     expect(await out.refused(OLD)(cook, { food: 'fish stew' })).toBe('This fire pit is not lit: there is no wood in it.');
-    for (const args of [{}, { food: 'raw fish' }]) expect(await out.refused(OLD)(cook, args)).toBe("You can't cook raw fish at this fire pit: it wants another fire.");
-    expect(await out.refused('0.4.14')(cook)).toBe("You can't cook raw fish at this fire pit: it wants another fire.");
+    for (const args of [{}, { food: 'raw fish' }]) expect(await out.refused(OLD)(cook, args)).toBe(NO_FISH);
+    expect(await out.refused('0.4.14')(cook)).toBe(NO_FISH);
+    expect(await out.refused(OLD)(cook, { food: 'baked potato' })).toBe('This fire pit cooks no baked potato: a campfire does, and building one needs a newer town CLI. Update the town CLI.');
+    // The other way round nothing needs building.
+    const pit = await kitchen({ stove: LIT, as: 'fire pit' });
+    expect(await pit.refused(OLD)(cook, { food: 'pumpkin soup' })).toBe("You can't cook pumpkin soup at this fire pit: it wants another fire.");
     const lit = await kitchen({ stove: LIT, far: true });
     expect(await lit.refused(OLD)(cook, { food: 'fish stew' })).toBe("There's no fire pit within reach. Nearest: a fire pit 3 cells north-west.");
     // With a fire of the other kind in view, that there is none is not said: it sees one.
@@ -206,7 +211,7 @@ describe('it wears, and is repaired (town-b4k.10)', () => {
   test('worn out it cooks nothing, and says why; with logs anyone repairs it, a tenth by each', async () => {
     const t = await kitchen({ stove: worn(100) });
     expect(await t.refused(NEW)(cook)).toBe('This stove is worn out: it wants repair.');
-    expect(await t.refused(NEW)(repair)).toBe('The stove is repaired with logs, and you carry none.');
+    expect(await t.refused(NEW)(repair)).toBe('The stove is repaired with logs, and you carry none. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a stove is repaired with.');
     await t.patch({ carrying: { kind: 'wood', count: 2 } });
     expect(await t.on(NEW)(repair)).toMatchObject({ did: 'repairing', kind: 'stove', text: 'You begin to repair the stove.' });
     await t.run(2 * PIECE_MS + 2000);

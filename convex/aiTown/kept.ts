@@ -25,6 +25,7 @@ import { addTo, countOf, leastWorn, takeFrom } from './tally';
 import type { ThingDef } from './things';
 import { takingsToldValidator } from './takings';
 import { wearWord } from './wear';
+import { witheredToldValidator } from './withered';
 
 /** Something of theirs that they put up was taken down, by its name, as a new map has no ground for it. */
 const takenDownFields = { name: v.string() };
@@ -33,7 +34,7 @@ export type TakenDownTold = Infer<typeof takenDownToldValidator>;
 /** What they built stands, or was left for too long, and what is so of it now (builds.ts). `coins`: those that they had set aside at its counter, and have back. */
 const builtToldValidator = v.object({ news: v.literal('built'), thingId: v.string(), what: v.string() });
 const lapsedToldValidator = v.object({ news: v.literal('lapsed'), thingId: v.string(), what: v.string(), now: v.union(v.literal('gone'), v.literal('anyones'), v.literal('abandoned'), v.literal('pulledDown')), coins: v.optional(v.number()) });
-const newsValidator = v.union(debtToldValidator, takenDownToldValidator, builtToldValidator, lapsedToldValidator, takingsToldValidator);
+const newsValidator = v.union(debtToldValidator, takenDownToldValidator, builtToldValidator, lapsedToldValidator, takingsToldValidator, witheredToldValidator);
 /** What waits to be told to someone away. */
 export type News = Infer<typeof newsValidator>;
 

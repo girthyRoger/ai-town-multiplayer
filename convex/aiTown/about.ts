@@ -2,7 +2,7 @@
 // again; every cell of it; and how it stands, if they see it. They can ask about what is in view, and wherever it is about
 // property of their own and any place in the town.
 import { GROUND_CONTRACT } from '../contract';
-import { cellText, whereText } from './cells';
+import { cellText, keyed, whereText } from './cells';
 import { fieldName, unnamedFieldText } from './fields';
 import type { GroundLook } from './groundView';
 import { capital } from './names';
@@ -10,7 +10,8 @@ import { Property, placedName, propertyOf, propertyWhere } from './property';
 import { TREE } from './reach';
 import { WATER, some } from './stacks';
 import { kindName } from './telling';
-import { ThingInView, kindOf } from './things';
+import { CAN_BE_MINED } from './mining';
+import { SOIL, ThingInView, kindOf } from './things';
 import { placeAbout } from './townMap';
 import { PlayerInView, matchName } from './vision';
 import type { Place } from './worldMap';
@@ -25,9 +26,10 @@ const sentences = (...parts: Array<string | undefined>) =>
 
 // Who is at a thing, and what they do there.
 const AT_IT = { eatenBy: 'eating there', sleeper: 'asleep in it', fisher: 'fishing there', chopper: 'cutting it down' } as const;
-const OUT_OF_VIEW = 'it is out of your view';
+// Said first: how it is there now, they do not know.
+const OUT_OF_VIEW = 'this is from memory, as it is out of your view';
 // The states that are no word for how it is.
-const STATES: Record<string, string | undefined> = { berries: 'it has berries', bare: 'it is bare, its berries still growing', standing: undefined };
+const STATES: Record<string, string | undefined> = { berries: 'it has berries', bare: 'it is bare, its berries still growing', standing: undefined, [CAN_BE_MINED]: `it ${CAN_BE_MINED}` };
 
 /** How a thing in view stands. */
 function standsText(t: ThingInView): string {
@@ -55,18 +57,20 @@ export type Asked = GroundLook & {
   /** Where the water and the trees round them are (`surroundings`). */
   water?: string;
   trees?: string;
+  /** That crops of theirs have withered, if they were not told so yet (withered.ts). */
+  withered?: string;
   /** What a kind of thing is, and what can be done with it. */
   effect: (kind: string) => string | undefined;
 };
 
 /** One's own come first, and then what is nearest. */
 function subjects(asked: Asked): Subject[] {
-  const { me, map, soil, placed, things, players, known, water, trees, effect } = asked;
+  const { me, map, soil, placed, things, players, known, water, trees, withered, effect } = asked;
   const places = map.places ?? [];
   const thing = (t: ThingInView): Subject => {
     const where = whereText(t.cells);
     const field = soil.fieldOf(t.id);
-    if (field) return { names: [fieldName(field, me)], kind: t.kind, where, text: sentences(effect(t.kind), unnamedFieldText(field, me)) };
+    if (field) return { names: [fieldName(field, me)], kind: t.kind, where, text: sentences(effect(t.kind), unnamedFieldText(field, me), t.mine ? withered : undefined) };
     if (t.kind === WATER) return { names: ['open water'], kind: WATER, where: water ?? where, text: sentences(effect(WATER)) };
     // The windmill is a place too, on the same cells, and has its name.
     const place = known.find((p) => whereText(p.cells) === where);
@@ -79,7 +83,7 @@ function subjects(asked: Asked): Subject[] {
   const own = (p: Property): Subject => {
     const place = places.find(({ id }) => id === p.id);
     const seen = known.some(({ id }) => id === p.id);
-    return { names: [p.what, ...(place ? [place.name] : [])], kind: p.kind, where: propertyWhere(p), text: sentences(place?.description || effect(p.kind), seen ? undefined : OUT_OF_VIEW) };
+    return { names: [p.what, ...(place ? [place.name] : [])], kind: p.kind, where: propertyWhere(p), text: sentences(seen ? undefined : OUT_OF_VIEW, place?.description || effect(p.kind), p.kind === SOIL ? withered : undefined) };
   };
   const inView = new Set(things.map((t) => t.id));
   const property = propertyOf(asked, me, places).filter((p) => !inView.has(p.id));
@@ -103,7 +107,10 @@ export function aboutOf(query: string, asked: Asked): About | { error: string } 
   const found = ofKind ? [ofKind] : matchName(near.flatMap((subject) => subject.names.map((name) => ({ name, subject }))), q).map(({ subject }) => subject);
   // Of several that are called alike, the nearest.
   const told = new Map(found.map(({ names: [name], where, text }) => [name, { name, where, text }] as const).reverse());
-  const all = told.size ? [...told.values()].reverse() : placeAbout(q, asked.map).map((p) => ({ ...p, text: sentences(p.text, OUT_OF_VIEW) }));
+  const all = told.size ? [...told.values()].reverse() : placeAbout(q, asked.map).map((p) => ({ ...p, text: sentences(OUT_OF_VIEW, p.text) }));
   if (all.length > 1) return { error: `"${query.trim()}" could be ${all.map((a) => a.name).join(', ')}.` };
-  return all[0] ?? { error: `There's no "${query.trim()}" in view or of yours, and no place of that name in the town.` };
+  if (!all.length) return { error: `There's no "${query.trim()}" in view or of yours, and no place of that name in the town.${kind === SOIL && asked.withered ? ` ${asked.withered}` : ''}` };
+  const [{ name, where, text }] = all;
+  // How a shape is read is said once, with the first of them.
+  return keyed(where) === where ? { name, where, text: keyed(text) } : { name, where: keyed(where), text };
 }

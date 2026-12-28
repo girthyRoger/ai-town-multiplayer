@@ -10,7 +10,7 @@
 import type { Point } from '../util/types';
 import { townWidth } from './areas';
 import { BUILDS, footprint, isBuild } from './builds';
-import { Box, Cells, whereText } from './cells';
+import { Box, Cells, keyed, whereText } from './cells';
 import { fieldName } from './fields';
 import { thingsByCell } from './farming';
 import { canBeBuiltOn, gapRound, isGrassy, isTaken } from './gap';
@@ -59,7 +59,7 @@ export function misfitText(kind: string, found: Misfit[]): string {
     const where = whereText(misfit.cells);
     return misfit.why === 'taken' ? `${where} is ${misfit.by}` : `the gap round it is broken at ${where} by ${misfit.by}`;
   });
-  return `${capital(aThing(name))} can't stand there: ${why.join('; ')}.`;
+  return keyed(`${capital(aThing(name))} can't stand there: ${why.join('; ')}.`);
 }
 
 /** Why a host can't put something up, in words; undefined: they can. By the rules for players, but for what it takes and who may. */

@@ -12,6 +12,7 @@ import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
 import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
 import { isBuilding } from './buildings';
+import type { Selected } from './components/Player.tsx';
 import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 // The things a tap opens a panel for (town-3fb.9, town-8lk.17), and where on the map each is tapped. What is in the panels is in
@@ -71,6 +72,20 @@ export function titleOf({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, placed: Rea
   if (put?.site) return capital((BUILDS[put.kind] ?? FITTINGS[put.kind]).names[0]);
   const name = put?.owner && isBuilding(kind) ? places.find((p) => p.id === id)?.name : undefined;
   return name ? capital(name.slice(`${put!.owner!.name}'s `.length)) : panelOf(kind)?.title;
+}
+
+/** What the page shows: the town, or the room of a building, by its id; and the card that is open. */
+export type Shown = { room?: string; card?: Selected };
+/**
+ * As a card is opened or closed, or another area shown. A card goes with the area that its thing or field is in; that of a
+ * building is of its room too, which the same tap opens. A character's stays open: they go from area to area themselves.
+ */
+export function showing(shown: Shown, change: { card: Selected | undefined } | { room: string | undefined }): Shown {
+  if ('card' in change) return { ...shown, card: change.card };
+  const { room } = change;
+  if (room === shown.room) return shown;
+  const { card } = shown;
+  return { room, card: card?.kind === 'player' || (card?.kind === 'thing' && card.id === room) ? card : undefined };
 }
 
 export const rowsAbove = (kind: string) => panelOf(kind)?.rowsAbove ?? 0;

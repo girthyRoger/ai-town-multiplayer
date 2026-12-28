@@ -1,10 +1,10 @@
 // What `look` tells a CLI that knows the ground (epic town-zy8, contract 0.4.18), at the busy spot (busySpot.forTests.ts). What
 // an older one is told there is in olderCli.test.ts.
 import { jest } from '@jest/globals';
-import { chop, eat, fish, grab, harvest, look, mill, read, sellOrRefuse, trade, water } from './town';
+import { chop, door, eat, fish, grab, harvest, look, mill, move, moveTo, read, sellOrRefuse, trade, water } from './town';
 import { GROUND_CONTRACT } from './contract';
 import { BUSY_NOW, FIELDS, PEOPLE, PLACES_NOW, RELEASED_CONTRACT, STACKS, busySpot, idOf } from './aiTown/busySpot.forTests';
-import { Cells, boxCells, parseShape } from './aiTown/cells';
+import { Cells, boxCells, keyed, parseShape } from './aiTown/cells';
 import { BUILDS } from './aiTown/builds';
 import { Soil } from './aiTown/fields';
 import { misfits, openPatches } from './aiTown/ground';
@@ -15,6 +15,7 @@ import { standing } from './aiTown/placedTown.forTests';
 import { plotIn } from './aiTown/soil.forTests';
 import { TILE_CLASS } from '../data/tileClasses';
 import { VISION } from './constants';
+import { walkTarget } from './aiTown/vision';
 import { defaultWorldMap } from './map';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import type { Point } from './util/types';
@@ -33,6 +34,8 @@ const lookFrom = async (from: Point = PEOPLE.Tess.position, args: object = {}) =
   return on(GROUND_CONTRACT)('Tess', look, args);
 };
 const key = ([x, y]: readonly number[]) => `${x},${y}`;
+/** The cells of a shape as it is told in a sentence, with how it is read. */
+const cellsTold = (where: string) => cellsOf(where.replace(' (rows y: columns x)', ''));
 const keys = (cells: Cells) => cells.map(key).sort();
 
 test('look at the busy spot: the reply that the CLI is laid out for (its test/fixtures/busy-spot-ground.json)', async () => {
@@ -184,12 +187,12 @@ describe('all about one thing (town-zy8.10)', () => {
   const about = async (name: string, from?: Point) => (await lookFrom(from, { about: name })).about;
 
   test.each([
-    ['the windmill', { name: 'the windmill', where: '25-29: 41-43', text: 'A windmill. 2 coins a day, not paid for today.' }],
+    ['the windmill', { name: 'the windmill', where: '25-29: 41-43 (rows y: columns x)', text: 'A windmill. 2 coins a day, not paid for today.' }],
     ['campfire', { name: 'the campfire', where: '(34, 31)', text: expect.stringMatching(/^A campfire burns wood, .+ in the campfire\. It is lit, and burns for up to a quarter of a day\.$/) }],
     ['wheat', { name: 'the wheat', where: '(39, 23)', text: expect.stringMatching(/ 6 wheat on the ground\.$/) }],
-    ["Theo's field", { name: "Theo's field", where: '14: 36-37; 15-22: 36', text: expect.stringMatching(/ 10 cells: 7 growing; 3 waiting for water\.$/) }],
+    ["Theo's field", { name: "Theo's field", where: '14: 36-37; 15-22: 36 (rows y: columns x)', text: expect.stringMatching(/ 10 cells: 7 growing; 3 waiting for water\.$/) }],
     ['door', { name: 'the door', where: '(40, 20)', text: expect.stringMatching(/ It leads into the east house\.$/) }],
-    ['water', { name: 'open water', where: '15-16: 29; 17-19: 28-29', text: expect.any(String) }],
+    ['water', { name: 'open water', where: '15-16: 29; 17-19: 28-29 (rows y: columns x)', text: expect.any(String) }],
     ['Moss', { name: 'Moss', where: '(34, 26)', text: 'Moss is always on the way somewhere.' }],
   ])('%s', async (asked, told) => {
     expect(await about(asked)).toEqual(told);
@@ -198,7 +201,8 @@ describe('all about one thing (town-zy8.10)', () => {
   test('a place is told with all its cells, and the look is all there beside it', async () => {
     const reply = await lookFrom(undefined, { about: 'the north road' });
     const { cells } = oldTown().places!.find((p) => p.id === 'north-road')!;
-    expect(keys(cellsOf(reply.about.where))).toEqual(keys(cells));
+    expect(reply.about.where.match(/\(rows y: columns x\)/g)).toHaveLength(1);
+    expect(keys(cellsTold(reply.about.where))).toEqual(keys(cells));
     expect(reply.about).toMatchObject({ name: 'the north road', text: PLACES_NOW['north-road'] });
     const { about: _, ...rest } = reply;
     expect(rest).toEqual(lookNow);
@@ -207,17 +211,17 @@ describe('all about one thing (town-zy8.10)', () => {
   test("one's own field from anywhere, by any name for it: before another's in view, and from afar without how it stands", async () => {
     for (const name of ['your field', 'my field', 'field', 'tilled soil']) expect(await about(name, { x: 35, y: 16 })).toMatchObject({ name: 'your field' });
     const afar = await about('my field', { x: 5, y: 40 });
-    expect(afar).toMatchObject({ name: 'your field', where: '20: 38, 41-42; 21: 38-42; 22: 38-41; 23: 40' });
-    expect(afar.text).toMatch(/ It is out of your view\.$/);
+    expect(afar).toMatchObject({ name: 'your field', where: '20: 38, 41-42; 21: 38-42; 22: 38-41; 23: 40 (rows y: columns x)' });
+    // Said first, before anything that may be otherwise by now (the end-to-end run, F-4).
+    expect(afar.text).toMatch(/^This is from memory, as it is out of your view\. /);
     expect(afar.text).not.toMatch(/ripe wheat|cells:/);
   });
 
   test('any place in the town from anywhere, as the map of the town tells it: after what is in view', async () => {
     const { id, cells } = oldTown().places!.find((p) => p.name === 'the windmill')!;
     const afar = await about('windmill', { x: 5, y: 5 });
-    expect(afar).toMatchObject({ name: 'the windmill', text: expect.stringMatching(/ It is out of your view\.$/) });
-    expect(afar.text.startsWith(PLACES_NOW[id])).toBe(true);
-    expect(keys(cellsOf(afar.where))).toEqual(keys(cells));
+    expect(afar).toMatchObject({ name: 'the windmill', text: `This is from memory, as it is out of your view. ${PLACES_NOW[id]}` });
+    expect(keys(cellsTold(afar.where))).toEqual(keys(cells));
     // One house is in view, and there are others in the town.
     expect(await about('house')).toMatchObject({ name: 'the east house' });
     await expect(about('house', { x: 5, y: 40 })).rejects.toMatchObject({ data: expect.stringMatching(/^"house" could be .*the east house/) });
@@ -250,7 +254,7 @@ test('what one built: listed as one\'s own by its name, seen as a place and a th
   expect((await on(GROUND_CONTRACT)('Theo', look)).mine.map((m: any) => m.what)).toEqual(['your field']);
   for (const from of [undefined, { x: 5, y: 40 }]) {
     if (from) await standAt('Tess', from);
-    for (const about of ['my smithy', "Tess's smithy", 'smithy']) expect((await on(GROUND_CONTRACT)('Tess', look, { about })).about).toMatchObject({ name: 'your smithy', where: own.where });
+    for (const about of ['my smithy', "Tess's smithy", 'smithy']) expect((await on(GROUND_CONTRACT)('Tess', look, { about })).about).toMatchObject({ name: 'your smithy', where: keyed(own.where) });
   }
 });
 
@@ -294,15 +298,61 @@ describe('on the map of the new town (town-b4k.9)', () => {
       chest: '(76, 4)', 'town map': '(77, 3)', stove: '4: 79-80', bookshelf: '(82, 4)', 'draughts table': '8: 76-78', counter: '(82, 7)', door: '(79, 9)',
     });
     const { about } = await lookAt({ x: 79, y: 5 }, { inside: HOUSE, about: 'stove' });
-    expect(about).toMatchObject({ name: 'the stove', where: '4: 79-80', text: expect.stringMatching(/^A stove burns wood, .+ It is out\.$/) });
+    expect(about).toMatchObject({ name: 'the stove', where: '4: 79-80 (rows y: columns x)', text: expect.stringMatching(/^A stove burns wood, .+ It is out\.$/) });
   });
 
   test.each(['public-house', 'east-road', 'hollow', 'cave', 'south-cliffs'])('all about %s from afar, by all its cells', async (id) => {
     const { name, cells, description } = map.places!.find((p) => p.id === id)!;
     const { about } = await lookAt({ x: 60, y: 44 }, { about: name });
     expect(about.name).toBe(name);
-    expect(keys(cellsOf(about.where))).toEqual(keys(cells));
-    expect(about.text).toBe(`${description}${id === HOUSE ? ' Its door is at (31, 23).' : ''} It is out of your view.`);
+    expect(keys(cellsTold(about.where))).toEqual(keys(cells));
+    expect(about.text).toBe(`This is from memory, as it is out of your view. ${description}${id === HOUSE ? ' Its door is at (31, 23).' : ''}`);
+  });
+
+  test('to go to a building is to go to its door, where `door` works; also when someone stands before it, and for an older CLI as ever (the end-to-end run, C-7)', async () => {
+    const { on, set } = await town;
+    // Some of the cells on all its sides from which it can be walked to.
+    const round = boxCells({ x0: 24, y0: 14, x1: 38, y1: 28 }).map(([x, y]) => ({ x, y })).filter((to) => walkTarget(map as any, BY_THE_DOOR, to)?.reachable);
+    const froms = round.filter((_, i) => i % 13 === 0);
+    expect(froms.length).toBeGreaterThan(5);
+    for (const from of froms) {
+      for (const theo of [{ x: 62, y: 46 }, { x: 31, y: 24 }]) {
+        await set('Theo', { position: theo });
+        await set('Tess', { position: from, inside: undefined });
+        const { destination, stranded } = await on(GROUND_CONTRACT)('Tess', moveTo, { target: 'the public house' });
+        expect([from, theo, stranded, destination.x === theo.x && destination.y === theo.y]).toEqual([from, theo, false, false]);
+        await set('Tess', { position: destination });
+        expect([from, theo, await on(GROUND_CONTRACT)('Tess', door)]).toEqual([from, theo, { way: 'in', place: 'the public house' }]);
+      }
+    }
+    await set('Theo', { position: { x: 62, y: 46 } });
+    // An older CLI's player goes to the nearest of its walls, as ever.
+    const beside = round.find(({ x, y }) => x === 28 && y >= 18 && y <= 22)!;
+    await set('Tess', { position: beside });
+    expect(await on(RELEASED_CONTRACT)('Tess', moveTo, { target: 'the public house' })).toMatchObject({ destination: beside, already: true });
+  });
+
+  test('a cell typed with its row first: the one they may have meant is named (the end-to-end run, F-1)', async () => {
+    const { on, set } = await town;
+    await set('Tess', { position: BY_THE_DOOR, inside: undefined });
+    const go = (x: number, y: number, contract = GROUND_CONTRACT) => on(contract)('Tess', move, { x, y });
+    const reached = await go(31, 25);
+    expect(reached).toMatchObject({ reachable: true });
+    expect(reached).not.toHaveProperty('hint');
+    // The middle of the public house.
+    const blocked = await go(31, 20);
+    expect(blocked).toMatchObject({ reachable: false, hint: expect.stringMatching(/^Did you mean \(20, 31\)\? Cells are written \(x, y\); a shape's rows are y\.$/) });
+    await expect(go(20, map.height + 2)).rejects.toMatchObject({ data: expect.stringMatching(/is outside the map .*\. Did you mean \(\d+, 20\)\?/) });
+    // A thing that nobody can stand on, and that is in no named place, typed with its row first.
+    const isReached = (x: number, y: number) => !!walkTarget(map as any, BY_THE_DOOR, { x, y })?.reachable;
+    const named = new Set(map.places!.flatMap((p) => p.cells.map(String)));
+    const thing = map.things!.flatMap((t) => (t.area ? [] : t.cells)).find(([x, y]) => x !== y && x < map.height && !named.has(String([x, y])) && !isReached(x, y) && !isReached(y, x))!;
+    expect(await go(thing[1], thing[0])).toMatchObject({ reachable: false, hint: expect.stringContaining(`Did you mean (${thing[0]}, ${thing[1]})?`) });
+    const old = await go(31, 20, RELEASED_CONTRACT);
+    expect(old).toMatchObject({ reachable: false });
+    expect(old).not.toHaveProperty('hint');
+    // Neither is a cell that could be meant.
+    await expect(go(-3, 400)).rejects.toMatchObject({ data: expect.stringMatching(/is outside the map \(\d+x\d+\)$/) });
   });
 
   test('a released CLI is told of no rock and no counter, and that the stove is a fire pit', async () => {
@@ -320,15 +370,15 @@ const aWheat = [{ what: 'wheat', count: 1 }];
 type Refusal = { who: string; from?: Point; fn: any; args?: object; told: string };
 test.each<[string, Refusal]>([
   ['a stack, with how many', { who: 'Tess', fn: eat, told: "There's nothing to eat within reach. Nearest: a stack of 3 bread at (44, 22)." }],
-  ['a berry bush', { who: 'Tess', fn: eat, args: { food: 'berries' }, told: "There's no berry bush within reach. Nearest: a berry bush at 16-17: 30-32." }],
-  ['a tree', { who: 'Tess', fn: chop, told: "There's no tree within reach. Nearest: a tree at 12-13: 38-39." }],
-  ['the windmill, by its own name', { who: 'Tess', fn: mill, told: "There's nothing that grinds wheat within reach. Nearest: the windmill at 25-29: 41-43." }],
-  ['the stand', { who: 'Tess', fn: sellOrRefuse, told: "There's nothing that buys within reach. Nearest: a stand at 25: 36-38." }],
+  ['a berry bush', { who: 'Tess', fn: eat, args: { food: 'berries' }, told: "There's no berry bush within reach. Nearest: a berry bush at 16-17: 30-32 (rows y: columns x)." }],
+  ['a tree', { who: 'Tess', fn: chop, told: "There's no tree within reach. Nearest: a tree at 12-13: 38-39 (rows y: columns x)." }],
+  ['the windmill, by its own name', { who: 'Tess', fn: mill, told: "There's nothing that grinds wheat within reach. Nearest: the windmill at 25-29: 41-43 (rows y: columns x)." }],
+  ['the stand', { who: 'Tess', fn: sellOrRefuse, told: "There's nothing that buys within reach. Nearest: a stand at 25: 36-38 (rows y: columns x)." }],
   ['water', { who: 'Rosa', fn: grab, args: { kind: 'water' }, told: "There's no water within reach. Nearest: water at (37, 34)." }],
   ['the board', { who: 'Moss', fn: read, told: expect.stringMatching(/^There's nothing to read within reach\. Nearest: a board at \S/) as any }],
-  ["another's field", { who: 'Moss', fn: water, told: "There's no field within reach. Nearest: a field at 14: 36-37; 15-22: 36." }],
-  ['a ripe crop of their own', { who: 'Tess', from: { x: 34, y: 23 }, fn: harvest, told: "There's no ripe crop within reach. Nearest: a ripe crop at 20: 38, 41-42." }],
-  ["their own field, further off than another's", { who: 'Tess', from: { x: 34, y: 23 }, fn: water, told: "There's no field within reach. Your field is at 20: 38, 41-42; 21: 38-42; 22: 38-41; 23: 40." }],
+  ["another's field", { who: 'Moss', fn: water, told: "There's no field within reach. Nearest: a field at 14: 36-37; 15-22: 36 (rows y: columns x)." }],
+  ['a ripe crop of their own', { who: 'Tess', from: { x: 34, y: 23 }, fn: harvest, told: "There's no ripe crop within reach. Nearest: a ripe crop at 20: 38, 41-42 (rows y: columns x)." }],
+  ["their own field, further off than another's", { who: 'Tess', from: { x: 34, y: 23 }, fn: water, told: "There's no field within reach. Your field is at 20: 38, 41-42; 21: 38-42; 22: 38-41; 23: 40 (rows y: columns x)." }],
   ['a fishing spot', { who: 'Moss', fn: fish, told: expect.stringMatching(/^You're not at a fishing spot\. Nearest: a fishing spot at \S/) as any }],
   ['someone too far away to trade with, and how far', { who: 'Tess', fn: trade, args: { what: 'offer', name: 'Theo', give: aWheat, want: [] }, told: 'Theo is at (35, 20), 4 cells away: too far to trade.' }],
 ])('a refusal that points to %s, by its cells (town-zy8.4)', async (_, { who, from, fn, args, told }) => {

@@ -3,7 +3,7 @@
 import { buildRow, doorstep, isFitted } from './building';
 import type { NoPlace } from './homes';
 import { BUILDING_SITE, footprint } from './builds';
-import { cellText, whereText } from './cells';
+import { cellText, keyed, whereText } from './cells';
 import { CUT_SHORT, CutShort } from './farming';
 import { FIRE_PIT } from './fires';
 import { coinsText } from './chapter';
@@ -11,7 +11,8 @@ import { COUNTER } from './fittings';
 import { Misfit, misfitText } from './ground';
 import { aThing, capital, listNames } from './names';
 import type { Placed } from './placed';
-import type { TakeDownRefused, WorkRefusedAt } from './sites';
+import type { Reader } from './bookOf';
+import { TakeDownRefused, WorkRefusedAt, moreText, siteBook } from './sites';
 import { told } from './stacks';
 import type { Inside } from './takeDown';
 
@@ -25,10 +26,11 @@ const lies = ({ kind, x, y }: Spot) => {
   return door ? `${covers}. Its door would face south, at ${whereText(door.door)}, and be entered from ${cellText(door.front)}` : covers;
 };
 /** The answer to where a building would stand, before its ground is held. */
-export const askedText = (spot: Spot) => `${capital(aThing(nameOf(spot.kind)))} would fit there. It would cover ${lies(spot)}. Nothing is marked yet: town build ${nameOf(spot.kind)} ${spot.x} ${spot.y} --confirm marks the ground as your building site.`;
+export const askedText = (spot: Spot) =>
+  keyed(`${capital(aThing(nameOf(spot.kind)))} would fit there. It would cover ${lies(spot)}. Nothing is marked yet: town build ${nameOf(spot.kind)} ${spot.x} ${spot.y} --confirm marks the ground as your building site.`);
 /** The answer once it is held. */
-export const heldText = ({ kind, x, y }: Spot) =>
-  isFitted(kind) ? `The place for ${aThing(nameOf(kind))} at ${whereText(footprint({ kind, x, y }))} is marked as your building site (${aThing(nameOf(kind))}). Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.` : `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${buildRow(kind)!.owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`;
+export const heldText = ({ kind, x, y }: Spot, reader?: Reader) =>
+  keyed(`${isFitted(kind) ? `The place for ${aThing(nameOf(kind))} at ${whereText(footprint({ kind, x, y }))} is marked as your building site (${aThing(nameOf(kind))}). Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.` : `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${buildRow(kind)!.owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`} ${siteBook({ kind }, reader)}`);
 /** Begun with what was in the arms (`put`), at what they build with bare hands. */
 export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: number }) =>
   `You put down ${told(put)} at ${cellText({ x, y })} and begin to build ${aThing(nameOf(kind))}.`;
@@ -77,7 +79,7 @@ export function groundRefusal(plan: GroundRefused, { kind, x, y }: Spot): string
 export const noSpotText = (kind: string) => `There's no place within reach for ${aThing(nameOf(kind))}: it needs open grass, with a gap of one cell all round it that can be walked.`;
 
 /** Why the work can't begin. */
-export function workRefusal({ reason }: WorkRefusedAt): string {
+export function workRefusal({ reason, at }: WorkRefusedAt, reader?: Reader): string {
   switch (reason) {
     case 'already':
       return 'You are working on this already.';
@@ -86,7 +88,7 @@ export function workRefusal({ reason }: WorkRefusedAt): string {
     case 'none':
       return "There's no building site within reach.";
     case 'noMaterials':
-      return 'There is nothing to work in here now: the building site wants more brought to it first.';
+      return `There is nothing to work in here now: the building site wants more brought to it first.${at ? ` ${moreText(at, reader)}` : ''}`;
     case 'noHammer':
       return 'This is built with a hammer, and there is none on your belt. A mallet is one.';
   }
@@ -123,10 +125,10 @@ const WHY: Record<Exclude<BuildEndReason, 'done'>, string> = {
   noHammer: 'You have no hammer on your belt any more.',
   gone: 'The building site is gone.',
 };
-/** `count`: the pieces they worked in themselves. A campfire has no wood in it as it stands: what it is built of is not fuel. */
-export const buildOverText = (kind: string, count: number, reason: BuildEndReason) => {
+/** `count`: the pieces they worked in themselves; `at`: the site as it is left. A campfire has no wood in it as it stands: what it is built of is not fuel. */
+export const buildOverText = (kind: string, count: number, reason: BuildEndReason, at?: WorkRefusedAt['at'], reader?: Reader) => {
   const what = nameOf(kind);
   const worked = count ? ` You worked in ${count}, and that is kept.` : '';
   if (reason === 'done') return `You are done building: the last of the work on the ${what} is done.${kind === FIRE_PIT ? ' It is not lit: put wood in it, and it burns.' : ''}`;
-  return `You are no longer building the ${what}.${reason === 'gone' ? '' : worked} ${WHY[reason]}`;
+  return `You are no longer building the ${what}.${reason === 'gone' ? '' : worked} ${WHY[reason]}${reason === 'noMaterials' ? ` ${moreText(at ?? { kind }, reader)}` : ''}`;
 };
