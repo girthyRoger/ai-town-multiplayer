@@ -14,6 +14,7 @@ import type { Game } from './game';
 import type { HealthHappened } from './health';
 import { parseGameId } from './ids';
 import type { NotDone } from './refusals';
+import { isBoarded } from './publicHouse';
 import type { Refunded } from './refunds';
 import { SEATING_KINDS } from './seating';
 import { TakingsTold, TookIn, withTakings } from './takings';
@@ -64,6 +65,21 @@ export function takeNews(game: Game, player: Hearer): News[] {
   return heard;
 }
 
+/** Someone leaves: if the public house is boarded up as they do, that it was opened waits for them (kept.ts). */
+export function awaitOpening({ world: { kept, things } }: Game, character: string) {
+  const { news = [] } = kept.get(character) ?? {};
+  if (isBoarded(things) && !news.some((n) => n.news === 'opened')) changeKept(kept, character, { news: [...news, { news: 'opened' }] });
+}
+/** And as they come in they are told, if it was; if it is boarded up still, there is nothing to tell. */
+export function tellOpening(game: Game, player: Player) {
+  const { kept, things } = game.world;
+  const { news = [] } = kept.get(player.human!) ?? {};
+  const waits = news.find((n) => n.news === 'opened');
+  if (!waits) return;
+  changeKept(kept, player.human!, { news: news.filter((n) => n !== waits) });
+  if (!isBoarded(things)) sayNews(game, player, waits);
+}
+
 /** That a debt is overdue, if either of its two is still to be told so, is told of it as it is by then: last, or not at all. */
 function reviseOverdue({ world: { kept } }: Game, { number, owes, owed, state, left }: Debt) {
   for (const { character } of [owes, owed]) {
@@ -79,6 +95,10 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
   if (told.news === 'takenDown' || told.news === 'lapsed') {
     const { news, ...how } = told;
     game.recordEvent({ kind: news, playerId: player.id, ...how } as EventData, [player.id]);
+    return;
+  }
+  if (told.news === 'opened') {
+    game.recordEvent({ kind: told.news, playerId: player.id }, [player.id]);
     return;
   }
   if (told.news === 'built') {

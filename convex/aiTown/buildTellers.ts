@@ -4,6 +4,7 @@ import { BUILDING_SITE, BUILDS } from './builds';
 import { whereText } from './cells';
 import { bedsToLet, toLetText } from './homes';
 import { capital } from './names';
+import { boardedText } from './publicHouse';
 import { planTakeDown, planWork, siteTold } from './sites';
 import type { LookOn, Teller } from './tellers';
 import type { ThingDef } from './things';
@@ -37,6 +38,8 @@ export const tellUpkeep = (thing: ThingDef, { viewer, states, placed, hands, fre
     ],
   };
 };
+/** The public house while it is boarded up. That it is worn is not said: it is not, and what it wants is in the sentence. */
+export const tellBoarded: Teller = (thing, on) => ({ text: boardedText(on.states, on.contract), actions: tellUpkeep(thing, on).actions });
 const MAY_GO = 'anyone may take it down';
 
 /** Whose a workbench is, which anyone uses. */

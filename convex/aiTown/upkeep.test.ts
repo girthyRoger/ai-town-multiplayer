@@ -17,7 +17,7 @@ import { RECIPES } from './recipeTable';
 import { notDoneText } from './refusals';
 import { LAYOUTS, slotCorner } from './rooms';
 import type { ThingState } from './things';
-import { STOVE_WORN, UNUSED, WEARS, repairs, repairOf, usePlaced, wantsPiece, wearOf } from './upkeep';
+import { UNUSED, WEARS, repairs, repairOf, usePlaced, wantsPiece, wearOf } from './upkeep';
 import { repairRefusal } from './upkeepText';
 import { WORN_OUT } from './wear';
 import { lapsedText } from './builds';
@@ -70,7 +70,7 @@ function town(players: SerializedPlayer[], opts: Parameters<typeof placedTown>[1
 
 describe('the numbers', () => {
   test('equipment wears one in a hundred by a thing made, and a building by a day it is used; what repairs each is half of what it is built of', () => {
-    expect([WEARS, STOVE_WORN]).toEqual([{ make: 1, day: 1 }, 50]);
+    expect(WEARS).toEqual({ make: 1, day: 1 });
     expect(repairs()).toEqual({
       workbench: { takes: { wood: 5 } },
       smithy: { takes: { wood: 30 }, tool: 'hammer' },
@@ -794,7 +794,7 @@ describe('taking down what stands (town-beo.5)', () => {
     t.input('withdraw', { playerId: 'p:2', store: chest, kind: 'mallet' });
     expect([t.p('p:2').carrying, t.p('p:2').belt]).toEqual([{ kind: 'flour', count: 5 }, [{ kind: 'mallet', count: 1, wear: 40 }]]);
     // It is nobody's to trade or to pay with, wherever they are.
-    expect(storesOf(t.game.world.placed, { human: BRAM.character })).toEqual(['chest']);
+    expect(storesOf(t.game.world, { human: BRAM.character })).toEqual(['chest']);
     expect(down(t)).toBe('done');
     expect([t.lying(), stores.size, t.game.world.kept.get(BRAM.character)!.items]).toEqual([{ plank: 47, nails: 11 }, 0, []]);
   });

@@ -26,7 +26,10 @@ import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { rowsNow } from './aiTown/asOf';
 import { BUILDS } from './aiTown/builds';
 import { whyNotThere } from './aiTown/ground';
-import { loadMap } from './aiTown/loadMap';
+import { loadMap, statesIn } from './aiTown/loadMap';
+import { playerName } from './aiTown/names';
+import { whyNotBoarded } from './aiTown/publicHouse';
+import { loadPlayerInfo } from './playerApi';
 import { placedId } from './aiTown/placed';
 import { loadSoil } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
@@ -785,6 +788,23 @@ export const startAgain = internalMutation({
       throw new Error(`${inTown} CLI player(s) are still in the town: have them leave first (town quit), or pass "withPlayers":true`);
     }
     return { status: 'queued' as const, ...(await startTownAgain(ctx, HOST_KEEPS)) };
+  },
+});
+
+// For a host: boards up the public house of a running town, as a new town's is (publicHouse.ts), so that nobody can go in until players have
+// mended it with wood: `npx convex run testing:boardUp`. Refused while anyone is inside, with who. What is in it stays: goods in the
+// chest can't be got at until then. The engine asks once more as it does it, so run it again to see: it is refused as boarded up already.
+export const boardUp = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const world = (await ctx.db.get(worldId))!;
+    const info = await loadPlayerInfo(ctx.db, worldId, world.players.map((p) => p.id));
+    const why = whyNotBoarded(statesIn(world), world.players, (id) => playerName(info, id));
+    if (why) throw new Error(why);
+    await insertInput(ctx, worldId, 'boardUp', {});
+    return { status: 'queued' as const };
   },
 });
 

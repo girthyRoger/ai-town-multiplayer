@@ -97,6 +97,8 @@ export const INTENSITY: Record<string, number> = {
   withered: 0.5,
   // My building stands, or one I worked on; or what I built was left too long (town-beo.4, town-b4k.11).
   built: 0.8,
+  // The public house is open to everyone, once and for all (publicHouse.ts): over any commitment but sleep.
+  opened: 0.8,
   lapsed: 0.5,
   // My tool is nearly worn out, or broke (town-p59): over the shield of work, which is what I am at.
   toolWorn: 0.5,
@@ -117,6 +119,8 @@ export const INTENSITY: Record<string, number> = {
   seen: 0.3,
   // Someone in view going through a door (town-4rn.4).
   door: 0.4,
+  // Or giving wood to the public house.
+  woodGiven: 0.4,
   // Your own game of draughts always gets through (town-7lw.2); one in view starting or ending.
   draughts: 1,
   // Someone in view died (town-0jt.1): as loud as anything seen can be, so whoever waits or walks in sight of it is told.
@@ -227,6 +231,7 @@ const OWN = new Set([
   'takings',
   'withered',
   'built',
+  'opened',
   'lapsed',
   'toolWorn',
   'toolBroke',

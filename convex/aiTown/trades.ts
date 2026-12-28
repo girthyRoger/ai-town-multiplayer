@@ -477,7 +477,7 @@ type AnswerPlan =
 export const tradeCommands = {
   offerTrade: command({
     args: { playerId: v.string(), to: v.string(), offer: v.string(), give: sideValidator, want: sideValidator, at: v.number() },
-    stores: ({ world, playerOf }, { playerId }) => storesOf(world.placed, playerOf(playerId) ?? {}),
+    stores: ({ world, playerOf }, { playerId }) => storesOf(world, playerOf(playerId) ?? {}),
     plan: ({ world, playerOf, talkOf }, { playerId: from, to, offer: id, give, want, at }): OfferPlan => {
       const [me, other] = [playerOf(from), playerOf(to)];
       if (!me?.human || (other && !other.human)) return { ok: false, reason: 'notCli' };
@@ -514,7 +514,7 @@ export const tradeCommands = {
     },
     stores: ({ world, playerOf }, { offer: id, what }) => {
       const offer = what === 'accept' && world.offers.find((o) => o.id === id);
-      return offer ? [offer.from, offer.to].flatMap((p) => storesOf(world.placed, playerOf(p) ?? {})) : [];
+      return offer ? [offer.from, offer.to].flatMap((p) => storesOf(world, playerOf(p) ?? {})) : [];
     },
     plan: ({ world, playerOf }, { playerId, offer: id, what }): AnswerPlan => {
       const offer = world.offers.find((o) => o.id === id && (what === 'cancel' ? o.from : o.to) === playerId);

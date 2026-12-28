@@ -16,10 +16,9 @@ import { sawRefusal } from '../aiTown/refusals';
 import { applyPrice, feesDue, isRented, lettingTo, planPrice, priceRefusal, pricedText } from '../aiTown/rents';
 import { shelvesOf } from '../aiTown/shelves';
 import { knowsStack, shown, stackKindOf, told } from '../aiTown/stacks';
-import type { ThingInView } from '../aiTown/things';
 import { SAWMILL_CONTRACT, knows } from '../contract';
 import { spiritsOf } from '../aiTown/workSpeed';
-import { CarryState, WorldPlayer, answered as answeredOf, carryState, countOf, loadPlayer, meAfter, pointing, reasonOf, refuseIfCantFarm, refuseIfFainted, refuseWork, sendInput, speedTold, thingsFrom } from '../playerApi';
+import { CarryState, WorldPlayer, answered as answeredOf, carryState, countOf, loadPlayer, meAfter, pointingIn, reasonOf, refuseIfCantFarm, refuseIfFainted, refuseWork, sendInput, speedTold, thingsFrom } from '../playerApi';
 import { keepWorldAlive } from '../world';
 
 const token = { token: v.string(), contract: v.optional(v.string()) };
@@ -33,9 +32,9 @@ async function inTrade(ctx: MutationCtx, args: { token: string; contract?: strin
   const mine = meAfter(carry, me, what, args.contract);
   const { town } = carry;
   /** Refused for want of something in reach, it points to the nearest in view. */
-  const refuseNone = (why: string, wanted: (thing: ThingInView) => boolean): never => {
+  const refuseNone = (why: string, wanted: (thing: { kind: string }) => boolean): never => {
     const seen = town.map ? thingsFrom(world, me, town.map, () => SOMEONE, undefined, carry, undefined, args.contract) : [];
-    throw new ConvexError(pointing(args.contract, why, seen.find(wanted)));
+    throw new ConvexError(pointingIn(args.contract, why, seen, wanted, town.world.things, town.map));
   };
   return { worldStatus, world, me, carry, mine, town, refuseNone, answered: { character: mine.human! } };
 }
@@ -104,7 +103,7 @@ function goodsNamed(name: string, contract: string | undefined): string {
   if (!kind || !knowsStack(contract, kind)) throw new ConvexError(`"${name.trim()}" is no goods.`);
   return kind;
 }
-const isCounter = (t: ThingInView) => t.kind === COUNTER;
+const isCounter = (t: { kind: string }) => t.kind === COUNTER;
 
 const stockArgs = { ...token, count: v.optional(v.number()), price: v.optional(v.number()) };
 /**
@@ -218,7 +217,7 @@ export async function bringOrdered(ctx: MutationCtx, on: Dealing, count: number 
 }
 
 /** Whether something is a counter at which another asks for what they carry. */
-export function askedForAt({ town }: CarryState, who: WorldPlayer): (thing: Pick<ThingInView, 'id'>) => boolean {
+export function askedForAt({ town }: CarryState, who: WorldPlayer): (thing: { id: string }) => boolean {
   const { carrying, human } = who;
   const { counters } = marketOf(town);
   return ({ id }) => !!carrying && shelvesOf(counters, id).some((s) => s.who.character !== human && s.orders.some((o) => o.kind === carrying.kind));

@@ -8,6 +8,7 @@ import { BUYERS, isBuyer } from './buyers';
 import { WINDMILL } from './crafting';
 import { FIRE_PIT, STOVE } from './fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
+import { BOARDED_HOUSE } from './publicHouse';
 import { FISHING_SPOT, STUMP, TREE } from './reach';
 import { SEATING_KINDS, isSeating } from './seating';
 import { knowsStack } from './stacks';
@@ -31,6 +32,8 @@ export const TOLD: Record<string, { since: string; before?: string }> = {
   [BUILDING_SITE]: { since: TOOLS_CONTRACT },
   [STOVE]: { since: NEW_TOWN_CONTRACT, before: FIRE_PIT },
   [TOWN_MAP]: { since: NEW_TOWN_CONTRACT },
+  // An older CLI is told of it as the place that it is, and by refusals.
+  [BOARDED_HOUSE]: { since: TOOLS_CONTRACT },
   smithy: { since: SMITHY_CONTRACT },
   [FURNACE]: { since: SMITHY_CONTRACT },
   [ANVIL]: { since: SMITHY_CONTRACT },

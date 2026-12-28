@@ -2,7 +2,9 @@ import { v } from 'convex/values';
 import { townOf } from './command';
 import { whyNotThere } from './ground';
 import { inputHandler } from './inputHandler';
+import { playerName } from './names';
 import { addPlaced, finishPlaced, placedId } from './placed';
+import { PUBLIC_HOUSE_ID, boardedState, whyNotBoarded } from './publicHouse';
 import { whoValidator } from './soil';
 import { mustEmpty, takeDown } from './takeDown';
 
@@ -26,6 +28,19 @@ export const placedInputs = {
       addPlaced(world, { kind, x, y, ...(owner ? { owner } : {}), site: { brought: [], done: 0 } });
       if (!site) finishPlaced(world, id);
       game.rejoin('putUp');
+      return null;
+    },
+  }),
+  // For a host (testing:boardUp): the public house of a running town is boarded up, as a new town's is. What is in it stays as it is.
+  boardUp: inputHandler({
+    args: {},
+    handler: (game) => {
+      const { things, players } = game.world;
+      // Whoever has gone in since the host asked.
+      const why = whyNotBoarded(things, players.values(), (id) => playerName(game.playerDescriptions, id));
+      if (why) throw new Error(why);
+      things.set(PUBLIC_HOUSE_ID, boardedState());
+      game.rejoin('opened');
       return null;
     },
   }),

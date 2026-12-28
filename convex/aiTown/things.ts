@@ -40,6 +40,7 @@ import type { CounterView } from './counterWords';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
+import { BOARDED_HOUSE, isBoardedDoor } from './publicHouse';
 import { isStore, storeHolds } from './stores';
 import { WINDMILL, Work, planMill } from './crafting';
 import { planPick } from './picking';
@@ -98,6 +99,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   ...Object.fromEntries(Object.entries(BUILDS).map(([kind, { names, classId }]) => [kind, classId ? { names: [], height: classProps(classId).height } : { names, height: 1 }])),
   ...Object.fromEntries(Object.entries(FITTINGS).map(([kind, { names }]) => [kind, { names, height: 1 }])),
   [BUILDING_SITE]: { names: [BUILDING_SITE, 'building sites', 'site', 'sites'], height: 1 },
+  // The public house while it is boarded up, found by its name as a place too; seen from as far as any house.
+  [BOARDED_HOUSE]: { names: [], height: classProps('structure.house').height },
   // A pot over a fire (town-b4k.10); and the town on the wall, as tall as a person.
   [STOVE]: { names: [STOVE, 'stoves', 'cooking pot', 'pot'], height: 1 },
   [TOWN_MAP]: { names: [TOWN_MAP, 'town maps', 'map', 'maps'], height: 2 },
@@ -430,6 +433,8 @@ export function thingsInView(opts: {
   const chopperOf = opts.chopperOf ?? (() => undefined);
   for (const thing of [...opts.things.filter((t) => !isTree(t)), ...treesTold(opts.things, opts.states, viewer, chopperOf), ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
+    // Nobody can go in by it, and the building says so itself.
+    if (isBoardedDoor(thing, opts.states)) continue;
     const { cell, distance: d } = thingDistance(thing, opts.from);
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');

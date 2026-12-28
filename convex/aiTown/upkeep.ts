@@ -17,6 +17,7 @@ import { thingsInReach } from './containers';
 import { FIRE_PIT, OVEN, STOVE } from './fires';
 import { ANVIL, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import type { Placed } from './placed';
+import { BOARDED_HOUSE, BOARDS_WOOD, PUBLIC_HOUSE_ID } from './publicHouse';
 import { WOOD } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import { WORN_OUT } from './wear';
@@ -30,10 +31,6 @@ type AllPlaced = Map<string, Placed>;
 
 /** How much of equipment one thing made at it uses up, and of a building one town day on which something in it is used, in percent. Trial numbers (town-beo.2). */
 export const WEARS = { make: 1, day: 1 };
-/** The public building's stove as the town starts, in percent: it works, and wants repair (town-b4k.10). A trial number. */
-export const STOVE_WORN = 50;
-/** From here on the public building is drawn run-down, and below it mended: by its stove, which is all there that wears. */
-export const RUN_DOWN = 50;
 
 export const wearOf = (states: ReadonlyMap<string, ThingState>, id: string) => states.get(id)?.wear ?? 0;
 
@@ -68,7 +65,8 @@ export function wearByMaking(states: States, thing: Worn) {
 export function wornOutAt(states: ReadonlyMap<string, ThingState>, { id, area, near }: Pick<ThingDef, 'id' | 'area' | 'near'>): 'thing' | 'building' | undefined {
   if (wearOf(states, id) >= WORN_OUT) return 'thing';
   // `near`: what is fitted under a building's roof, and not into a room, is by that building (mapNow.ts).
-  return [area, near].some((building) => building !== undefined && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
+  // The public house is boarded up, and not worn out: there is nobody in it (publicHouse.ts).
+  return [area, near].some((building) => building !== undefined && building !== PUBLIC_HOUSE_ID && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
 }
 
 /** Nobody has left a thing now, nor the building it is in. */
@@ -117,11 +115,13 @@ const EQUIPMENT = (): Record<string, Repair> => ({
  */
 export function repairOf(kind: string): Repair | undefined {
   if (kind === FIRE_PIT) return undefined;
+  // Told in full wherever it is told, so it is in no book (`repairs`).
+  if (kind === BOARDED_HOUSE) return { takes: { [WOOD]: BOARDS_WOOD } };
   const built = BUILDS[kind];
   if (!built) return EQUIPMENT()[kind];
   return { takes: Object.fromEntries(Object.entries(built.takes).map(([goods, count]) => [goods, Math.ceil(count * REPAIR_SHARE)])), ...(built.tool ? { tool: built.tool } : {}) };
 }
-/** Every kind that wears, with what repairs it. */
+/** Every kind that wears, with what repairs it. The public house does not: it is mended once. */
 export const repairs = (): Record<string, Repair> => Object.fromEntries([...Object.keys(BUILDS), ...Object.keys(EQUIPMENT())].flatMap((kind) => (repairOf(kind) ? [[kind, repairOf(kind)!]] : [])));
 
 /** How much of its wear, in goods of a kind, one of them takes off. */
@@ -145,9 +145,11 @@ export function whyNoRepair(states: ReadonlyMap<string, ThingState>, thing: Worn
 
 export type RepairRefused = { reason: 'already' | 'talking' | 'none' } | { reason: NonNullable<ReturnType<typeof whyNoRepair>>; kind: string };
 export type RepairPlan = { ok: true; thing: ThingDef } | ({ ok: false } & RepairRefused);
-/** What someone would repair: of what wears in reach the most worn that they can, the nearest of those as worn. */
+/** What someone would repair: the public house, while it is boarded up; else of what wears in reach the most worn that they can, the nearest of those as worn. */
 export function planRepair(things: ThingDef[], states: ReadonlyMap<string, ThingState>, who: Actor): RepairPlan {
-  const worn = thingsInReach(things, who, (kind) => !!repairOf(kind)).sort((a, b) => wearOf(states, b.id) - wearOf(states, a.id));
+  // More than anything can be worn.
+  const wants = ({ id, kind }: ThingDef) => (kind === BOARDED_HOUSE ? WORN_OUT + 1 : wearOf(states, id));
+  const worn = thingsInReach(things, who, (kind) => !!repairOf(kind)).sort((a, b) => wants(b) - wants(a));
   if (!worn.length) return { ok: false, reason: 'none' };
   const why = worn.map((thing) => whyNoRepair(states, thing, who));
   const first = why.indexOf(undefined);

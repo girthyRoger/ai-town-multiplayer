@@ -1,5 +1,5 @@
 // The map as it is now: the one that is saved, with what players have put on it (placed.ts) joined in and the felled trees
-// taken out (trees.ts). The engine, the player API and the page all read this one, and none of it is ever stored: the
+// taken out (trees.ts), and the public house boarded up while it is (publicHouse.ts). The engine, the player API and the page all read this one, and none of it is ever stored: the
 // rooms of players' buildings are in columns east of the saved map, which exist only here; and the flowers and the stumps on
 // the ground of what they put up are missing only here, and so are there again once it is gone (town-beo).
 //
@@ -11,6 +11,7 @@ import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
 import { FITTINGS } from './fittings';
 import { aThing } from './names';
 import type { Placed } from './placed';
+import { withBoards } from './publicHouse';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
 import { DOOR, ThingDef, ThingState } from './things';
 import { classProps, isFlowers } from './tileClasses';
@@ -32,7 +33,8 @@ const CLOSED = 0;
 type Room = { slot: number; layout: Layout };
 
 /** The map as it is now; the very same one while there is nothing to join. */
-export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>): Saved {
+export function mapNow<Saved extends SerializedWorldMap>(saved: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>): Saved {
+  const map = withBoards(saved, states);
   const opened = openedTiles(map.objectTiles, map.things ?? [], states);
   if (!placed.size) return opened === map.objectTiles ? map : { ...map, objectTiles: opened };
   const covered = [...placed.values()].filter((p) => p.area === undefined && isKnown(placed, p)).flatMap(footprint);
