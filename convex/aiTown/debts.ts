@@ -114,10 +114,11 @@ export function debtsUp(debts: Debt[]): BoardDebt[] {
     .map(({ number, owes, owed, what, count, left, by, state, paidOn }) => ({ number, owes: owes.name, owed: owed.name, what, count, left, by, state, ...(paidOn === undefined ? {} : { paidOn }) }));
 }
 
-/** A character has been deleted (town-gko.5): their debts and jobs stay on the record under the name they had, and go on as others do. */
+/** A character has been deleted (town-gko.5): what they have on the board comes down, and their debts and jobs stay on the record under the name they had, and go on as others do. */
 export const partyGone = (world: Town['world'], character: string) => {
   const left = <P extends Debt['owes']>(party: P): P => (party.character === character ? { ...party, gone: true } : party);
   world.debts = world.debts.map((d) => ({ ...d, owes: left(d.owes), owed: left(d.owed) }));
+  world.posts = world.posts.map((p) => (p.hirer.character === character && p.state === 'up' ? { ...p, state: 'cancelled' } : p));
   world.jobs = world.jobs.map((j) => ({ ...j, hirer: left(j.hirer), worker: left(j.worker) }));
 };
 

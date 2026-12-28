@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.25.0';
+export const SERVER_VERSION = '0.26.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -146,7 +146,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.23 adds furniture (town-eno.24): `bed`, `chest`, `table`, `chair`, `potted plant` and `candlestick`, goods as well; the last four are thing
 // kinds too; `make` of them; `place`, also among the `actions` of what I carry; and `grab` of a placed one, among its `actions`, with `from` in its reply.
 // `build` begins no bed and no chest any more, for any CLI.
-export const SERVED_CONTRACTS = ['0.4.23', '0.3.0', '0.2.1'];
+// 0.4.24 adds jobs on the board (town-g8u.23): `hire` with the name `anyone`, and `job` with its `cancel`; `job` with `take`; `jobPosts`, those of one's own, and
+// `jobsToTake`, how many there are, next to the board, on look's `me`; `posts` in the reply to `job`; the section `jobsToTake`; and `jobs` in what is `known` of the board.
+export const SERVED_CONTRACTS = ['0.4.24', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -209,6 +211,8 @@ export const JOBS_CONTRACT = '0.4.21';
 export const USED_TO_CONTRACT = '0.4.22';
 /** The contract that adds furniture: made, carried and sold as goods, and placed in a building (town-eno.24). */
 export const FURNITURE_CONTRACT = '0.4.23';
+/** The contract that adds jobs on the board (town-g8u.23). */
+export const POSTS_CONTRACT = '0.4.24';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

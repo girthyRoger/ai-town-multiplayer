@@ -131,6 +131,7 @@ import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
+import { notePurse } from './jobPosts';
 import { countWork } from './jobs';
 import { mayWork, permissionsGone } from './permissions';
 import { sayNews, takeNews, tellChapter } from './happenings';
@@ -1516,6 +1517,7 @@ export class Player {
     if (tokenIdentifier) {
       const { chapterNow, clock, kept } = game.world;
       changeKept(kept, tokenIdentifier, { coins: undefined });
+      notePurse(game.world, tokenIdentifier);
       // Of their debts what happened first, then the chapter's end, what was unpaid then, and the chapter running.
       const player = game.world.players.get(playerId)!;
       // Coins of a chapter that is over are not among those they hold now.
@@ -1547,6 +1549,7 @@ export class Player {
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
     if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) notePurse(game.world, this.human, this.coins ?? 0);
     game.world.players.delete(this.id);
   }
 

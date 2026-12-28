@@ -2,6 +2,7 @@
 // taking its steps, and the player API's own commands.
 import { onBoard } from './aiTown/boardNews';
 import { HOUR, boardTown } from './boardNews.forTests';
+import { hire } from './town';
 
 const BOARD = "You see the board by Bram's house at (18, 1).";
 
@@ -51,6 +52,21 @@ test('goods are new by kind and counter, not by count or price; three things are
   await t.shelve('Bram', { bread: 30, flour: 2, plank: 1 }, 9);
   const known = await t.pass('Rosa');
   expect([known.told.text, known.base]).toEqual([`${BOARD} There is still 1 notice and 3 kinds of goods for sale or wanted.`, 0]);
+});
+
+test('a new job for anyone is told in passing, marked as a player\'s words, and not to its hirer (town-g8u.23)', async () => {
+  const t = await boardTown();
+  await t.db.patch(t.worldId, { chapter: { id: 5, firstDay: 1, days: 168 } });
+  await t.change('Bram', { position: { x: 17, y: 2 } });
+  await t.as('Bram', hire, { name: 'anyone', words: 'mend the "old" fence', by: 3, after: { what: 'coins', count: 2 } });
+  await t.engine();
+  const first = await t.pass('Rosa');
+  expect(first.told).toMatchObject({ trust: 'untrusted', board: { new: [expect.stringMatching(/^a job from Bram.*"mend the 'old' fence"/)] } });
+  expect(first.base).toBeGreaterThan(0);
+  expect((await t.pass('Bram')).told.text).toBe(BOARD);
+  await t.readBoard('Rosa');
+  const known = await t.pass('Rosa');
+  expect([known.told.text, known.base]).toEqual([`${BOARD} There is still 1 job to take.`, 0]);
 });
 
 test('goods at a counter of one’s own are told by whose it is', () => {

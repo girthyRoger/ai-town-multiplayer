@@ -72,7 +72,7 @@ export function planSwap(keeping: Keeping, who: Party, gives: Carrying | undefin
 }
 
 /** Does it. */
-export function applySwap(stores: Stores, who: Actor, { carrying, belt = [], stored }: Swap) {
+export function applySwap(stores: Stores, who: Party, { carrying, belt = [], stored }: Swap) {
   if (carrying) who.carrying = carrying;
   else delete who.carrying;
   setBelt(who, belt);

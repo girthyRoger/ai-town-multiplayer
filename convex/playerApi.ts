@@ -239,8 +239,8 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const { soil, placed, ...inPlaced } = rowsNow(await loadRows(db, world), world.clock);
   const states = new Map([...(world.things ?? []), ...inPlaced.states].map((t) => [t.id, t]));
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it: one sent, or the
-  // one asked for (`atThings`); and where the board is, which gives out what is kept (town-g8u.3).
-  const maps = atThings || world.kept?.length || world.players.some((p) => p.crafting && 'raw' in p.crafting) || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMaps(db, world) : null;
+  // one asked for (`atThings`); and where the board is, which gives out what is kept (town-g8u.3) and has jobs for anyone (town-g8u.23).
+  const maps = atThings || world.kept?.length || world.posts?.length || world.players.some((p) => p.crafting && 'raw' in p.crafting) || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMaps(db, world) : null;
   const names = maps ? await loadPlayerInfo(db, world._id, world.players.map((p) => p.id)) : undefined;
   // As the commands replayed so far leave it.
   let map = maps?.now;
@@ -252,7 +252,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], jobs: [...(world.jobs ?? [])], allowed: [...(world.allowed ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], jobs: [...(world.jobs ?? [])], posts: [...(world.posts ?? [])], allowed: [...(world.allowed ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
     now: 0,
     get things() {
       return map?.things ?? [];
