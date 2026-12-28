@@ -625,7 +625,7 @@ timed work, `planMeeting` in `convex/aiTown/conversation.ts`, for the engine and
   cell to cell, so accepting an invite, or sending one, ends them as before.
 - **A meal** goes on in the same way (`goesOnWith` in `crafting.ts`: the work, else what they eat; town-eno.25), and all below holds for it. Unlike work it can also be begun in a conversation, at the draughts table
   too, but not while one of the two is still walking over. Who eats turns to those they talk with. `look` and `me.doing` tell it alongside: "eating bread, talking with Rosa". The others in the conversation have an
-  `activityChanged` event as one of them starts to eat (`was` is `talking`), which waits below the shield of the talk for the next line. On the page the bubble of speech stands above that of eating, so that neighbours at a supper do not cover each other's.
+  `activityChanged` event as one of them starts to eat (`was` is `talking`), which waits below the shield of the talk for the next line. The page shows no sign of a meal on the map; the character's sheet tells it.
 - **One at work**, whoever invited: neither the invite nor the yes ends the work or walks them. The other walks to the free cell beside them that is the
   shortest way off (`walkBeside`), diagonals included. With none free the yes is refused, and the invite stays open.
 - **Both at work.** Near enough to talk (`closeEnough`, as two at one draughts table), they talk from where they are, and both go on. Further
@@ -778,8 +778,8 @@ order); their berries are world state (`things` in the world, only for bushes th
   berries is in view. Try further afield: walk on and look again." Fainted players can't eat, nor
   can one while someone walks over after a yes to an invite; a full player is told "You're full."
 - **On the spectator map** every bush is drawn bare (the plain green bush, which scenery no longer
-  uses), with the pack's bush with berries drawn over it while it has some; a player eating shows the
-  pack's yummy-face speech bubble instead of the hunger cloud.
+  uses), with the pack's bush with berries drawn over it while it has some; a player eating shows no
+  hunger cloud, and nothing else on the map: their sheet says that they eat, and what.
 
 ### Carrying
 
