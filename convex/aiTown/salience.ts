@@ -83,8 +83,8 @@ export const INTENSITY: Record<string, number> = {
   feeling: 0.5,
   // What I carried has spoiled (town-ryd.6).
   spoiled: 0.5,
-  // A fish I caught (town-8lk.1): over the shield of fishing, so that it wakes me.
-  caught: 0.5,
+  // A fish I caught (town-8lk.1): over the shield of fishing, and of a talk, which fishing goes on through, so that it wakes me.
+  caught: 0.7,
   // I was moved, as a tree grew back where I was (town-8lk.2).
   treeGrew: 0.5,
   // Or as something was put up there, or the building I was in taken down (town-beo).

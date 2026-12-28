@@ -220,7 +220,8 @@ describe('milling (town-ryd.5)', () => {
     const none = "You didn't finish milling, and no flour was made.";
     expect(end((t) => t.input('moveTo', { playerId: 'p:1', destination: null }))).toEqual([`${none} You stopped.`, 'wheat']);
     expect(end((t) => t.input('moveTo', { playerId: 'p:1', destination: { x: 18, y: 8 } }))).toEqual([`${none} You moved away.`, 'wheat']);
-    expect(end((t) => talk(t, 'p:1', 'p:2'))).toEqual([`${none} A conversation started.`, 'wheat']);
+    // A conversation ends nothing: the wheat is flour in its time.
+    expect(end((t) => (talk(t, 'p:1', 'p:2'), t.pass(13 * MILL_MS)))).toEqual(['p:2 accepted your invite. You can talk from where you are, and you go on milling.', 'flour']);
     expect(end((t) => t.pass(5000), { energy: { value: 0.005 } })).toEqual([`${none} You fell asleep.`, 'wheat']);
   });
 

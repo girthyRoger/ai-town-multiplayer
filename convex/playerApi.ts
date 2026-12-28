@@ -12,7 +12,8 @@ import { visiblePlayerIds } from './aiTown/vision';
 import { groundOf } from './aiTown/mapRefresh';
 import { Carrying, Stack, checkCount, dropAll, spills } from './aiTown/stacks';
 import { positionAt } from './aiTown/movement';
-import { workOf, workerAt } from './aiTown/crafting';
+import { workOf, workThroughTalk, workerAt } from './aiTown/crafting';
+import { joinsFromWork } from './aiTown/group';
 import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
 import { lettingTo } from './aiTown/rents';
@@ -214,6 +215,12 @@ export type CarryState = {
 
 // The inputs that end work and eating a bread, as the engine applies them.
 const ENDS_WORK = new Set<string>(['moveTo', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn']);
+/** Of those, whether one is for a talk that their work goes on through (works.ts, `walks`): they stay where they are for it. */
+function talksAtWork(world: WorldDoc, who: WorldPlayer, name: string, conversationId: string | undefined): boolean {
+  if (name === 'startConversation' || name === 'acceptInvite') return !!workThroughTalk(who);
+  const members = name === 'joinIn' && world.conversations.find((c) => c.id === conversationId)?.participants.map((m) => m.playerId);
+  return !!members && joinsFromWork(who, world.players.filter((p) => members.includes(p.id)).map((p) => p.position));
+}
 
 export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc, atThings = false): Promise<CarryState> {
   const engine = await db.get(engineId);
@@ -286,6 +293,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       at?: string;
       food?: string;
       destination?: unknown;
+      conversationId?: string;
     } & InSpirits;
     const who = carriers.get(args.playerId);
     // Stopping gets a sleeper up, so a stop sent after a sleep gives them their hands back.
@@ -298,7 +306,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       continue;
     }
     if (!who || outCold(who)) continue;
-    if (ENDS_WORK.has(input.name)) {
+    if (ENDS_WORK.has(input.name) && !talksAtWork(world, who, input.name, args.conversationId)) {
       putDownWork(who, ground);
       delete who.eating;
     }
@@ -358,7 +366,8 @@ export function refuseIfCantFarm(world: WorldDoc, me: WorldPlayer, what: string,
   refuseIfNoFarming(contract);
   refuseIfFainted(me, what, contract);
   if (inTalk(world, me)) {
-    throw new ConvexError(`You can't ${what} while you're in a conversation. Leave it first.`);
+    const doing = workThroughTalk(me);
+    throw new ConvexError(doing ? `You are ${doing}, which goes on while you talk. To begin anything else, leave the conversation first.` : `You can't ${what} while you're in a conversation. Leave it first.`);
   }
 }
 

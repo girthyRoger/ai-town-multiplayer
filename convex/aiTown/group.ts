@@ -26,6 +26,7 @@ import { Point } from '../util/types';
 import { distance } from '../util/geometry';
 import { blocked, movePlayer, stopPlayer } from './movement';
 import { meetingTime, shortestWalk } from './meeting';
+import { workThroughTalk } from './crafting';
 import { INVITE_TIMEOUT } from '../constants';
 import { ConversationMembership } from './conversationMembership';
 
@@ -94,12 +95,18 @@ export function centreOf(game: Game, c: Conversation): Point {
   const at = members(c)
     .map((id) => game.world.players.get(id)?.position)
     .filter((p): p is Point => !!p);
+  return middleOf(at);
+}
+function middleOf(at: Point[]): Point {
   if (!at.length) return { x: 0, y: 0 };
   return {
     x: at.reduce((s, p) => s + p.x, 0) / at.length,
     y: at.reduce((s, p) => s + p.y, 0) / at.length,
   };
 }
+
+/** Whether someone at work that goes on through a talk (works.ts) joins one from where they are: they are in its ring already. `members`: where those in it stand. */
+export const joinsFromWork = (who: Pick<Player, 'position' | 'tilling' | 'farming' | 'crafting'>, members: Point[]) => !!workThroughTalk(who) && distance(who.position, middleOf(members)) <= IN_RING;
 
 /** Whether a newcomer can come in now, or why not. */
 export function whyClosed(c: Conversation): 'ending' | 'notTalking' | 'full' | null {
@@ -152,6 +159,7 @@ export function closeOtherInvites(game: Game, now: number, into: Conversation, p
  */
 export function ringSpot(game: Game, now: number, c: Conversation, player: Player): { spot: Point; steps: number } | null {
   const centre = centreOf(game, c);
+  if (joinsFromWork(player, [centre])) return { spot: { ...player.position }, steps: 0 };
   const taken = c.arrivals.filter((a) => a.playerId !== player.id && a.spot).map((a) => a.spot!);
   const cells: Point[] = [];
   for (let dx = -RING_RADIUS; dx <= RING_RADIUS; dx++) {
@@ -197,7 +205,8 @@ export function startJoin(game: Game, now: number, c: Conversation, player: Play
   arrival.until = now + meetingTime(ring.steps);
   c.arrivals.push(arrival);
   walkIn(game, now, c, player, arrival);
-  player.commitment = { kind: 'join', since: now, ...(label ? { label } : {}) };
+  // Someone at work in the ring goes on with it, for the reason they gave for that.
+  if (ring.steps || !workThroughTalk(player)) player.commitment = { kind: 'join', since: now, ...(label ? { label } : {}) };
   game.recordEvent({ kind: 'joining', conversationId: c.id, joiner: player.id, members: members(c) }, members(c));
 }
 
@@ -227,13 +236,16 @@ export function acceptGroupInvite(game: Game, now: number, c: Conversation, play
     endArrival(game, now, c, arrival, 'full', [player.id]);
     return;
   }
+  // Accepting ends no work that goes on through a talk: they join from where they are, or not until they stop it.
+  const doing = workThroughTalk(player);
+  if (doing && !joinsFromWork(player, [centreOf(game, c)])) throw new Error(`${player.id} can't join ${c.id} while ${doing}: outsideRing`);
   const ring = ringSpot(game, now, c, player);
   if (!ring) throw new Error(`${player.id} can't reach ${c.id}: no free place in its ring`);
   arrival.status = 'walking';
   arrival.until = now + meetingTime(ring.steps);
   walkIn(game, now, c, player, arrival);
   if (arrival.by) {
-    game.recordEvent({ kind: 'accepted', conversationId: c.id, inviter: arrival.by, invitee: player.id }, [arrival.by]);
+    game.recordEvent({ kind: 'accepted', conversationId: c.id, inviter: arrival.by, invitee: player.id, ...(doing ? { here: true, goesOn: [{ playerId: player.id, doing }] } : {}) }, [arrival.by]);
   }
   closeOtherInvites(game, now, c, player);
 }

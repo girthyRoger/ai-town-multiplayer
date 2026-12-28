@@ -39,6 +39,7 @@ const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> 
   tillRefusal: [{ rest: [nameOf] }],
   chopRefusal: [{ rest: [nameOf] }],
   fishRefusal: [{ rest: [nameOf] }],
+  meetingRefusal: [{ more: { mine: 'fishing', theirs: 'baking' }, rest: ['Theo'] }, { more: { mine: 'fishing' }, rest: ['Theo'] }, { more: { theirs: 'baking' }, rest: ['Theo'] }],
   // What an oven lacks is told all together, and what the arms do one by one.
   bakeRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: (reason) => ({ what: reason === 'lacks' ? Object.keys(takes) : Object.keys(takes)[0] }), rest: [nameOf, { food }] })),
   cookRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: { what: Object.keys(takes)[0] }, rest: [nameOf, { food }] })),

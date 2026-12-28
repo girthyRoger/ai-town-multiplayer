@@ -64,5 +64,5 @@ export function coinsTown(
     return all;
   };
   pass(0);
-  return { game, input, attempt, pass, p, events };
+  return { game, input, attempt, pass, p, events, now: () => now };
 }

@@ -30,6 +30,8 @@ import { LAYOUTS, roomRect } from './aiTown/rooms';
 import { takeDown } from './aiTown/takeDown';
 import { standing } from './aiTown/placedTown.forTests';
 import { worn } from './aiTown/toolTown.forTests';
+import { workOf } from './aiTown/crafting';
+import { WORKS, WORK_KINDS, WorkKind, goesOnTalking } from './aiTown/works';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { carryState } from './playerApi';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -948,5 +950,123 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     }
     for (const often of [trees.grown, trees.held]) expect(often).toBeGreaterThan(10);
     expect([...applied].sort()).toEqual(Object.keys(COMMANDS).sort());
+  });
+});
+
+// Work goes on through a conversation, but for that which takes them from cell to cell (works.ts, `walks`): one rule, gone through
+// for every kind there is, from a start of its command's own cases, so that a new kind is asked about too.
+describe('who is at work talks from there', () => {
+  const FAR = { x: 17, y: 17 };
+  /** One at some work, all others out of the way, and p:4 far off, or `near`; who fishes too, if `busy`. */
+  const atWork = ({ kind, near, busy }: { kind: WorkKind; near?: boolean; busy?: boolean }) => {
+    const [, start, [name, args]] = CASES[WORKS[kind].input].find(([, , , answer]) => answer === 'done')!;
+    const worker = args.playerId as string;
+    const { saved, rows } = startWorld(start);
+    const at = saved.players.find((p) => p.id === worker)!.position;
+    // Nobody is removed for being idle.
+    for (const [i, p] of saved.players.entries()) Object.assign(p, { lastInput: 1e12 }, p.id === worker ? {} : { position: { x: 2 * i, y: 0 } });
+    const map = meadow(start);
+    const free = (x: number, y: number) => map.objectTiles.every((layer) => layer[x]?.[y] === -1) && !map.things!.some((t) => t.cells.some(([cx, cy]) => cx === x && cy === y));
+    const beside = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => ({ x: at.x + dx, y: at.y + dy }))).find(({ x, y }) => (x !== at.x || y !== at.y) && free(x, y))!;
+    const position = near ? beside : FAR;
+    saved.players.push({ ...structuredClone(saved.players.find((p) => p.id === 'p:3')!), id: 'p:4', human: 'human p:4', position });
+    if (busy) map.things!.push({ id: 'fishing-spot:4', kind: 'fishing spot', cells: [[position.x, position.y]] });
+    const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
+    const game = new Game(engine, 'world' as any, { world: saved, ...rows, playerDescriptions: [], agentDescriptions: [], worldMap: map });
+    let now = 1000;
+    const input = (what: string, more: object) => game.handleInput(now, what as any, more as any);
+    const pass = (seconds: number) => { for (let i = 0; i < seconds; i++) game.tick((now += 1000)); };
+    input(name, { ...args, because: 'for a reason' });
+    const player = (id: string) => game.world.players.get(id as any)!;
+    if (busy) { delete player('p:4').carrying; input('fish', { playerId: 'p:4', seed: 7 }); }
+    const talk = () => [...game.world.conversations.values()][0];
+    const accept = (by: string, to: string) => {
+      input('startConversation', { playerId: by, invitee: to });
+      try {
+        input('acceptInvite', { playerId: to, conversationId: talk().id });
+        return 'done';
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    /** Why the worker's work ended, of what was told since. */
+    const over = () => game.events.map(({ data }) => data as any).filter((d) => d.kind === WORKS[kind].ended && d.playerId === worker).map((d) => d.reason);
+    expect(workOf(player(worker))).toBe(kind);
+    return { game, worker, at, player, talk, accept, pass, over, input };
+  };
+  const THROUGH = WORK_KINDS.filter(goesOnTalking);
+
+  test('all of it but the work on the soil', () => {
+    expect(WORK_KINDS.filter((kind) => !goesOnTalking(kind))).toEqual(['tilling', 'planting', 'harvesting', 'watering']);
+  });
+
+  test.each(THROUGH.flatMap((kind) => [[kind, 'accepts'] as const, [kind, 'is accepted'] as const]))('%s: who %s stays at it, and the other comes', (kind, how) => {
+    const t = atWork({ kind });
+    const before = { ...t.player(t.worker).facing };
+    expect(how === 'accepts' ? t.accept('p:4', t.worker) : t.accept(t.worker, 'p:4')).toBe('done');
+    t.pass(1);
+    const { doing, left } = t.player(t.worker).crafting as { doing: string; left: number };
+    expect([doing, t.talk().state()?.state, !!t.player('p:4').pathfinding, t.over()]).toEqual([kind, 'accepted', true, []]);
+    // What it takes goes on being done: it is over by itself in its time, or the time left has gone down.
+    t.pass(1);
+    const later = t.player(t.worker).crafting as { left: number; done: number } | undefined;
+    if (later && later.left !== undefined && left !== undefined) expect(later.left).not.toBe(left);
+    for (let i = 0; i < 60 && t.talk()?.state()?.state === 'accepted'; i++) t.pass(1);
+    expect(t.talk().state()?.state).toBe('talking');
+    expect(t.over()).not.toContain('talking');
+    const [me, them] = [t.player(t.worker), t.player('p:4')];
+    if (workOf(me)) expect([me.position, me.facing]).toEqual([t.at, before]);
+    expect(Math.hypot(me.position.x - them.position.x, me.position.y - them.position.y)).toBeLessThan(1.5);
+  });
+
+  test.each(THROUGH)('%s: its end is told during the talk, which goes on', (kind) => {
+    const t = atWork({ kind, near: true });
+    expect(t.accept('p:4', t.worker)).toBe('done');
+    t.pass(1);
+    expect(t.talk().state()?.state).toBe('talking');
+    for (let i = 0; i < 3000 && workOf(t.player(t.worker)); i++) {
+      if (i % 30 === 0) t.input('finishSendingMessage', { playerId: 'p:4', conversationId: t.talk().id, timestamp: 1000 + i * 1000 });
+      for (const p of t.game.world.players.values()) if (p.hunger && p.energy) [p.hunger.value, p.energy.value] = [90, 90];
+      t.pass(1);
+    }
+    expect([workOf(t.player(t.worker)), t.over().length, t.talk()?.state()?.state]).toEqual([undefined, 1, 'talking']);
+    expect(t.over()).not.toContain('talking');
+  });
+
+  test.each(THROUGH)('%s: both at work talk if they are next to each other, and else the yes is refused and the invite stays', (kind) => {
+    const near = atWork({ kind, near: true, busy: true });
+    expect(near.accept('p:4', near.worker)).toBe('done');
+    near.pass(1);
+    expect([near.talk().state()?.state, workOf(near.player('p:4')), workOf(near.player(near.worker))]).toEqual(['talking', 'fishing', kind]);
+    const far = atWork({ kind, busy: true });
+    expect(far.accept('p:4', far.worker)).toMatch(/bothStay/);
+    far.pass(1);
+    expect([far.talk().state()?.state, workOf(far.player('p:4')), workOf(far.player(far.worker))]).toEqual(['invited', 'fishing', kind]);
+  });
+
+  // The conversation is the first thing that the engine makes here, so its id is known before it is there.
+  test.each(WORK_KINDS)('%s, an invite and a yes in one queue: the replay has them at work, or not, as the engine does', async (kind) => {
+    const [, start, work] = CASES[WORKS[kind].input].find(([, , , answer]) => answer === 'done')!;
+    const worker = work[1].playerId as string;
+    for (const [from, to] of [[worker, 'p:4'], ['p:4', worker]]) {
+      const world = startWorld(start);
+      for (const [i, p] of world.saved.players.entries()) if (p.id !== worker) p.position = { x: 2 * i, y: 0 };
+      world.saved.players.push({ ...structuredClone(world.saved.players.find((p) => p.id === 'p:3')!), id: 'p:4', human: 'human p:4', position: FAR });
+      const invite: Input = ['startConversation', { playerId: from, invitee: to }];
+      const accept: Input = ['acceptInvite', { playerId: to, conversationId: `c:${world.saved.nextId}` }];
+      const r = await bothFrom(world, meadow(start), [work, invite, accept]);
+      expect(r.answers).toEqual(['done', 'done', 'done']);
+      const at = (players: any[]) => workOf(players.find((p) => p.id === worker));
+      // Work on the soil is ended by the engine's next tick, which the replay does not wait for.
+      const engine = goesOnTalking(kind) ? r.engine.players : r.later(100).saved.players;
+      expect([at(engine), at(r.replayed.players)]).toEqual(goesOnTalking(kind) ? [kind, kind] : [undefined, undefined]);
+    }
+  });
+
+  test.each(WORK_KINDS.filter((kind) => !goesOnTalking(kind)))('%s ends as they accept, as before', (kind) => {
+    const t = atWork({ kind });
+    t.accept('p:4', t.worker);
+    t.pass(1);
+    expect([workOf(t.player(t.worker)), t.over()]).toEqual([undefined, ['talking']]);
   });
 });

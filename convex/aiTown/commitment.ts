@@ -15,7 +15,7 @@ import { SEATING_KINDS } from './seating';
 import { Craft, workOf } from './crafting';
 import { isFood } from './foods';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
-import { WORK_KINDS, WorkKind, eachWork } from './works';
+import { WORK_KINDS, WorkKind, eachWork, goesOnTalking } from './works';
 
 /** Longest reason a player can give with --because. */
 export const MAX_BECAUSE = 120;
@@ -157,6 +157,10 @@ export function activityOf(opts: {
   const c = opts.commitment;
   const told = opts.told ?? 'you';
   const because = c?.because ? { because: c.because } : {};
+  // Work that goes on through a talk is told with it, for the reason they gave for that; else for the one given with the invite.
+  const at = opts.working && goesOnTalking(opts.working) ? opts.working : undefined;
+  const alongside = (text: string) => (at ? `${at}, ${text}` : text);
+  const whyTalk = c?.kind === 'invite' || (at && c?.kind === WORK_COMMITMENTS[at]) ? because : {};
   if (opts.fainted) return { kind: 'fainted', text: 'fainted' };
   if (opts.asleep) return { kind: 'asleep', text: `asleep ${opts.asleep}`, ...(c?.kind === 'sleep' ? because : {}) };
   // A talk across the board is told beside it, as the conversation.
@@ -165,24 +169,26 @@ export function activityOf(opts: {
     // The reason given with the invite carries into the conversation it led to.
     return {
       kind: 'talking',
-      text: `talking with ${listOf(opts.talkingWith)}`,
-      ...(c?.kind === 'invite' ? because : {}),
+      text: alongside(`talking with ${listOf(opts.talkingWith)}`),
+      ...whyTalk,
     };
   }
   if (opts.canReplyTo) {
     return {
       kind: 'talking',
-      text:
+      text: alongside(
         told === 'you'
           ? `finishing a conversation: ${opts.canReplyTo} has left, and you can still reply`
           : `finishing a conversation with ${opts.canReplyTo}`,
+      ),
     };
   }
   if (opts.meeting?.length) {
     return {
       kind: 'talking',
-      text: `walking over to talk with ${listOf(opts.meeting)}`,
-      ...(c?.kind === 'invite' ? because : {}),
+      // Who is at work stays there, and the other comes to them.
+      text: at ? `${at}, and ${listOf(opts.meeting)} is walking over to talk with ${told === 'you' ? 'you' : 'them'}` : `walking over to talk with ${listOf(opts.meeting)}`,
+      ...whyTalk,
     };
   }
   if (opts.joining) {
@@ -190,12 +196,12 @@ export function activityOf(opts: {
     const group = `${listOf(j.names)}`;
     return {
       kind: j.invited ? 'talking' : 'joining',
-      text: j.waiting ? `waiting for ${group} to welcome ${told === 'you' ? 'you' : 'them'}` : j.invited ? `walking over to talk with ${group}` : `joining ${group}`,
-      ...(c?.kind === 'join' ? because : {}),
+      text: j.waiting ? alongside(`waiting for ${group} to welcome ${told === 'you' ? 'you' : 'them'}`) : j.invited ? `walking over to talk with ${group}` : `joining ${group}`,
+      ...(c?.kind === 'join' ? because : whyTalk),
     };
   }
   if (opts.invited) {
-    return { kind: 'inviting', text: `waiting for ${opts.invited}'s answer`, ...(c?.kind === 'invite' ? because : {}) };
+    return { kind: 'inviting', text: alongside(`waiting for ${opts.invited}'s answer`), ...whyTalk };
   }
   if (opts.eating) {
     const what = c?.kind === 'eat' && c.label ? c.label : 'a berry bush';

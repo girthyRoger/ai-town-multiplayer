@@ -2,7 +2,7 @@
 // (town-ryd.5, town-r1r.3), and baking bread from flour and water at an oven (town-ryd.6; its rules are in recipes.ts). And
 // fishing, which makes raw fish of nothing but time (town-8lk.1; fishing.ts), and cutting a tree down for its wood
 // (town-8lk.2; chopping.ts). And cooking fish at a fire pit (town-8lk.4; recipes.ts too). Each is an activity as tilling is (farming.ts): one at a time, ended by walking,
-// stopping, talking, fainting or sleep, and its end is told.
+// stopping, fainting or sleep, and its end is told; a talk does not end it (works.ts).
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
 // answers before the engine has applied the command) decide in the same way.
@@ -21,7 +21,7 @@ import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef, ThingState } from './things';
 import { wearByMaking, wornOutAt } from './upkeep';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
-import { Make, WORKS, eachWork, isWork } from './works';
+import { Make, WORKS, eachWork, goesOnTalking, isWork } from './works';
 
 export const WINDMILL = 'windmill';
 /** Where wheat is ground: what stands in a mill of a character's own (town-r1r.3), and a windmill, on a map that has one. */
@@ -88,6 +88,11 @@ export type Work = FarmWork | Craft;
 /** The work a player is at, if any: how it is told, and what others see. */
 export const workOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] }; crafting?: { doing: Craft } }): Work | undefined =>
   farmWorkOf(p) ?? p.crafting?.doing;
+/** The work a player is at that a talk does not end, if any: they stay where they are for as long as they are at it. */
+export const workThroughTalk = (p: Parameters<typeof workOf>[0]): Work | undefined => {
+  const work = workOf(p);
+  return work && goesOnTalking(work) ? work : undefined;
+};
 
 /** What others are told a player is at, besides eating at a bush: work, or eating what is carried (foods.ts). */
 export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?: number; food?: string } }) =>

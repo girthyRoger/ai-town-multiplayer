@@ -31,7 +31,8 @@ import {
 } from './conversationState';
 import { messageEvents } from './perception';
 import { creditMessage } from './social';
-import { meetingPlan, meetingTime, shortestWalk } from './meeting';
+import { GoesOn, meetingPlan, meetingTime, shortestWalk, walkBeside } from './meeting';
+import { workThroughTalk } from './crafting';
 import { tablemates } from './seating';
 import { mustStaySeated } from './draughts';
 import {
@@ -68,6 +69,39 @@ export const QUIET_END_TEXT = 'Nobody spoke for two minutes, so the conversation
 
 /** Near enough to talk without walking: next to each other, or at the same table (town-7lw.1). */
 export const closeEnough = (a: Pick<Player, 'position' | 'seat'>, b: Pick<Player, 'position' | 'seat'>) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b);
+
+/** Whether someone is not to be moved or turned for a talk: they are on a chair (town-7lw.1), or at work that goes on through it. */
+const staysPut = (p: Player) => !!p.seat || !!workThroughTalk(p);
+
+type Stands = { id: string; position: Point };
+type Meets = Stands & Pick<Player, 'seat' | 'tilling' | 'farming' | 'crafting'>;
+/**
+ * How two come together once an invite is accepted. `here`: they are near enough already. `steps`: the longer walk; both walk, but for
+ * who goes on with their work (`goesOn`): the other comes to them.
+ */
+export type Meeting =
+  | { ok: true; here?: true; steps: number; goesOn: GoesOn }
+  // Why not: both are at work that keeps them where they are; there is no free place beside the one who is; or no way between them.
+  | { ok: false; reason: 'bothStay' | 'noRoom' | 'noWay' };
+
+/** The rule for it, for the engine and the player API alike. `everyone`: in the town. */
+export function planMeeting(map: Parameters<typeof meetingPlan>[0], inviter: Meets, invitee: Meets, everyone: Iterable<Stands>): Meeting {
+  const goesOn = [inviter, invitee].flatMap((p) => {
+    const doing = workThroughTalk(p);
+    return doing ? [{ playerId: p.id, doing }] : [];
+  });
+  if (closeEnough(inviter, invitee)) return { ok: true, here: true, steps: 0, goesOn };
+  if (goesOn.length > 1) return { ok: false, reason: shortestWalk(map, inviter.position, invitee.position) ? 'bothStay' : 'noWay' };
+  if (!goesOn.length) {
+    const plan = meetingPlan(map, inviter.position, invitee.position);
+    return plan ? { ok: true, steps: plan.steps, goesOn } : { ok: false, reason: 'noWay' };
+  }
+  const [stays, walks] = goesOn[0].playerId === inviter.id ? [inviter, invitee] : [invitee, inviter];
+  const walk = walkBeside(map, walks.position, stays.position, positionsBut(everyone, walks.id));
+  if (walk) return { ok: true, steps: walk.steps, goesOn };
+  return { ok: false, reason: shortestWalk(map, walks.position, stays.position) ? 'noRoom' : 'noWay' };
+}
+const positionsBut = (everyone: Iterable<Stands>, id: string) => [...everyone].filter((p) => p.id !== id).map((p) => p.position);
 
 /** Someone who stopped between two cells steps onto the nearest free one. */
 function stepOntoCell(game: Game, now: number, player: Player, conversationId: string) {
@@ -206,9 +240,9 @@ export class Conversation {
         const floorPos1 = { x: Math.floor(player1.position.x), y: Math.floor(player1.position.y) };
         const p1Candidates = neighbors(floorPos1).filter((p) => !blocked(game, now, p, player1.id));
         p1Candidates.sort((a, b) => distance(a, player2.position) - distance(b, player2.position));
-        // Someone on a chair stays on it (town-7lw.1): only one who stands beside it steps onto a cell.
-        if (player1.seat || player2.seat) {
-          for (const p of [player1, player2]) if (!p.seat) stepOntoCell(game, now, p, this.id);
+        // Someone on a chair stays on it (town-7lw.1), and someone at work where they are: only one who stands beside them steps onto a cell.
+        if (staysPut(player1) || staysPut(player2)) {
+          for (const p of [player1, player2]) if (!staysPut(p)) stepOntoCell(game, now, p, this.id);
         } else if (p1Candidates.length > 0) {
           const p1Candidate = p1Candidates[0];
 
@@ -285,10 +319,10 @@ export class Conversation {
     // Orient the two players towards each other if they're not moving.
     if (member1.status.kind === 'participating' && member2.status.kind === 'participating') {
       const v = normalize(vector(player1.position, player2.position));
-      if (!player1.pathfinding && !player1.seat && v) {
+      if (!player1.pathfinding && !staysPut(player1) && v) {
         player1.facing = v;
       }
-      if (!player2.pathfinding && !player2.seat && v) {
+      if (!player2.pathfinding && !staysPut(player2) && v) {
         player2.facing.dx = -v.dx;
         player2.facing.dy = -v.dy;
       }
@@ -321,7 +355,7 @@ export class Conversation {
     for (const id of this.participants.keys()) {
       const p = game.world.players.get(id);
       const v = p && normalize(vector(p.position, centre));
-      if (p && !p.pathfinding && !p.seat && v) p.facing = v;
+      if (p && !p.pathfinding && !staysPut(p) && v) p.facing = v;
     }
   }
 
@@ -354,6 +388,8 @@ export class Conversation {
     if (player.seat && this.state()?.state !== 'accepted') {
       return;
     }
+    // Someone at work waits for it there, and then for the other to come.
+    if (workThroughTalk(player)) return;
 
     // Keep moving towards the other player: a walk of the player's own goes on (an inviter's
     // while the invite waits; an accept cancels both players' walks).
@@ -369,9 +405,11 @@ export class Conversation {
   // Where a player walking over heads next, on the shortest walk between the two (town-6wn).
   // After the accept both meet halfway, on cells next to each other; it is planned from the
   // inviter's side, so both take the same way round an obstacle. Before it, the inviter walks
-  // towards the invitee: halfway when far, else next to them. Null when there is no way.
+  // towards the invitee: halfway when far, else next to them. To someone who goes on with their work the other goes all the way.
+  // Null when there is no way.
   walkOverTo(game: Game, player: Player, other: Player): Point | null {
     if (this.state()?.state === 'accepted') {
+      if (workThroughTalk(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
       const inviter = this.creator === player.id ? player : other;
       const invitee = inviter === player ? other : player;
       const plan = meetingPlan(game.worldMap, inviter.position, invitee.position);
@@ -492,18 +530,15 @@ export class Conversation {
     // They meet on the shortest walk between them, given the time that walk needs (town-6wn).
     // Two players who can't reach each other at all can't accept (the player API says so first).
     const inviter = game.world.players.get(this.creator);
+    const plan = inviter && planMeeting(game.worldMap, inviter, player, game.world.players.values());
     // Someone on a chair gets up for it, unless the two can talk from where they are (town-7lw.1).
-    const here = !!inviter && closeEnough(inviter, player);
-    if (inviter && !here) {
+    if (plan && !(plan.ok && plan.here)) {
       // Nobody is got up from a game of draughts (town-7lw.2).
       const playing = mustStaySeated(game.world.draughts.values(), inviter.id, player.id);
       if (playing) throw new Error(`${playing} is playing draughts and can't walk over`);
+      if (!plan.ok) throw new Error(`${player.id} can't meet ${inviter.id}: ${plan.reason}`);
       inviter.standUp(game);
       player.standUp(game);
-    }
-    const plan = inviter && !here ? meetingPlan(game.worldMap, inviter.position, player.position) : undefined;
-    if (inviter && !here && !plan) {
-      throw new Error(`${player.id} can't reach ${inviter.id}: no way to walk between them`);
     }
     this.meetBy = now + meetingTime(plan?.steps ?? 0);
     member.status = { kind: 'walkingOver' };
@@ -517,7 +552,7 @@ export class Conversation {
       }
     }
     game.recordEvent(
-      { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id, ...(here ? { here: true } : {}) },
+      { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id, ...(plan?.here ? { here: true } : {}), ...(plan?.goesOn.length ? { goesOn: plan.goesOn } : {}) },
       [this.creator],
     );
     // An invite into a group waiting for their answer closes too (town-a4x.8).
@@ -916,7 +951,8 @@ export const conversationInputs = {
         // TODO: pass it back to the client for them to show an error.
         throw new Error(error);
       }
-      player.commitment = {
+      // Someone who goes on with their work does so for the reason they gave for that.
+      if (!workThroughTalk(player)) player.commitment = {
         kind: 'invite',
         since: now,
         ...(args.label ? { label: args.label } : {}),

@@ -504,6 +504,23 @@ export function mineRefusal(plan: No<MinePlan> | { reason: 'already' | 'talking'
   }
 }
 
+/**
+ * Why an invite of `w` can't be accepted for now, work going on through a talk (conversation.ts, planMeeting; group.ts, joinsFromWork). `mine`:
+ * what I am at; `theirs`: what they are at, if I see it. The invite stays open.
+ */
+export function meetingRefusal({ reason, mine, theirs }: { reason: 'bothStay' | 'noRoom' | 'outsideRing'; mine?: string; theirs?: string }, w: string): string {
+  switch (reason) {
+    case 'bothStay':
+      return theirs
+        ? `You can't accept ${w}'s invite: you are ${mine} and ${w} is ${theirs}, too far apart to talk. One of you has to stop and walk over: town stop, then town accept ${w}.`
+        : `You can't accept ${w}'s invite: you are ${mine}, and ${w} can't come over now. To walk over yourself: town stop, then town accept ${w}.`;
+    case 'noRoom':
+      return `You can't accept ${w}'s invite yet: there is no free place beside ${mine ? 'you' : w} to talk from. The invite stays open: town accept ${w} once there is.`;
+    case 'outsideRing':
+      return `You can't join ${w}'s conversation: you are ${mine}, and would have to walk over. town stop, then town accept ${w}.`;
+  }
+}
+
 export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
     case 'already':
