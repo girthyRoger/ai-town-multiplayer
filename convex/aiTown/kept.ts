@@ -72,7 +72,7 @@ export function changeKept(kept: KeptFor, character: string, change: Partial<Kep
 
 export const keptItems = (kept: KeptFor, character: string | undefined): Carrying[] => (character === undefined ? undefined : kept.get(character)?.items) ?? [];
 
-/** Goods are kept for a character, put together with those of the kind there; a tool by itself, as each has its own wear (tally.ts). */
+/** Goods are kept for a character, put together with those of the kind there; a tool or a piece of furniture by itself, as each has its own wear (tally.ts). */
 export const keepGoods = (kept: KeptFor, character: string, goods: Carrying) => changeKept(kept, character, { items: addTo(keptItems(kept, character), goods) });
 
 /** Coins are kept for a character who is away, of the chapter running (its `chapterId`). */

@@ -12,6 +12,8 @@ import { placedId } from '../aiTown/placed';
 import { grabRefusal } from '../aiTown/refusals';
 import { stackKindOf, shown, told, toldTo } from '../aiTown/stacks';
 import type { ThingDef } from '../aiTown/things';
+import { wearCarried } from '../aiTown/upkeep';
+import { wearWord } from '../aiTown/wear';
 import { FURNITURE_CONTRACT, knows } from '../contract';
 import { CarryState, WorldPlayer, answered, carryState, dropHint, loadPlayer, meAfter, refuseIfFainted, sendInput } from '../playerApi';
 import { keepWorldAlive } from '../world';
@@ -58,10 +60,10 @@ export async function grabPlaced(ctx: MutationCtx, contract: string | undefined,
   }
   await keepWorldAlive(ctx, worldStatus);
   await sendInput(ctx, worldStatus, 'takeUp', { playerId: mine.id, piece: kind, at: plan.id, answered: answered(mine, kind, 1) });
-  const piece = { kind, count: 1 };
+  const piece = { kind, count: 1, ...wearCarried(world.things, plan.id) };
   if (plan.keptFor) {
     const { carrying } = mine;
     return { kind, taken: 1, ...toldTo(contract, piece), left: 0, from: 'its place', keptFor: plan.keptFor.name, holding: carrying ? shown(carrying, contract) : null, text: keptForText(kind, plan.keptFor.name) };
   }
-  return { kind, taken: 1, ...toldTo(contract, piece), left: 0, from: 'its place', holding: shown(piece, contract), text: takenUpText(kind) };
+  return { kind, taken: 1, ...toldTo(contract, piece), left: 0, from: 'its place', holding: shown(piece, contract), text: takenUpText(kind, wearWord(piece.wear)) };
 }

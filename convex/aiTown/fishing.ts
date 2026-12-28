@@ -12,7 +12,7 @@
 import type { Actor } from './actor';
 import { chance } from './chance';
 import { thingsInReach } from './containers';
-import type { Seeded } from './crafting';
+import type { Fishing } from './crafting';
 import { FISHING_SPOT } from './reach';
 import { Carrying, RAW_FISH, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
@@ -34,10 +34,10 @@ export function nextCatch(seed: number): { left: number; seed: number } {
   return { left: Math.min(CATCH.most, Math.max(CATCH.least, time)), seed: b.seed };
 }
 
-/** The same for someone fishing in the mood they began in (workSpeed.ts): the wait and its limits alike. */
+/** The same for someone fishing in the mood they began in (workSpeed.ts): the wait and its limits alike. `wait`: as it is in a neutral one. */
 export function waitForFish(seed: number, how: InSpirits) {
   const next = nextCatch(seed);
-  return { seed: next.seed, ...timed(next.left, how) };
+  return { seed: next.seed, wait: next.left, ...timed(next.left, how) };
 }
 
 /** Why the arms can't take another raw fish. */
@@ -62,8 +62,8 @@ export function planFish(things: ThingDef[], who: Actor, fisherOf: (thingId: str
   return problem ? { ok: false, reason: problem, holding: who.carrying! } : { ok: true, thing };
 }
 
-/** Fishes on for `dt` of game time. Returns why it is over, or undefined while it goes on. */
-export function workFish(things: ThingDef[], who: Actor, work: Seeded, dt: number): 'gone' | 'armsFull' | 'otherKind' | undefined {
+/** Fishes on for `dt` of game time. `caught`: a fish is, that took so long at the usual speed. Returns why it is over, or undefined while it goes on. */
+export function workFish(things: ThingDef[], who: Actor, work: Fishing, dt: number, caught: (ms: number) => void = () => {}): 'gone' | 'armsFull' | 'otherKind' | undefined {
   if (!thingsInReach(things, who, (kind) => kind === FISHING_SPOT).some((t) => t.id === work.thingId)) return 'gone';
   for (let time = dt; ; ) {
     const problem = noRoom(who.carrying);
@@ -75,6 +75,7 @@ export function workFish(things: ThingDef[], who: Actor, work: Seeded, dt: numbe
     time -= work.left;
     who.carrying = together(RAW_FISH, who.carrying, { count: 1 });
     work.done += 1;
+    caught(work.wait ?? CATCH.mean);
     Object.assign(work, waitForFish(work.seed, work));
   }
 }

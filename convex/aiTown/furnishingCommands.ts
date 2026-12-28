@@ -6,7 +6,8 @@ import { PlacePlan, placeRefusal, planPlace, planTakeUp, takeUpRefusal } from '.
 import { addPlaced, placedId, removePlaced } from './placed';
 import { putAway } from './putAway';
 import { grabRefusal } from './refusals';
-import { careFor } from './upkeep';
+import { isStore } from './stores';
+import { careFor, setWearCarried, wearCarried } from './upkeep';
 
 /** What a piece is taken up from: all that says whether it can be. */
 export const aroundPieces = ({ things, world: { placed, stores, clock, allowed, jobs, things: states }, players }: Pick<Town, 'things' | 'world' | 'players'>) => ({
@@ -33,10 +34,11 @@ export const furnishingCommands = {
     },
     apply: (town, { playerId }, { kind, x, y, area }) => {
       const who = town.playerOf(playerId)!;
-      delete who.carrying;
       // In another's building it says itself whose it is.
       const isHost = town.world.placed.get(area)?.owner?.character === who.human;
-      addPlaced(town.world, { kind, x, y, area, ...(isHost ? {} : { owner: { character: who.human!, name: town.nameOf(playerId) } }) });
+      const piece = addPlaced(town.world, { kind, x, y, area, ...(isHost ? {} : { owner: { character: who.human!, name: town.nameOf(playerId) } }) });
+      setWearCarried(town.world.things, piece.id, who.carrying!);
+      delete who.carrying;
       careFor(town.world.placed, area);
       // Whoever stands there is moved aside, by the engine (command.ts).
       town.rejoin('putUp');
@@ -47,7 +49,7 @@ export const furnishingCommands = {
   takeUp: aimedAtOnce({
     args: { playerId: v.string(), piece: v.string() },
     // A chest is taken up empty, or taken out with what is in it.
-    stores: (town) => town.things.filter((t) => t.kind === 'chest').map((t) => t.id),
+    stores: (town) => town.things.filter((t) => isStore(t.kind)).map((t) => t.id),
     plan: (town, { playerId, piece }) => {
       const hands = handsOf(town, playerId);
       return hands.ok ? planTakeUp(aroundPieces(town), hands.who, piece) : hands;
@@ -60,8 +62,9 @@ export const furnishingCommands = {
         return happened;
       }
       // What was asked for a night in it, if it is a bed, is forgotten with it.
+      const worn = wearCarried(town.world.things, id);
       removePlaced(town.world, id);
-      town.playerOf(playerId)!.carrying = { kind, count: 1 };
+      town.playerOf(playerId)!.carrying = { kind, count: 1, ...worn };
       careFor(town.world.placed, area);
       town.rejoin('opened');
     },

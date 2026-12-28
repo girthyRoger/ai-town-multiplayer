@@ -1,5 +1,5 @@
 import { FASTENS, stageOf } from '../convex/aiTown/building';
-import { BUILDS, spotsOf } from '../convex/aiTown/builds';
+import { BUILDS, floorAt } from '../convex/aiTown/builds';
 import { STOVE } from '../convex/aiTown/fires';
 import type { Faces } from '../convex/aiTown/fittings';
 import type { Placed } from '../convex/aiTown/placed';
@@ -41,9 +41,10 @@ export function materialsOf({ brought, done }: NonNullable<Placed['site']>): { w
 /** The way that a chair is turned: as its place in the room is, to the table there. */
 export function facingOf(placed: ReadonlyMap<string, Placed>, { x, y, area }: Pick<Placed, 'x' | 'y' | 'area'>): Faces | undefined {
   const building = area === undefined ? undefined : placed.get(area);
-  if (building?.room === undefined) return undefined;
-  const corner = slotCorner(building.room);
-  return spotsOf(building.kind).find(({ at }) => corner.x + at[0] === x && corner.y + at[1] === y)?.faces;
+  const floor = building && floorAt(building, { x, y });
+  if (!floor) return undefined;
+  const corner = slotCorner(floor.slot);
+  return floor.layout.spots.find(({ at }) => corner.x + at[0] === x && corner.y + at[1] === y)?.faces;
 }
 
 /** The one building of the map's own (data/places.ts), which the page draws, as how it looks changes. */

@@ -10,6 +10,9 @@ export type WearWord = 'nearly worn out' | 'worn out';
 /** How something is told to have worn; undefined: nothing is said of it. */
 export const wearWord = (wear = 0): WearWord | undefined => (wear >= WORN_OUT ? 'worn out' : wear >= NEARLY_WORN_OUT ? 'nearly worn out' : undefined);
 
+/** How the most worn of some goods is told to have worn; undefined: nothing is said of any. */
+export const worstWord = (goods: Iterable<{ wear?: number }>) => wearWord(Math.max(0, ...[...goods].map(({ wear = 0 }) => wear)));
+
 /** A thing that is worn out, or the building that it is in, serves nobody until it is repaired (town-beo.5). */
 export const wornOutText = (of: 'thing' | 'building', kind: string) =>
   of === 'thing' ? `This ${kind} is worn out: it wants repair.` : `This building is worn out: until it is repaired, from outside, nothing in it can be used.`;

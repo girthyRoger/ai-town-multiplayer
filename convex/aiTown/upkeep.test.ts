@@ -85,7 +85,7 @@ describe('the numbers', () => {
       millstone: { takes: { plank: 10 }, tool: 'hammer' },
       oven: { takes: { plank: 10 }, tool: 'hammer' },
     });
-    expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'straw bed', 'lean-to', 'counter', 'fireplace', 'bed', 'chest', 'table', 'chair', 'candlestick', 'potted plant']);
+    expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'straw bed', 'lean-to', 'counter', 'fireplace']);
     // Whatever goods are made at wears, but for a fire on the ground.
     for (const { at } of Object.values(RECIPES)) if (at && at !== 'fire pit') expect([at, !!repairOf(at)]).toEqual([at, true]);
     expect(UNUSED).toEqual({ workbench: { ms: 3 * DAY_MS, now: 'anyones' }, building: { ms: 7 * DAY_MS, now: 'abandoned' } });
@@ -220,7 +220,7 @@ describe('what players built wears as it is used (town-beo.5)', () => {
     const bed = addPlaced({ placed }, { kind: 'bed', ...spot, area: BAKERY });
     const t = town([person('p:1', spot.x + 1, spot.y, { human: BRAM.character, inside: BAKERY, energy: { value: 5 } })], { placed });
     expect(t.attempt('sleep', { playerId: 'p:1' })).toBe('done');
-    expect([t.p('p:1').sleep?.thingId, t.wear(BAKERY), t.wear(bed.id), t.row(BAKERY)!.idleFor]).toEqual([bed.id, 1, 0, 0]);
+    expect([t.p('p:1').sleep?.thingId, t.wear(BAKERY), t.row(BAKERY)!.idleFor]).toEqual([bed.id, 1, 0]);
   });
 
   test('time alone wears nothing', () => {

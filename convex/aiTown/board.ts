@@ -1,7 +1,7 @@
 // The board (town-3fb.6): the town writes up on it how many coins each character has, or good days, if those are what
 // counts in the chapter (town-3fb.17: then nobody's coins are on it), once a town day,
 // when morning comes, and at a chapter's start and end. Told only by `town read` next to it, in
-// sections: the standings first, then the chapter's debts (town-g8u.5) and jobs (town-g8u.22), then what characters put up
+// sections: the standings first, then who has which trade (town-3fb.21), the chapter's debts (town-g8u.5) and jobs (town-g8u.22), then what characters put up
 // there themselves (notices.ts). Each is a row of SECTIONS.
 //
 // The engine says when it is written and what those in the town hold then; the rest, those away, comes
@@ -14,8 +14,8 @@
 import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
-import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, dayOf, goodDaysOf, goodDaysText, goodTimeAway, hasVisited, loadChapter, wasIn } from './chapter';
+import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, PRACTICE_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, dayOf, goodDaysOf, goodDaysText, goodTimeAway, hasVisited, loadChapter, practiceAway, wasIn } from './chapter';
 import type { Clock } from './clock';
 import { CounterAt, CountersSection, countersSection } from './counterWords';
 import { BoardDebt, boardDebtValidator } from './debt';
@@ -28,6 +28,7 @@ import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notice
 import { cellText } from './cells';
 import { capital } from './names';
 import type { SerializedPlayer } from './player';
+import { BoardTrade, Practice, boardTradeValidator, tradeLines, tradeValidator } from './practice';
 
 export const BOARD = 'board';
 /** Where a character's books are read (town-0jt.2): what is in them is books.ts's. */
@@ -52,16 +53,17 @@ export type Standing = Infer<typeof standingValidator>;
 
 // The `boards` row of a world.
 // `debts`: the chapter's, in the order they are told (town-g8u.5); absent: there are none. `jobs`: likewise (town-g8u.22).
-export const boardFields = { asOf: asOfValidator, standings: v.array(standingValidator), debts: v.optional(v.array(boardDebtValidator)), jobs: v.optional(v.array(boardJobValidator)) };
+// `trades`: everyone's, in the order of their names, in a chapter in which there are trades (town-3fb.21).
+export const boardFields = { asOf: asOfValidator, standings: v.array(standingValidator), debts: v.optional(v.array(boardDebtValidator)), jobs: v.optional(v.array(boardJobValidator)), trades: v.optional(v.array(boardTradeValidator)) };
 
 // Coins paid to someone away, which wait for them: in the chapter with this id (kept.ts).
 const waitingValidator = v.object({ character: v.string(), chapter: v.number(), coins: v.number() });
 export type Waiting = Infer<typeof waitingValidator>[];
 
-// The board being written up in a step: `held`, the coins of those in the town then, by character, and their good time, if that counts.
+// The board being written up in a step: `held`, the coins of those in the town then, by character, and their good time and trade, if there are those.
 export const boardWritingValidator = v.object({
   asOf: asOfValidator,
-  held: v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()) })),
+  held: v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()), trade: v.optional(tradeValidator) })),
   // The coins that waited then for those away (kept.ts).
   waiting: v.optional(v.array(waitingValidator)),
   debts: v.optional(v.array(boardDebtValidator)),
@@ -69,23 +71,38 @@ export const boardWritingValidator = v.object({
 });
 export type BoardWriting = Infer<typeof boardWritingValidator>;
 
-type Saved = { _id: string; name: string; coins?: number; goodTime?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
+type Saved = { _id: string; name: string; coins?: number; goodTime?: number; practice?: Practice; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
 
 /**
  * The saved characters with the coins that wait for them (town-g8u.3): among those they left with, if both are of one chapter.
- * Those they left with in an earlier one are gone, and what they have is what was paid to them in this one (town-r1r.4); so is their good time.
+ * Those they left with in an earlier one are gone, and what they have is what was paid to them in this one (town-r1r.4); so are their good time and trade.
  */
-export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'goodTime' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
+export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'goodTime' | 'practice' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
   characters.map((c) => {
     const more = waiting.find((w) => w.character === c._id);
     const left = c.chapter?.id ?? chapterId(NO_CHAPTER);
     if (!more || more.chapter < left) return c;
-    return more.chapter === left ? { ...c, coins: (c.coins ?? 0) + more.coins } : { ...c, coins: more.coins, goodTime: undefined, chapter: { id: more.chapter } };
+    return more.chapter === left ? { ...c, coins: (c.coins ?? 0) + more.coins } : { ...c, coins: more.coins, goodTime: undefined, practice: undefined, chapter: { id: more.chapter } };
   });
 
+/** Everyone who has been in the town, or with a chapter running or just ended, during it. */
+const countedIn = (characters: Saved[], held: BoardWriting['held'], chapter: Chapter, all = false) =>
+  characters.filter((c) => held.some((h) => h.character === c._id) || (chapter.state === 'none' || all ? hasVisited(c) : wasIn(chapter, c)));
+
+/** The trade that everyone of these has, by name, of those in the town and away; undefined: there are no trades. */
+export const tradesUp = (characters: Saved[], held: BoardWriting['held'], chapter: Chapter): BoardTrade[] | undefined =>
+  byGoodDays(chapter)
+    ? countedIn(characters, held, chapter)
+        .map((c) => {
+          const there = held.find((h) => h.character === c._id);
+          const { trade } = there ?? practiceAway(chapter, c) ?? {};
+          return { name: c.name, ...(trade ? { trade } : {}) };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : undefined;
+
 /**
- * Who has how many coins, or good days if those are what counts, most first; as many share a place, in order of name. Everyone who has been
- * in the town, or with a chapter running or just ended, during it.
+ * Who has how many coins, or good days if those are what counts, most first; as many share a place, in order of name.
  */
 export function standings(characters: Saved[], held: BoardWriting['held'], chapter: Chapter, all = false): Standing[] {
   const inTown = new Map(held.map((h) => [h.character, h]));
@@ -94,16 +111,15 @@ export function standings(characters: Saved[], held: BoardWriting['held'], chapt
     const there = inTown.get(c._id);
     return good ? goodDaysOf(there ? there.goodTime : goodTimeAway(chapter, c)) : there ? there.coins : coinsAway(chapter, c);
   };
-  const rows = characters
-    .filter((c) => inTown.has(c._id) || (chapter.state === 'none' || all ? hasVisited(c) : wasIn(chapter, c)))
+  const rows = countedIn(characters, held, chapter, all)
     .map((c) => ({ name: c.name, count: counted(c) }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   return rows.map(({ name, count }) => ({ place: rows.findIndex((r) => r.count === count) + 1, name, ...(good ? { goodDays: count } : { coins: count }) }));
 }
 
 const goodTimeIfAny = (goodTime: number | undefined) => (goodTime === undefined ? {} : { goodTime });
-export const heldNow = (players: Iterable<Pick<SerializedPlayer, 'human' | 'coins' | 'goodTime'>>): BoardWriting['held'] =>
-  [...players].flatMap((p) => (p.human ? [{ character: p.human, coins: p.coins ?? 0, ...goodTimeIfAny(p.goodTime) }] : []));
+export const heldNow = (players: Iterable<Pick<SerializedPlayer, 'human' | 'coins' | 'goodTime' | 'practice'>>): BoardWriting['held'] =>
+  [...players].flatMap((p) => (p.human ? [{ character: p.human, coins: p.coins ?? 0, ...goodTimeIfAny(p.goodTime), ...(p.practice?.trade ? { trade: p.practice.trade } : {}) }] : []));
 
 const boardOf = (db: DatabaseReader, worldId: Id<'worlds'>) =>
   db
@@ -120,7 +136,9 @@ export function everyonesCoins(characters: Saved[], held: BoardWriting['held'], 
 
 /** Writes the board up as a step is saved, once the coins of those who left in it are kept. */
 export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writing: BoardWriting, chapter: Chapter) {
-  const row = { worldId, asOf: writing.asOf, standings: standings(withWaiting(await db.query('characters').collect(), writing.waiting), writing.held, chapter), ...(writing.debts ? { debts: writing.debts } : {}), ...(writing.jobs ? { jobs: writing.jobs } : {}) };
+  const characters = withWaiting(await db.query('characters').collect(), writing.waiting);
+  const trades = tradesUp(characters, writing.held, chapter);
+  const row = { worldId, asOf: writing.asOf, standings: standings(characters, writing.held, chapter), ...(trades ? { trades } : {}), ...(writing.debts ? { debts: writing.debts } : {}), ...(writing.jobs ? { jobs: writing.jobs } : {}) };
   const was = await boardOf(db, worldId);
   if (was) await db.replace(was._id, row);
   else await db.insert('boards', row);
@@ -128,25 +146,28 @@ export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writi
 
 // One part of what is read: `text` says what it is, `lines` say it all in words.
 type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; byGoodDays?: true; standings: Standing[] };
+/** Everyone's trade, for those who want to buy or hire. */
+type TradesSection = { kind: 'trades'; text: string; lines: string[]; asOf: AsOf; trades: BoardTrade[] };
 // Of the chapter running, or the one that has ended until another starts (town-g8u.5).
 type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; debts: BoardDebt[] };
 /** Likewise, while there are any. */
 type JobsSection = { kind: 'jobs'; text: string; lines: string[]; asOf: AsOf; jobs: BoardJob[] };
 /**
  * Where a night in a bed can be paid for (town-mzt.3): whose house, how many beds there are and how many are free now, what the cheapest
- * costs, all of that in words, and the cell of the door; or, of a lean-to (`what`), its own first cell. `home`: the word for the home it is in.
+ * costs, all of that in words, and the cell of the door; or, of a lean-to (`what`), its own first cell. Of a home above a
+  * workshop, `what` is the workshop, and `upstairs` is set. `home`: the word for the home it is in.
  */
-export type BedToLet = { owner: string; price: number; beds: number; free: number; text: string; x: number; y: number; what?: string; home?: HomeWord };
+export type BedToLet = { owner: string; price: number; beds: number; free: number; text: string; x: number; y: number; what?: string; upstairs?: true; home?: HomeWord };
 type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: Array<Omit<BedToLet, 'text'>> };
 /** Those that anyone can take, as it is read; nothing while there are none. The words of hirers are in quotes among them, so it is marked as notices are. */
 export type JobsToTakeSection = { kind: 'jobsToTake'; text: string; lines: string[]; trust: 'untrusted'; jobs: BoardPost[] };
-export type Section = StandingsSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection;
+export type Section = StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection;
 
 /** What the sections are told from. */
 export type BoardOn = WrittenOn & { counters: CounterAt[] };
 /** And what the page is sent of it: what is at the counters it has a query for (convex/world.ts). */
 type WrittenOn = {
-  board: { asOf: AsOf; standings: Standing[]; debts?: BoardDebt[]; jobs?: BoardJob[] } | null;
+  board: { asOf: AsOf; standings: Standing[]; debts?: BoardDebt[]; jobs?: BoardJob[]; trades?: BoardTrade[] } | null;
   chapter: Chapter;
   clock: Clock | undefined;
   notices: NoticeTold[];
@@ -172,6 +193,17 @@ const AS_OF: Record<AsOf, (what: string) => string> = {
   start: (what) => `${what} as of the start of the chapter:`,
   end: (what) => `The chapter has ended. ${what} at its end:`,
   now: (what) => `${what} as of earlier today:`,
+};
+
+/** What the board says of trades; nothing where there are none to have. */
+const tradesSection = ({ board, chapter }: WrittenOn): TradesSection | undefined =>
+  board?.trades && byGoodDays(chapter) ? { kind: 'trades', text: TRADES_AS_OF[board.asOf], lines: tradeLines(board.trades), asOf: board.asOf, trades: board.trades } : undefined;
+
+const TRADES_AS_OF: Record<AsOf, string> = {
+  morning: 'Trades as of this morning:',
+  start: 'Trades as of the start of the chapter:',
+  end: "Trades at the chapter's end:",
+  now: 'Trades as of earlier today:',
 };
 
 const DEBTS_AS_OF: Record<AsOf, string> = {
@@ -225,7 +257,7 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
     ? {
         kind: 'beds',
         text: 'Beds to let, paid with town rent next to the bed:',
-        lines: beds.map(({ owner, text, x, y, what }) => `${capital(owner)}'s ${what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${text}`),
+        lines: beds.map(({ owner, text, x, y, what, upstairs }) => `${capital(owner)}'s ${upstairs ? `${what}, its door at` : what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${text}`),
         beds: beds.map(({ text: _, ...bed }) => bed),
       }
     : undefined;
@@ -234,6 +266,7 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
 // type in Section, and what it is told from in BoardOn, which `boardNow` and `countersNow` read.
 const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefined }> = [
   { since: COINS_CONTRACT, told: standingsSection },
+  { since: PRACTICE_CONTRACT, told: tradesSection },
   { since: DEALS_CONTRACT, told: debtsSection },
   { since: POSTS_CONTRACT, told: jobsToTakeSection },
   { since: JOBS_CONTRACT, told: jobsSection },
@@ -244,7 +277,7 @@ const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefine
 export const boardSections = (on: BoardOn, contract: string | undefined): Section[] => SECTIONS.filter((s) => knows(contract, s.since)).flatMap((s) => s.told(on) ?? []);
 
 /** What the town itself wrote up, which is what the page's panel of the board shows: it draws each of these kinds in its own way. */
-export function writtenUp(on: WrittenOn): Array<StandingsSection | DebtsSection | JobsToTakeSection | JobsSection> {
-  const [debts, toTake, jobs] = [debtsSection(on), jobsToTakeSection(on), jobsSection(on)];
-  return [standingsSection(on), ...(debts ? [debts] : []), ...(toTake ? [toTake] : []), ...(jobs ? [jobs] : [])];
+export function writtenUp(on: WrittenOn): Array<StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection> {
+  const [trades, debts, toTake, jobs] = [tradesSection(on), debtsSection(on), jobsToTakeSection(on), jobsSection(on)];
+  return [standingsSection(on), ...(trades ? [trades] : []), ...(debts ? [debts] : []), ...(toTake ? [toTake] : []), ...(jobs ? [jobs] : [])];
 }

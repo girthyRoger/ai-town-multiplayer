@@ -66,6 +66,7 @@ import { energyValidator } from './energy';
 import { healthValidator } from './health';
 import { townOf } from './command';
 import { Happened, follow } from './happenings';
+import { Practice, practiceValidator } from './practice';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
@@ -110,9 +111,9 @@ const gameStateDiff = v.object({
   ),
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
-  // Coins, good time, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
+  // Coins, good time, trade, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()), practice: v.optional(practiceValidator), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -198,7 +199,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; goodTime?: number; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  keptCoins: Array<{ character: string; coins: number; goodTime?: number; practice?: Practice; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
   /** Who has died since the last save (engine ids). */
   died = new Set<string>();
 
@@ -637,9 +638,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, goodTime, books, belt, chapter, needs } of diff.keptCoins ?? []) {
+    for (const { character, coins, goodTime, practice, books, belt, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, goodTime, chapter, belt, ...(books ? { books } : {}), ...needs });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, goodTime, practice, chapter, belt, ...(books ? { books } : {}), ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });

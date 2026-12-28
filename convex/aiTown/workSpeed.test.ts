@@ -13,6 +13,7 @@ import { tellEvent } from './eventLog';
 import { FeelingKind, Mood, MoodWord, freshMood, heading } from './mood';
 import { readyOven } from './oven.forTests';
 import { COLLAPSE_WAKE_AT, SLEEP_SPOTS, canGetUp } from './rest';
+import { WORKS } from './works';
 import { HEALTH_CONTRACT, WORK_SPEED_CONTRACT } from '../contract';
 
 const SHARES: Array<[MoodWord, number]> = [['happy', 0.75], ['content', 0.875], ['neutral', 1], ['low', 1.125], ['miserable', 1.25]];
@@ -72,6 +73,22 @@ describe('timed work goes by the mood it was begun in (town-eno.8)', () => {
       });
       expect([word, at]).toEqual([word, pieces.flatMap(() => [0, 1])]);
     }
+  });
+
+  test.each(WORK)('%s: every piece takes two thirds of the time in the hands of one whose trade it is, and counts for all of it (town-3fb.21)', (name, args, start, pieces, done) => {
+    const { trade } = Object.values(WORKS).find(({ input }) => input === name)!;
+    const t = start();
+    t.game.world.chapterNow = { state: 'running', id: 5, firstDay: 1, days: 168, score: 'goodDays' };
+    t.p('p:1').practice = { day: 1, trade, days: [{}] };
+    t.input(name, { playerId: 'p:1', ...args });
+    const at = pieces.flatMap((ms, i) => {
+      t.pass((ms * 2) / 3 - 1);
+      const before = done(t);
+      t.pass(1.5);
+      return [before - i, done(t) - i];
+    });
+    expect(at).toEqual(pieces.flatMap(() => [0, 1]));
+    expect(t.p('p:1').practice!.days).toEqual([{ [trade]: pieces.reduce((sum, ms) => sum + ms, 0) }]);
   });
 
   test('a job saved, or a command queued, before this takes the usual time, whatever the mood (criterion 5)', () => {

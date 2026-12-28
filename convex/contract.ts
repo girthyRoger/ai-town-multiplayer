@@ -134,7 +134,7 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // is a yes to theirs, and on the event `accepted` (who walks over, and who goes on with what), to any that knows the work: a CLI may ignore it.
 // Likewise a meal that goes on through a talk (town-eno.25), and the feeling `sharedMeal`, with `with`, the names.
 // Likewise how good a home is (town-eno.27): the feelings `plainHome`, `comfortableHome` and `fineHome`, and `home` on `inside` of look's `me` and
-// on a bed of the section `beds`, whose `lines` say it, as the `text` of a house in view does; and `state` and `burns` on a furnace that is lit.
+// on a bed of the section `beds`, whose `lines` say it, as the `text` of a house in view does; `upstairs` on such a bed, above the workshop that `what` names (town-1cf.2); and `state` and `burns` on a furnace that is lit.
 // 0.4.19 adds titles to notices (town-7wv): `title` and `renew` of `notice`, `title` in its reply and in the section `notices`, and `did` `renewed`.
 // The event kind `noticeEnding`, with `text`, and what `seen` says of the board (`board`, `trust`, and in its `text`) are told to a CLI from 0.4.18 on.
 // 0.4.20 adds rough shelter (town-4rn.19): the thing kinds `straw bed`, with the states `free` and `taken`, and `lean-to`, with `no straw` too, both told
@@ -158,9 +158,12 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
+// 0.4.28 adds better furniture, and its wear (town-eno.28): `iron bed`, `iron chest`, `iron lantern`, `copper hen` and `cushioned chair`, goods and thing kinds;
+// a placed iron bed is told to an older CLI as a `bed`, and an iron chest as a `chest`. `wear` on furniture, carried, placed, stored and offered, where it can be
+// `worn out` too, and `repair` among the `actions` of what is placed, are told to any CLI that is told of the wear of tools and of what stands.
 // Letting others place furniture in one's buildings (town-eno.31) has no addition of its own: `allow` and `disallow` take `furniture`, which any CLI may ask
 // for; `keptFor`, a name, on a piece that is taken out for whose it is and in the reply to `grab`; and the event kind `putAway`, with `text`, is told from 0.4.18 on.
-export const SERVED_CONTRACTS = ['0.4.26', '0.3.0', '0.2.1'];
+export const SERVED_CONTRACTS = ['0.4.29', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -229,6 +232,12 @@ export const POSTS_CONTRACT = '0.4.24';
 export const STAIRS_CONTRACT = '0.4.25';
 /** The contract that adds sitting at the table in a house (town-eno.23). */
 export const TABLE_CONTRACT = '0.4.26';
+/** The contract that adds trades: the work a character is quicker at (town-3fb.21). */
+export const PRACTICE_CONTRACT = '0.4.27';
+/** The contract that adds the better pieces of furniture (town-eno.28). */
+export const BETTER_FURNITURE_CONTRACT = '0.4.28';
+/** The contract that adds changing the terms of a job or a debt (town-g8u.24). */
+export const TERMS_CONTRACT = '0.4.29';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

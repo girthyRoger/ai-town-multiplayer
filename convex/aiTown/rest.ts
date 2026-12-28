@@ -13,6 +13,7 @@ import { Infer, v } from 'convex/values';
 import { Meter, storedLevel } from './needs';
 import { point } from '../util/types';
 import { Clock, timeOfDay } from './clock';
+import { isBed } from './furniture';
 import { inSpirits } from './workSpeed';
 import { SHELTER_CONTRACT, knows } from '../contract';
 
@@ -77,6 +78,9 @@ export const sleepValidator = v.object({
   ...inSpirits,
 });
 export type Sleep = Infer<typeof sleepValidator>;
+
+/** Where someone sleeps who lies down in a bed of a kind, or in none. */
+export const spotIn = (bed: { kind: string } | undefined) => (!bed ? 'ground' : isBed(bed.kind) ? 'bed' : bed.kind) as SleepSpotId;
 
 /** Where someone sleeps, as a CLI is told it: one from before rough shelter knows only the ground and a bed. */
 export const spotFor = (on: SleepSpotId, contract: string | undefined): SleepSpotId => (on === 'ground' || knows(contract, SHELTER_CONTRACT) ? on : 'bed');

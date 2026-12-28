@@ -14,7 +14,7 @@ import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
+import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
 import { BOOKS } from './aiTown/books';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
@@ -2348,12 +2348,24 @@ describe('the chapter (town-3fb.1)', () => {
     const page = async () => (await (worldState as any)._handler({ db: t.db }, { worldId: t.worldId })).standings;
     const all = [{ place: 1, name: 'Tess', goodDays: 34 }, { place: 2, name: 'Theo', goodDays: 0 }];
     expect(await page()).toEqual(all);
+    const mine = async (contract = PRACTICE_CONTRACT) => [(await t.as('Tess', look, { contract })).me.trade, (await t.as('Tess', character, { contract })).trade];
+    const none = { name: null, text: 'You have no trade yet.' };
+    expect(await mine()).toEqual([none, none]);
+    await t.patchPlayer('Tess', { practice: { day: 1, trade: 'baker', days: [{ baker: 40 * 60_000 }] } });
+    const baker = { name: 'baker', text: 'Your trade: baker.' };
+    expect([await mine(), await mine(POSTS_CONTRACT)]).toEqual([[baker, baker], [undefined, undefined]]);
+    for (const [i, name] of ['Tess', 'Theo'].entries()) await t.patchPlayer(name, { position: { x: 9 + i, y: 9 } });
+    const seen = async (contract: string) => (await t.as('Theo', look, { contract })).players.find((p: any) => p.name === 'Tess').trade;
+    expect([await seen(PRACTICE_CONTRACT), await seen(POSTS_CONTRACT)]).toEqual(['baker', undefined]);
     await t.leave('Tess');
+    expect((await t.as('Tess', character, { contract: PRACTICE_CONTRACT })).trade).toEqual(baker);
     expect(await t.now('Tess', character)).toMatchObject({ inWorld: false, coins: 12, goodDays: 34 });
     expect(await page()).toEqual(all);
     await t.host(writeBoard);
     expect((await t.db.query('boards').collect())[0].standings).toEqual(all);
+    expect((await t.db.query('boards').collect())[0].trades).toEqual([{ name: 'Tess', trade: 'baker' }, { name: 'Theo' }]);
     await t.enter('Tess');
+    expect(await mine()).toEqual([baker, baker]);
     expect((await t.news('Tess'))[0]).toBe('A chapter is running: day 40 of 168. What counts is the good days you have by its end: a day content is one, a day happy is two.');
     expect((await t.now('Tess', look)).me.standing.goodDays).toBe(34);
     await t.leave('Tess');
@@ -4392,9 +4404,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'bake', 'buy', 'buyWare', 'cancelPost', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'grab', 'gut', 'harvest', 'make', 'mill', 'mine', 'pick', 'place', 'placeSite', 'plant', 'postJob', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'takePost', 'takeUp', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'woodwork', 'work']);
-    // These need a newer CLI: see foods, furniture, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions, jobs and jobPosts.test.ts in api/.
-    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'woodwork', 'place', 'takeUp', 'allow', 'disallow', 'doJob', 'postJob', 'cancelPost', 'takePost']).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'answerTerms', 'bake', 'buy', 'buyWare', 'cancelPost', 'changeTerms', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'grab', 'gut', 'harvest', 'make', 'mill', 'mine', 'pick', 'place', 'placeSite', 'plant', 'postJob', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'takePost', 'takeUp', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'woodwork', 'work']);
+    // These need a newer CLI: see foods, furniture, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions, jobs, jobPosts and terms.test.ts in api/.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'woodwork', 'place', 'takeUp', 'allow', 'disallow', 'doJob', 'postJob', 'cancelPost', 'takePost', 'changeTerms', 'answerTerms']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {

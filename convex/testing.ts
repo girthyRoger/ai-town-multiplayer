@@ -15,7 +15,7 @@ import { fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
-import { COOKED_FISH, RAW_FISH, STACK_KINDS, WOOD, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { COOKED_FISH, RAW_FISH, STACK_KINDS, WOOD, isOneThing, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
 import { BOARD, BOOKSHELF } from './aiTown/board';
@@ -30,13 +30,14 @@ import { loadMap } from './aiTown/loadMap';
 import { placedId, unpack } from './aiTown/placed';
 import { loadPlaced, loadSoil } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
-import { isTool } from './aiTown/tools';
+import { isFurniture } from './aiTown/furniture';
 import { isTree } from './aiTown/trees';
 import { waterEdge } from './aiTown/water';
 import { WORN_OUT } from './aiTown/wear';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
+import { WORK_KINDS, isWork } from './aiTown/works';
 import { timeOfDay } from './aiTown/clock';
 import { USUAL_SCORE, dayOf, loadChapter, scoreValidator } from './aiTown/chapter';
 import { HOST_KEEPS, isOldEdition } from './aiTown/edition';
@@ -280,6 +281,22 @@ export const setCoins = internalMutation({
       throw new Error(`No player named ${name} in the town`);
     }
     await insertInput(ctx, worldStatus.worldId, 'setCoins', { playerId: player.id, coins });
+  },
+});
+
+// For tests and playtests: as if a CLI player in the town had finished so many more minutes of a kind of work today (WORKS, aiTown/works.ts), which
+// counts towards their trade (town-3fb.21), settled as morning comes: `npx convex run testing:addWork '{"name":"Sam","work":"tilling","minutes":30}'`.
+export const addWork = internalMutation({
+  args: { name: v.string(), work: v.string(), minutes: v.number() },
+  handler: async (ctx, { name, work, minutes }) => {
+    if (!isWork(work)) throw new Error(`No such work: ${work}. One of: ${WORK_KINDS.join(', ')}`);
+    if (!(minutes > 0)) throw new Error('Minutes are a number above 0');
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const named = await ctx.db.query('playerDescriptions').withIndex('worldId', (q) => q.eq('worldId', worldId)).collect();
+    const playerId = (await ctx.db.get(worldId))?.players.find((p) => p.human && named.some((d) => d.playerId === p.id && d.name === name))?.id;
+    if (!playerId) throw new Error(`No player named ${name} in the town`);
+    await insertInput(ctx, worldId, 'addWork', { playerId, work, minutes });
   },
 });
 
@@ -567,7 +584,7 @@ export const setStandard = internalMutation({
 // For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
 // of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
 // or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6) and raw fish: the share of the time it keeps
-// that has gone, from 0 (just made) to just under 1 (about to spoil). `wear`, for a tool (town-p59.6): from 0 to under 100.
+// that has gone, from 0 (just made) to just under 1 (about to spoil). `wear`, for a tool (town-p59.6): from 0 to under 100; and for furniture (town-eno.28), to 100.
 export const placeStack = internalMutation({
   args: {
     kind: v.string(),
@@ -589,8 +606,8 @@ export const placeStack = internalMutation({
     if (age !== undefined && (keepsMs === undefined || !(age >= 0 && age < 1))) {
       throw new Error(keepsMs === undefined ? `${kind} never spoils, so it has no age` : 'An age is from 0 to just under 1');
     }
-    if (wear !== undefined && !(isTool(kind) && wear >= 0 && wear < WORN_OUT)) {
-      throw new Error(isTool(kind) ? `Wear is from 0 to just under ${WORN_OUT}` : `${kind} never wears`);
+    if (wear !== undefined && !(isOneThing(kind) && wear >= 0 && (wear < WORN_OUT || (wear === WORN_OUT && isFurniture(kind))))) {
+      throw new Error(isOneThing(kind) ? `Wear is from 0 to just under ${WORN_OUT}, or of furniture to that` : `${kind} never wears`);
     }
     const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}), ...(wear ? { wear } : {}) };
     const { worldStatus } = await getDefaultWorld(ctx.db);
@@ -757,6 +774,7 @@ export const startOver = internalMutation({
         mood: undefined,
         coins: undefined,
         goodTime: undefined,
+        practice: undefined,
         books: undefined,
         chapter: undefined,
         startedAt: Date.now(),

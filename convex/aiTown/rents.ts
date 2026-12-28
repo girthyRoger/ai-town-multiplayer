@@ -21,6 +21,7 @@ import { OVEN } from './fires';
 import { guestOf } from './guests';
 import { ANVIL, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import { LEAN_TO, STRAW_BED } from './builds';
+import { FURNITURE, isBed } from './furniture';
 import { capital } from './names';
 import { Allowing, isBrought, isBroughtByLeave } from './permissions';
 import type { Placed } from './placed';
@@ -31,9 +32,9 @@ import { wornOutAt } from './upkeep';
 import { wornOutText } from './wear';
 
 /** Every kind of thing that is let, and the command it is for. Another is a row here. */
-export const USE_OF: Record<string, string> = { [WINDMILL]: 'mill', [OVEN]: 'bake', [MILLSTONE]: 'mill', [FURNACE]: 'smelt', [ANVIL]: 'forge', [SAW_BENCH]: 'saw', bed: 'sleep', [LEAN_TO]: 'sleep' };
+export const USE_OF: Record<string, string> = { [WINDMILL]: 'mill', [OVEN]: 'bake', [MILLSTONE]: 'mill', [FURNACE]: 'smelt', [ANVIL]: 'forge', [SAW_BENCH]: 'saw', [LEAN_TO]: 'sleep', ...Object.fromEntries(Object.keys(FURNITURE).filter(isBed).map((kind) => [kind, 'sleep'])) };
 /** What is paid for the night, by one guest (guests.ts), and not for the day. */
-export const isByNight = (kind: string) => kind === 'bed' || kind === LEAN_TO;
+export const isByNight = (kind: string) => isBed(kind) || kind === LEAN_TO;
 export const isRented = (kind: string) => Object.hasOwn(USE_OF, kind);
 /** What the town asks for the use of its own, by kind; of any other it asks nothing. */
 export const RENTS: Record<string, { price: number; use: string }> = {

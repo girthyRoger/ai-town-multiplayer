@@ -1,5 +1,6 @@
 // The life of what stands (epics town-beo and town-b4k): it wears with use, is repaired, and is given up when nobody uses it
-// for long. Equipment wears by each thing made at it, and a building by each town day on which something in it is used:
+// for long. Equipment wears by each thing made at it, a building by each town day on which something in it is used, and
+// furniture by each on which someone sleeps in that home (town-eno.28), which takes its wear along as it is carried:
 // never by time alone (town-8lk.36). It works as well as new until it is worn out, and then not at all until it is
 // repaired, but it never falls down from wear.
 //
@@ -9,6 +10,7 @@
 // The rules here work on plain data, as in building.ts, so the engine and the player API decide in the same way. The
 // commands are in upkeepCommands.ts, and what the engine does in upkeepWork.ts.
 import type { Actor } from './actor';
+import { buildingOf } from './areas';
 import { toolFor } from './belt';
 
 import { BUILDS, LEAN_TO, Lapsed, STRAW_BED, WORKBENCH } from './builds';
@@ -16,8 +18,10 @@ import { Clock, DAY_MS, timeOfDay } from './clock';
 import { thingsInReach } from './containers';
 import { FIRE_PIT, OVEN, STOVE } from './fires';
 import { ANVIL, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
+import { LASTS, isBetter, isFurniture } from './furniture';
 import type { Placed } from './placed';
-import { WOOD } from './stacks';
+import { RECIPES } from './recipeTable';
+import { Carrying, WOOD } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import { isShelter } from './shelter';
 import { WORN_OUT } from './wear';
@@ -65,11 +69,31 @@ export function wearByMaking(states: States, thing: Worn) {
   if (repairOf(thing.kind)) wearBy(states, thing, WEARS.make);
 }
 
-/** What about a thing is worn out, so that it can't be used: it, or the building that it is in; undefined: neither. */
-export function wornOutAt(states: ReadonlyMap<string, ThingState>, { id, area, near }: Pick<ThingDef, 'id' | 'area' | 'near'>): 'thing' | 'building' | undefined {
-  if (wearOf(states, id) >= WORN_OUT) return 'thing';
+/** Someone lies down in a building: each piece of furniture that is placed there wears by it, once a town day (town-eno.28). */
+export function wearFurniture({ placed, things, clock }: { placed: AllPlaced; things: States; clock?: Clock }, building: string | undefined) {
+  if (building === undefined) return;
+  const { day } = timeOfDay(clock);
+  for (const piece of [...placed.values()]) {
+    if (piece.area !== building || piece.site || !isFurniture(piece.kind) || piece.usedDay === day) continue;
+    wearBy(things, piece, WORN_OUT / LASTS[isBetter(piece.kind) ? 'better' : 'simple']);
+    placed.set(piece.id, { ...piece, usedDay: day });
+  }
+}
+/** How a placed piece has worn, as it is carried: `wear` and `mended` of goods (stacks.ts). */
+export function wearCarried(states: ReadonlyMap<string, ThingState>, id: string): Pick<Carrying, 'wear' | 'mended'> {
+  const { wear, mended } = states.get(id) ?? {};
+  return { ...(wear ? { wear } : {}), ...(mended ? { mended } : {}) };
+}
+/** A piece that was carried is placed, as worn as it was. */
+export function setWearCarried(states: States, id: string, { wear, mended }: Carrying) {
+  if (wear) states.set(id, { ...(states.get(id) ?? { id }), wear, ...(mended ? { mended } : {}) });
+}
+
+/** What about a thing is worn out, so that it can't be used: it, or the building that it is in; undefined: neither. Furniture is used all the same, and only does no more for the home (comfort.ts). */
+export function wornOutAt(states: ReadonlyMap<string, ThingState>, { id, kind, area, near }: Pick<ThingDef, 'id' | 'kind' | 'area' | 'near'>): 'thing' | 'building' | undefined {
+  if (!isFurniture(kind) && wearOf(states, id) >= WORN_OUT) return 'thing';
   // `near`: what is fitted under a building's roof, and not into a room, is by that building (mapNow.ts).
-  return [area, near].some((building) => building !== undefined && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
+  return [buildingOf(area), near].some((building) => building !== undefined && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
 }
 
 /** Nobody has left a thing now, nor the building it is in. */
@@ -96,7 +120,7 @@ export function usePlaced({ placed, things, clock }: { placed: AllPlaced; things
 // ---------------------------------------------------------------------------
 
 /** Of what something is built of, this share repairs it from worn out to as new (town-beo.1). */
-const REPAIR_SHARE = 0.5;
+export const REPAIR_SHARE = 0.5;
 /** What repairs a thing from worn out to as new: so many of each kind of goods. `tool`: only with a hammer; absent: with bare hands. */
 export type Repair = { takes: Record<string, number>; tool?: 'hammer' };
 // Of what comes with a building, or with the town, and was never built by itself. Trial numbers.
@@ -113,17 +137,17 @@ const EQUIPMENT = (): Record<string, Repair> => ({
 
 /**
  * How a kind of thing is repaired; undefined: it does not wear. A building takes half of all that it is built of, its nails and a
- * sawmill's blade too (the owner's decision, town-beo.1), of an odd number the greater half. As the arms hold goods of one kind,
- * each kind is worked in by itself, in any order.
+ * sawmill's blade too (the owner's decision, town-beo.1), of an odd number the greater half; and so does furniture of what it is made
+ * of. As the arms hold goods of one kind, each kind is worked in by itself, in any order.
  */
 export function repairOf(kind: string): Repair | undefined {
   // Straw is laid anew, and what is over it never wears.
   if (kind === FIRE_PIT || isShelter(kind)) return undefined;
-  const built = BUILDS[kind];
+  const built = isFurniture(kind) ? { takes: RECIPES[kind].takes, tool: 'hammer' as const } : BUILDS[kind];
   if (!built) return EQUIPMENT()[kind];
   return { takes: Object.fromEntries(Object.entries(built.takes).map(([goods, count]) => [goods, Math.ceil(count * REPAIR_SHARE)])), ...(built.tool ? { tool: built.tool } : {}) };
 }
-/** Every kind that wears, with what repairs it. */
+/** Every kind that wears, with what repairs it, but for furniture, of which the share is told. */
 export const repairs = (): Record<string, Repair> => Object.fromEntries([...Object.keys(BUILDS), ...Object.keys(EQUIPMENT())].flatMap((kind) => (repairOf(kind) ? [[kind, repairOf(kind)!]] : [])));
 
 /** How much of its wear, in goods of a kind, one of them takes off. */

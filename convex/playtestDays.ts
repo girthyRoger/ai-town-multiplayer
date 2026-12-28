@@ -23,6 +23,7 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   debtMade: true,
   debtPaid: true,
   debtMoved: true,
+  debtChange: true,
   jobMoved: true,
   collected: true,
   keptLost: true,
@@ -212,6 +213,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     coins: atEnd?.coins ?? null,
     // In parts of days too; only of a chapter that is won by them (town-3fb.17).
     ...(atEnd?.goodTime === undefined ? {} : { goodDays: Math.round((atEnd.goodTime / DAY_MS) * 100) / 100 }),
+    // The trade they had that day; only where there are trades (town-3fb.21).
+    ...(atEnd?.trade ? { trade: atEnd.trade } : {}),
     earned,
     sales,
     offersMade,

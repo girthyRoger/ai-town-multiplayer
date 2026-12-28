@@ -1,7 +1,9 @@
 // Furniture that someone brings into another's house, by its owner's leave (town-eno.31): Bram owns the house, Rosa is let.
 import { jest } from '@jest/globals';
+import { upstairsOf } from './aiTown/areas';
 import { DAY_MS } from './aiTown/clock';
-import { BEDS, BY, CHESTS, HOUSE, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
+import { BEDS, BY, CHESTS, HOUSE, NEWEST, NOW, homesTown, inPlaceOf, inRoom } from './aiTown/homesTown.forTests';
+import { slotCorner } from './aiTown/rooms';
 import { giveUp } from './aiTown/upkeepWork';
 import { UNUSED } from './aiTown/upkeep';
 import { allow, collect, deposit, disallow, grab, look, place, price, rent, sleep, takeDown, withdraw } from './town';
@@ -11,6 +13,7 @@ afterEach(() => void jest.restoreAllMocks());
 
 const FURNITURE = { name: 'Rosa', what: 'furniture' };
 const carrying = (kind: string, count = 1) => ({ carrying: { kind, count } });
+const IRON_BED = BEDS[0].replace('bed', 'iron-bed');
 const BOARD = { id: 'board:1', kind: 'board', cells: [[12, 4]] };
 type Setup = NonNullable<Parameters<typeof homesTown>[0]>;
 
@@ -21,7 +24,9 @@ async function town(setup: Setup) {
   await t.engine(0, (game) => {
     for (const p of game.world.players.values()) Object.assign(p, { knowsDebts: true, knowsTakings: true });
   });
-  return t;
+  /** What the town keeps for Rosa. */
+  const kept = async () => ((await t.db.get(t.worldId)).kept ?? []).filter((k: any) => k.character === t.characters.Rosa).flatMap((k: any) => k.items);
+  return { ...t, kept };
 }
 /** Rosa is let, and has placed a piece in Bram's house: a bed goes to the first place for one. */
 async function lodging(kind: string, { rosa = {}, bram = {}, ...more }: Setup = {}) {
@@ -30,8 +35,7 @@ async function lodging(kind: string, { rosa = {}, bram = {}, ...more }: Setup = 
   await t.as('Rosa', place);
   await t.engine();
   const events = async (name: string, kind: string) => (await t.heard(name)).filter((e) => e.kind === kind).map((e) => e.text);
-  const kept = async () => ((await t.db.get(t.worldId)).kept ?? []).filter((k: any) => k.character === t.characters.Rosa).flatMap((k: any) => k.items);
-  return { ...t, events, kept };
+  return { ...t, events };
 }
 
 test('let, someone places furniture of their own in another\'s house, and it stays theirs', async () => {
@@ -160,4 +164,35 @@ test('with its bringer deleted, a piece is whose the house is', async () => {
   const t = await lodging('bed');
   await t.engine(0, (game) => game.handleInput(0, 'forgetCharacter', { character: t.characters.Rosa }));
   expect(t.rows('placed').find((r) => r.id === BEDS[0]).owner).toBeUndefined();
+});
+
+test('a worn piece is as worn where it is placed, where it is kept, and in the arms again', async () => {
+  const worn = { wear: 90, mended: [{ kind: 'plank', wear: 40 }] };
+  const t = await lodging('iron bed', { rosa: { carrying: { kind: 'iron bed', count: 1, ...worn } } });
+  expect(await t.thing('Rosa', IRON_BED)).toMatchObject({ wear: 'nearly worn out' });
+  await t.as('Bram', disallow, FURNITURE);
+  await t.change('Bram', { position: BY.beds[0] });
+  expect(await t.as('Bram', grab, { kind: 'iron bed' })).toMatchObject({ keptFor: 'Rosa' });
+  await t.engine();
+  expect(await t.kept()).toEqual([{ kind: 'iron bed', count: 1, ...worn }]);
+  await t.change('Rosa', { inside: undefined, position: { x: 12, y: 5 } });
+  await t.as('Rosa', collect);
+  await t.engine();
+  expect((await t.me('Rosa')).carrying).toEqual({ kind: 'iron bed', count: 1, ...worn });
+});
+
+test('in the home above a workshop too, and not in the workshop under it', async () => {
+  const above = { x: slotCorner(1).x + 4, y: slotCorner(1).y + 5 };
+  const t = await town({ building: 'smithy', bram: { at: inRoom(5, 7) }, rosa: { at: inRoom(6, 7), ...carrying('bed') } });
+  await t.as('Bram', allow, FURNITURE);
+  expect(await t.refused('Rosa', place)).toMatch(/the home of the smithy is upstairs/);
+  await t.change('Rosa', { inside: upstairsOf(inPlaceOf('smithy')), position: above });
+  const { id } = await t.as('Rosa', place);
+  await t.engine();
+  expect(await t.thing('Rosa', id)).toMatchObject({ text: expect.stringMatching(/^Your bed\./), actions: ['sleep', 'grab bed', 'price'] });
+  await t.change('Bram', { inside: upstairsOf(inPlaceOf('smithy')), position: above });
+  await t.as('Bram', disallow, FURNITURE);
+  expect(await t.as('Bram', grab, { kind: 'bed' })).toMatchObject({ keptFor: 'Rosa' });
+  await t.engine();
+  expect(await t.kept()).toEqual([{ kind: 'bed', count: 1 }]);
 });

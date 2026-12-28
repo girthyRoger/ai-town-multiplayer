@@ -4,7 +4,7 @@ import PixiGame from './PixiGame.tsx';
 import { useElementSize, useMediaQuery } from 'usehooks-ts';
 import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
-import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
+import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, CharacterTrade, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
 import { followed, opensPanel, showing, titleOf } from '../panels.ts';
@@ -134,6 +134,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           style={{ ...PANEL_ART, maxHeight: available, ...(selectedId ? { height: `min(760px, ${available})` } : {}) }}
         >
           <Title onClose={close}>{title}</Title>
+          {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
           {selectedField && <FieldOwner field={selectedField} game={game} />}
           {selectedId ? (
             // All under the title scrolls as one, so that a long conversation can have the whole window (town-vub); the tabs stop at the top.
@@ -164,6 +165,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           top={
             <div className="flex flex-col gap-3">
               <Title onClose={close}>{title}</Title>
+              {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
               {selectedId && <CharacterTop game={game} playerId={selectedId} compact />}
               {selectedField && <FieldOwner field={selectedField} game={game} />}
             </div>
