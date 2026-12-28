@@ -17,13 +17,14 @@
 // commands are in recipeCommands.ts.
 
 import type { Actor } from './actor';
-import { takeTool, toolFor, toolSpeed } from './belt';
+import { takeTool, toolFor } from './belt';
 import { heldIn, setHeld, thingsInReach, usable } from './containers';
 import type { CraftEndReason, Crafting, Making, Raw } from './crafting';
 import { burnsLogs, isLit, stoke, worksAs } from './fires';
 import { lying } from './putBy';
 import { FIRST_MADE, RECIPES, Recipe, outOfArms } from './recipeTable';
 import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } from './stacks';
+import { handSpeed } from './practice';
 import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { ThingDef, ThingState } from './things';
 import { isTool } from './tools';
@@ -62,8 +63,8 @@ function useUp(recipe: Recipe, states: States, id: string) {
 }
 /** Whether they lack the tool that it can't be done without. */
 const lacksTool = ({ needs }: Recipe, who: Actor) => !!needs && !toolFor(who, needs);
-/** How fast they do it: as fast as the tool for it is. */
-const speedAt = ({ needs }: Recipe, who: Actor) => (needs ? toolSpeed(who, needs) : 1);
+/** How fast they do it: by the tool for it, and their trade. */
+const speedAt = ({ doing, needs }: Recipe, who: Actor) => handSpeed(who, doing, needs);
 const isOut = (states: States, thing: Pick<ThingDef, 'id' | 'kind'>) => burnsLogs(thing.kind) && !isLit(states, thing);
 
 /** Why the arms can't take another. A tool that finds no place on the belt or in them goes on the ground (town-p59.8). */
@@ -185,7 +186,7 @@ export const paceOf = (makes: string, who: Actor, { spirits }: Pace): Pace => ({
 const RAN_OUT: Record<string, CraftEndReason> = { flour: 'noFlour', [WATER]: 'noWater' };
 const ranOut = (lacks: string[]): CraftEndReason => (!lacks.every((kind) => RAN_OUT[kind]) ? 'ranOut' : lacks.length > 1 ? 'neither' : RAN_OUT[lacks[0]]);
 
-/** Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. `lay`: puts a tool on the ground beside them that they have no place for; `used`: they have used the tool that it needs once more. */
+/** Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. `lay`: puts a tool on the ground beside them that they have no place for; `used`: one more is made, with the tool that it needs. */
 export function workMake(things: ThingDef[], states: States, who: Actor, work: Making, dt: number, lay: (tool: Carrying) => void, used: () => void = () => {}): CraftEndReason | undefined {
   const makes = madeBy(work);
   const recipe = RECIPES[makes];

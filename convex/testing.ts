@@ -37,6 +37,7 @@ import { WORN_OUT } from './aiTown/wear';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
+import { WORK_KINDS, isWork } from './aiTown/works';
 import { timeOfDay } from './aiTown/clock';
 import { USUAL_SCORE, dayOf, loadChapter, scoreValidator } from './aiTown/chapter';
 import { HOST_KEEPS, isOldEdition } from './aiTown/edition';
@@ -280,6 +281,22 @@ export const setCoins = internalMutation({
       throw new Error(`No player named ${name} in the town`);
     }
     await insertInput(ctx, worldStatus.worldId, 'setCoins', { playerId: player.id, coins });
+  },
+});
+
+// For tests and playtests: as if a CLI player in the town had finished so many more minutes of a kind of work today (WORKS, aiTown/works.ts), which
+// counts towards their trade (town-3fb.21), settled as morning comes: `npx convex run testing:addWork '{"name":"Sam","work":"tilling","minutes":30}'`.
+export const addWork = internalMutation({
+  args: { name: v.string(), work: v.string(), minutes: v.number() },
+  handler: async (ctx, { name, work, minutes }) => {
+    if (!isWork(work)) throw new Error(`No such work: ${work}. One of: ${WORK_KINDS.join(', ')}`);
+    if (!(minutes > 0)) throw new Error('Minutes are a number above 0');
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const named = await ctx.db.query('playerDescriptions').withIndex('worldId', (q) => q.eq('worldId', worldId)).collect();
+    const playerId = (await ctx.db.get(worldId))?.players.find((p) => p.human && named.some((d) => d.playerId === p.id && d.name === name))?.id;
+    if (!playerId) throw new Error(`No player named ${name} in the town`);
+    await insertInput(ctx, worldId, 'addWork', { playerId, work, minutes });
   },
 });
 
@@ -757,6 +774,7 @@ export const startOver = internalMutation({
         mood: undefined,
         coins: undefined,
         goodTime: undefined,
+        practice: undefined,
         books: undefined,
         chapter: undefined,
         startedAt: Date.now(),

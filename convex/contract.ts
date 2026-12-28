@@ -230,6 +230,8 @@ export const POSTS_CONTRACT = '0.4.24';
 export const STAIRS_CONTRACT = '0.4.25';
 /** The contract that adds sitting at the table in a house (town-eno.23). */
 export const TABLE_CONTRACT = '0.4.26';
+/** The contract that adds trades: the work a character is quicker at (town-3fb.21). */
+export const PRACTICE_CONTRACT = '0.4.27';
 /** The contract that adds the better pieces of furniture (town-eno.28). */
 export const BETTER_FURNITURE_CONTRACT = '0.4.28';
 

@@ -460,6 +460,15 @@ function Board({ worldId }: Props) {
             ))}
             <p className="text-center text-sm mt-1">{section.asOf ? WRITTEN_UP[section.asOf] : 'Nothing is written up yet.'}</p>
           </div>
+        ) : section.kind === 'trades' ? (
+          <div key="trades" className="ui-paper">
+            <h3>Trades</h3>
+            {section.lines.map((line) => (
+              <p key={line} className="break-words">
+                {line}
+              </p>
+            ))}
+          </div>
         ) : section.kind === 'jobsToTake' ? (
           <div key="jobsToTake" className="ui-paper">
             <h3>Jobs to take</h3>

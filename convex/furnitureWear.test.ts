@@ -9,7 +9,7 @@ import { freshMood } from './aiTown/mood';
 import { RECIPES } from './aiTown/recipeTable';
 import { wornTown } from './aiTown/toolTown.forTests';
 import { repairOf } from './aiTown/upkeep';
-import { deposit, drop, grab, look, place, rent, repair, sleep, store, withdraw } from './town';
+import { deposit, drop, grab, look, place, rent, repair, sit, sleep, store, withdraw } from './town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -96,6 +96,17 @@ describe('a night', () => {
     expect([still, energy.value > 98]).toEqual([undefined, true]);
     expect(wearOf(t, BED)).toBe(100);
   });
+});
+
+test('a cushioned chair is sat on at a table as any other, worn out or not, and not taken up meanwhile', async () => {
+  const chair = placed('cushioned chair');
+  const t = await homesTown({ bram: { at: inRoom(5, 8) }, fitted: [placed('table'), chair], states: [{ id: idOf('cushioned chair'), wear: 100 }] });
+  expect(await homeOf(t)).toBe('bare');
+  await t.as('Bram', sit);
+  await t.engine();
+  expect((await t.me('Bram')).seat).toMatchObject({ thingId: placed('table').id });
+  await t.change('Rosa', { position: inRoom(5, 5) });
+  expect(await t.refused('Bram', grab, { kind: 'cushioned chair' })).toMatch(/chair/);
 });
 
 describe('repair', () => {

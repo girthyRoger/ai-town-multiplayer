@@ -28,7 +28,7 @@ let tap = {} as { setSelectedElement: SelectElement; setViewing: (room: string |
 jest.unstable_mockModule('./PixiGame.tsx', () => ({ default: (props: typeof tap) => ((tap = props), null) }));
 jest.unstable_mockModule('./DebugTimeManager.tsx', () => ({ DebugTimeManager: () => null }));
 jest.unstable_mockModule('./DraughtsBoard.tsx', () => ({ default: () => null }));
-jest.unstable_mockModule('./PlayerDetails.tsx', () => ({ CharacterGear: () => null, CharacterNow: () => null, CharacterTab: () => null, CharacterTop: () => null, SHEET_TABS: ['Talk'] }));
+jest.unstable_mockModule('./PlayerDetails.tsx', () => ({ CharacterGear: () => null, CharacterNow: () => null, CharacterTab: () => null, CharacterTop: () => null, CharacterTrade: () => null, SHEET_TABS: ['Talk'] }));
 let Game: typeof import('./Game').default;
 beforeAll(async () => {
   ({ default: Game } = await import('./Game'));
