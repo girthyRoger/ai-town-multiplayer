@@ -124,6 +124,7 @@ export const Character = ({
   hunger,
   fainted = false,
   asleep,
+  hidesZs = false,
   seated = false,
   eating = false,
   carrying,
@@ -154,6 +155,8 @@ export const Character = ({
   // bed whose top cell is (x, y). On the ground: lying down, the pose of someone who fainted (the
   // z's tell the two apart: a fainted character has none).
   asleep?: 'bed' | 'ground';
+  // Asleep where the z's are drawn by what is over them (LeanTos.tsx).
+  hidesZs?: boolean;
   // Sitting on a chair whose cell is (x, y) (town-7lw.1).
   seated?: boolean;
   // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6).
@@ -254,7 +257,7 @@ export const Character = ({
         x={sitting ? -mirror * SEAT_AT.back : 0}
         y={inBed ? SLEEP_TOP : sitting ? SEAT_AT.y : 0}
       />
-      {asleep && !fainted && <Zs {...ZS_AT[asleep]} />}
+      {asleep && !fainted && !hidesZs && <Zs {...ZS_AT[asleep]} />}
       {overhead && <StackItem item={overhead} x={0} y={HELD_AT + drop} />}
       {side && buckets.length > 0 && (
         <>
@@ -376,7 +379,7 @@ const Z_STYLE = new PIXI.TextStyle({
   stroke: 0x281a1c,
   strokeThickness: 4,
 });
-function Zs({ x, y }: { x: number; y: number }) {
+export function Zs({ x, y }: { x: number; y: number }) {
   const [beat, setBeat] = useState(1);
   useEffect(() => {
     const timer = setInterval(() => setBeat((b) => (b + 1) % (Z_STEPS.length + 1)), Z_BEAT_MS);

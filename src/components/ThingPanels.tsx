@@ -13,11 +13,12 @@ import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields
 import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
-import { RENTS } from '../../convex/aiTown/rents.ts';
+import { RENTS, isByNight } from '../../convex/aiTown/rents.ts';
 import type { Order, Ware } from '../../convex/aiTown/shelves.ts';
 import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
 import { STACK_KINDS, WOOD, freshness, told } from '../../convex/aiTown/stacks.ts';
-import { BED, ThingDef } from '../../convex/aiTown/things.ts';
+import { isShelter, strawOf } from '../../convex/aiTown/shelter.ts';
+import { ThingDef } from '../../convex/aiTown/things.ts';
 import { isTool } from '../../convex/aiTown/tools.ts';
 import { WORN_OUT } from '../../convex/aiTown/wear.ts';
 import { buildingStage, isBuilding, materialsOf, ownerOf } from '../buildings.ts';
@@ -50,6 +51,7 @@ const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   counter: Counter,
   rock: Rock,
   bench: Bench,
+  straw: Straw,
 };
 
 /** What is in the panel of a thing of a kind that has one (panels.ts). */
@@ -117,7 +119,7 @@ function Fee({ thing: { id, kind }, game }: Props) {
   const put = game.world.placed.get(id);
   const price = put ? put.price : (RENTS[kind] as { price?: number } | undefined)?.price;
   if (price === undefined) return null;
-  const [time, until] = kind === BED ? ['A night', undefined] : ['A day', 'Each pays for themselves, until morning'];
+  const [time, until] = isByNight(kind) ? ['A night', undefined] : ['A day', 'Each pays for themselves, until morning'];
   return (
     <Inset label="Fee">
       <div className="flex justify-between items-center text-lg">
@@ -256,10 +258,10 @@ function WhoseItIs({ thing: { id }, game }: Props) {
   return canBeOwned ? <Owner owner={ownerOf(game.world.placed, id)} game={game} /> : null;
 }
 
-/** A building that nobody has. */
+/** A building, or a shelter, that nobody has. */
 function Abandoned({ thing: { id }, game }: Props) {
   const put = game.world.placed.get(id);
-  return put && buildingStage(put) === 'overgrown' ? <Inset>Anyone may take it down</Inset> : null;
+  return put && buildingStage(put) === 'overgrown' ? <Inset>{isShelter(put.kind) ? 'Anyone may sleep here, or take it down' : 'Anyone may take it down'}</Inset> : null;
 }
 
 /** How much is left of what wears: a bar with no number, as of a tool. Nothing shows of what is as new, which has no `wear`. */
@@ -269,6 +271,17 @@ function Wear({ thing: { id }, game }: Props) {
   return (
     <Inset label="Condition">
       <Bar part={WORN_OUT - wear} whole={WORN_OUT} />
+    </Inset>
+  );
+}
+
+/** The straw of a straw bed or a lean-to (town-4rn.19): how much of it is left, or that there is none. */
+function Straw({ thing: { id }, game }: Props) {
+  const straw = strawOf(game.world.placed, id);
+  if (!straw) return <Inset label="Straw">None in it</Inset>;
+  return (
+    <Inset label="Straw">
+      <Bar part={WORN_OUT - (game.world.things.get(straw.id)?.wear ?? 0)} whole={WORN_OUT} />
     </Inset>
   );
 }
