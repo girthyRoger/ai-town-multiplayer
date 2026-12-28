@@ -140,7 +140,7 @@ export function finishPlaced(world: Pick<Kept, 'placed'>, id: string) {
   if (!BUILDS[thing.kind]) return;
   const from = slot === undefined ? thing : slotCorner(slot);
   for (const { kind, at: [dx, dy] } of spotsOf(thing.kind)) {
-    if (!FITTINGS[kind].takes) addPlaced(world, { kind, x: from.x + dx, y: from.y + dy, area: id });
+    if (Object.hasOwn(FITTINGS, kind) && !FITTINGS[kind].goes) addPlaced(world, { kind, x: from.x + dx, y: from.y + dy, area: id });
   }
 }
 

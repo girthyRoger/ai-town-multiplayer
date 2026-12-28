@@ -386,7 +386,8 @@ export function groundLost(game: Game, now: number, serialized: SerializedWorldM
   const thingAt = thingsByCell(bare);
   const lost = [...placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
   const before = townOf(game, now);
-  const full = lost.filter((id) => mustEmpty(before, id).length);
+  // Furniture is given back whole.
+  const full = lost.filter((id) => mustEmpty(before, id).some((left) => !('furniture' in left)));
   const called = (id: string) => `${nameOf(before, placed.get(id)!)} (${id}, owner: ${ownerOf(placed, { id })!.name})`;
   if (full.length) throw new Error(`The map stays as it is: the new one has no ground for ${listNames(full.map(called))}, and there is something in it. Once its owner has emptied it, or it is abandoned, run map:refresh again.`);
   return lost;

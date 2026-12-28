@@ -3,18 +3,21 @@
 // of the very command it sends (aiTown/buildCommands.ts), on the town as the commands sent before leave it.
 import { ConvexError, ObjectType, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
-import { buildCalled, buildKinds, buildRow, doorstep, isConfirmed, isFitted, wantsOf } from '../aiTown/building';
+import { buildCalled, buildRow, doorstep, isConfirmed, isFitted, wantsOf } from '../aiTown/building';
 import { buildCommands, spotInReach } from '../aiTown/buildCommands';
 import { askedText, begunText, groundRefusal, heldText, noSpotText, takeDownRefusal, takenDownText, workRefusal, workingText } from '../aiTown/buildText';
-import { BUILDING_SITE, footprint } from '../aiTown/builds';
+import { BUILDING_SITE, BUILDS, footprint } from '../aiTown/builds';
+import { isFurniture } from '../aiTown/furniture';
+import { RECIPES } from '../aiTown/recipeTable';
+import { knowsStack, stackKindOf } from '../aiTown/stacks';
 import { whereText } from '../aiTown/cells';
-import { freePlace, ownerOf } from '../aiTown/homes';
+import { ownerOf } from '../aiTown/homes';
 import { SOMEONE, aThing, capital, listNames } from '../aiTown/names';
 import { placedId } from '../aiTown/placed';
 import { refundsFor } from '../aiTown/refunds';
 import { planWork } from '../aiTown/sites';
 import { spiritsOf } from '../aiTown/workSpeed';
-import { TOOLS_CONTRACT, knows } from '../contract';
+import { FURNITURE_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
 import { carryState, knowsThing, loadPlayer, meAfter, pointing, reasonOf, refuseIfFainted, sendInput, speedTold, thingsFrom, withHands } from '../playerApi';
 import { keepWorldAlive } from '../world';
 
@@ -42,9 +45,17 @@ export async function atWork(ctx: MutationCtx, args: { token: string; contract?:
 function kindAsked(name: string, contract: string | undefined): string {
   const kind = buildCalled(name);
   if (kind && knowsThing(contract, kind)) return kind;
-  const all = buildKinds().filter((k) => knowsThing(contract, k));
+  const piece = stackKindOf(name);
+  if (piece && isFurniture(piece) && knowsStack(contract, piece)) throw new ConvexError(madeNow(piece, contract));
+  const all = Object.keys(BUILDS).filter((k) => knowsThing(contract, k));
   throw new ConvexError(`"${name.trim()}" is nothing you can build. You can build ${listNames(all.map((k) => aThing(buildRow(k)!.names[0])))}.`);
 }
+
+/** That furniture is not built any more, and what to do instead. */
+const madeNow = (kind: string, contract: string | undefined) =>
+  knows(contract, FURNITURE_CONTRACT)
+    ? `Furniture is not built into a house any more. Next to ${aThing(RECIPES[kind].at!)}, town make ${kind} makes ${aThing(kind)}, and in a house of yours town place puts it in its place.`
+    : `Furniture is not built into a house any more: ${aThing(kind)} is made and placed, which needs a newer town CLI. Update the town CLI.`;
 
 /** The cell that was named, if one was. */
 function cellAsked({ x, y }: { x?: number; y?: number }) {
@@ -65,7 +76,8 @@ const buildArgs = { ...token, kind: v.optional(v.string()), x: v.optional(v.numb
  * With a kind and a cell, its top left one: what a building there would cover, and with `confirm` the ground is held. A campfire
  * and a workbench need no confirming and no cell: they are begun at once, with the logs in the arms, beside them. Without a kind,
  * or beside a site of that kind: work on the site within reach, until there is nothing left to work in, or they walk, stop,
- * talk or fall asleep. A bed and a chest are built into one's own house, at its next free place for one (town-mzt.2). Nothing here tells what a building takes.
+ * talk or fall asleep. A bed and a chest are made and placed (town-eno.24): only the sites for them that were begun before that are
+ * worked on here. Nothing here tells what a building takes.
  */
 export const buildDef = {
   args: buildArgs,
@@ -92,14 +104,10 @@ export const buildDef = {
         await sendInput(ctx, worldStatus, 'work', { playerId: mine.id, thingId, ...because, ...how, answered });
         return { did: 'working' as const, already: false, id: site.id, ...lies(site), text: workingText({ kind: site.kind, owner }, owner?.character === mine.human), ...speedTold(how, args.contract) };
       }
+      if (isFitted(kind)) throw new ConvexError(madeNow(kind, args.contract));
       if (isConfirmed(kind)) throw new ConvexError(`Say where its top left cell is to be: town build ${buildRow(kind)!.names[0]} <x> <y>. That tells you what it would cover, and marks nothing yet.`);
     }
-    // It has a place of its own, which is not for them to choose.
-    if (cell && isFitted(kind!)) throw new ConvexError(`${capital(aThing(buildRow(kind!)!.names[0]))} goes to the next free place for one in your house: town build ${buildRow(kind!)!.names[0]}, with no cell.`);
-    if (isFitted(kind!)) {
-      const place = freePlace(town.world.placed, mine, kind!);
-      if (!place.ok) throw new ConvexError(groundRefusal(place, { kind: kind!, x: 0, y: 0 }));
-    }
+    if (isFitted(kind!)) throw new ConvexError(madeNow(kind!, args.contract));
     const corner = cell ?? spotInReach(town, mine, kind!);
     if (!corner) throw new ConvexError(mine.inside ? groundRefusal({ reason: 'inside' }, { kind: kind!, x: 0, y: 0 }) : noSpotText(kind!));
     const spot = { kind: kind!, ...corner };

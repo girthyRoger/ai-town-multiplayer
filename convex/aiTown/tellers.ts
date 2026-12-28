@@ -9,6 +9,8 @@ import { planMill } from './crafting';
 import { tellCounter } from './counterWords';
 import type { Shelves } from './shelves';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './fittings';
+import { whoseText } from './furnishing';
+import { newPieces } from './furniture';
 import { goodsIn, knowsTaken, planPut } from './containers';
 import { CAN_BE_MINED, planMine } from './mining';
 import type { Placed } from './placed';
@@ -86,10 +88,12 @@ export const TELLERS: Record<string, Teller> = {
   house: tellBuilding,
   // For anyone to use, whoever built it (town-p59.8). What can be made there now, of what they carry.
   [WORKBENCH]: (thing, on) => {
-    const { viewer, states, contract, free } = on;
+    const { viewer, states, contract, hands, free } = on;
     const { actions, ...upkeep } = tellUpkeep(thing, on);
-    const making = free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [];
-    return { text: workbenchText(thing, on), ...upkeep, actions: [...making, ...actions] };
+    const holds = goodsIn(states, thing, contract);
+    const canPut = hands && planPut([thing], states, viewer, undefined, undefined, (container, kind) => knowsTaken(contract, container, kind)).ok;
+    const making = free ? (['toolmaking', 'woodworking'] as const).flatMap((doing) => foodsMade(doing, (kind) => knowsStack(contract, kind))).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [];
+    return { text: workbenchText(thing, on), ...(holds.length ? { holds } : {}), ...upkeep, actions: [...(canPut ? [`put ${WORKBENCH}`] : []), ...making, ...actions] };
   },
   // Where its owner lets them, or they have paid for today (town-r1r).
   [SAW_BENCH]: (thing, on) => {
@@ -111,4 +115,6 @@ export const TELLERS: Record<string, Teller> = {
   furnace: tellSmithy('smelting', 'smelt'),
   anvil: tellSmithy('forging', 'make'),
   [COUNTER]: (thing, on) => tellCounter(thing, on),
+  // Whose it is. A bed and a chest are told of in thingsInView, where taking up any piece is offered.
+  ...Object.fromEntries(newPieces().map((kind): [string, Teller] => [kind, (thing, { viewer, placed }) => whoseText(placed, thing, viewer)])),
 };

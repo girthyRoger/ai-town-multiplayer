@@ -25,7 +25,7 @@ test('its owner asks any price for a night, or none, and only the owner', async 
   expect(await t.as('Bram', price, { coins: 500 })).toMatchObject({ kind: 'bed', price: 500, text: 'You ask 500 coins for a night in your bed. Next to it, town rent pays it.' });
   // At once, and as the engine has taken it in.
   for (let i = 0; i < 2; i++) {
-    expect(await t.thing('Bram', BED)).toMatchObject({ price: 500, text: 'Your bed. Others pay you 500 coins for a night in it.', actions: ['sleep', 'price'] });
+    expect(await t.thing('Bram', BED)).toMatchObject({ price: 500, text: 'Your bed. Others pay you 500 coins for a night in it.', actions: ['sleep', 'grab bed', 'price'] });
     expect(await t.refused('Rosa', rent)).toBe('The bed costs 500 coins a night, and you have only 20 coins.');
     await t.engine();
   }
@@ -106,7 +106,7 @@ test('the night is over once they have slept it out, or when the next morning is
   await slept.engine(5000);
   expect((await slept.me('Rosa')).sleep).toBeUndefined();
   expect(guest(slept)).toBeUndefined();
-  expect(await slept.thing('Bram', BED)).toMatchObject({ actions: ['sleep', 'price'] });
+  expect(await slept.thing('Bram', BED)).toMatchObject({ actions: ['sleep', 'grab bed', 'price'] });
 
   const late = await town();
   await late.as('Rosa', rent);

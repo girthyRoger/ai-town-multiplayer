@@ -10,7 +10,7 @@ import { FITTINGS } from './fittings';
 import { COOKED_FISH, PUMPKIN_SOUP, STACK_KINDS, freshness } from './stacks';
 import { setHeld } from './containers';
 import { takeNews } from './happenings';
-import { Placed, addPlaced, fittingsOf, passRow, placedId } from './placed';
+import { Placed, addPlaced, fittingsOf, passRow, placedId, removePlaced } from './placed';
 import { BRAM, LOTS, ROSA, map, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { RECIPES } from './recipeTable';
@@ -85,7 +85,7 @@ describe('the numbers', () => {
       millstone: { takes: { plank: 10 }, tool: 'hammer' },
       oven: { takes: { plank: 10 }, tool: 'hammer' },
     });
-    expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'counter', 'fireplace', 'bed', 'chest']);
+    expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'counter', 'fireplace', 'bed', 'chest', 'table', 'chair', 'candlestick', 'potted plant']);
     // Whatever goods are made at wears, but for a fire on the ground.
     for (const { at } of Object.values(RECIPES)) if (at && at !== 'fire pit') expect([at, !!repairOf(at)]).toEqual([at, true]);
     expect(UNUSED).toEqual({ workbench: { ms: 3 * DAY_MS, now: 'anyones' }, building: { ms: 7 * DAY_MS, now: 'abandoned' } });
@@ -595,7 +595,11 @@ const inn = (coins = 5) => {
     person('p:3', spot.x + 1, spot.y, { inside: BAKERY, coins: 2 }),
   ], { placed });
   const coinsOf = (...ids: string[]) => ids.map((id) => t.p(id).coins);
-  return { ...t, bed, coinsOf, pay: (id: string, thing: string) => t.attempt('rent', { playerId: id, thing }), down: () => t.attempt('takeDown', { playerId: 'p:1' }) };
+  return { ...t, bed, coinsOf, pay: (id: string, thing: string) => t.attempt('rent', { playerId: id, thing }), down: () => {
+    // The bed is taken out first, unless somebody has it for the night.
+    if (!t.row(bed)?.guest) removePlaced(t.game.world, bed);
+    return t.attempt('takeDown', { playerId: 'p:1' });
+  } };
 };
 
 describe('what was paid for the use of something that goes (town-r1r.4)', () => {
@@ -796,7 +800,7 @@ describe('taking down what stands (town-beo.5)', () => {
     // It is nobody's to trade or to pay with, wherever they are.
     expect(storesOf(t.game.world.placed, { human: BRAM.character })).toEqual(['chest']);
     expect(down(t)).toBe('done');
-    expect([t.lying(), stores.size, t.game.world.kept.get(BRAM.character)!.items]).toEqual([{ plank: 47, nails: 11 }, 0, []]);
+    expect([t.lying(), stores.size, t.game.world.kept.get(BRAM.character)!.items]).toEqual([{ plank: 45, nails: 10 }, 0, []]);
   });
 
   test('a chest that was emptied stays for anyone: what one puts in, the next takes out', () => {

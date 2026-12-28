@@ -4,14 +4,16 @@
 import { ConvexError, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import { workerAt } from '../aiTown/crafting';
+import { WORKBENCH } from '../aiTown/builds';
 import { ANVIL } from '../aiTown/fittings';
+import { isFurniture } from '../aiTown/furniture';
 import type { Aimed } from '../aiTown/commands';
 import type { InputArgs } from '../aiTown/inputs';
 import { ROCKS, planMine } from '../aiTown/mining';
 import { SOMEONE, aThing } from '../aiTown/names';
 import { MakePlan, foodsMade, madeBy, makerAt, planMake, whatToMake } from '../aiTown/recipes';
 import { RECIPES } from '../aiTown/recipeTable';
-import { gutRefusal, mineRefusal, nothingToSmelt, smithyRefusal } from '../aiTown/refusals';
+import { gutRefusal, mineRefusal, nothingToSmelt, smithyRefusal, woodworkRefusal } from '../aiTown/refusals';
 import { feesDue } from '../aiTown/rents';
 import { GUTTED_FISH, RAW_FISH, knowsStack, stackKindOf, told } from '../aiTown/stacks';
 import { spiritsOf } from '../aiTown/workSpeed';
@@ -39,7 +41,7 @@ async function atWork(ctx: MutationCtx, args: SignedIn, what: string, tooOld: st
     now: mine.crafting,
     others: [...carry.town.players()].filter((p) => p.id !== me.id),
     /** Sends the command; what is said of their mood is for the answer. */
-    begin: async <Name extends 'mine' | 'smelt' | 'forge' | 'gut'>(name: Name, own: Name extends Aimed ? { at: string; food?: string; count?: number } : { count?: number }, about?: { what: string; count: number }) => {
+    begin: async <Name extends 'mine' | 'smelt' | 'forge' | 'woodwork' | 'gut'>(name: Name, own: Name extends Aimed ? { at: string; food?: string; count?: number } : { count?: number }, about?: { what: string; count: number }) => {
       await keepWorldAlive(ctx, worldStatus);
       await sendInput(ctx, worldStatus, name, { playerId: me.id, ...own, ...because, ...how, answered: about ? answered(mine, about.what, about.count) : { character: mine.human! } } as unknown as Parameters<typeof sendInput<Name>>[3]);
       return speedTold(how, args.contract);
@@ -119,6 +121,17 @@ function metalNamed(name: string, metals: string[]): string {
   return metal;
 }
 
+/** Furniture is made at a workbench, of what is in it, with a hammer on my belt (town-eno.24): one piece, as it fills my arms. */
+async function makeFurniture(ctx: MutationCtx, args: SignedIn, piece: string) {
+  const at = await atWork(ctx, args, 'make anything', 'Making furniture');
+  const begun = { tool: piece, count: 1, told: told({ kind: piece, count: 1 }) };
+  if (at.now?.doing === 'woodworking' && madeBy(at.now) === piece) return { ...begun, already: true, text: `You are making ${aThing(piece)} already.` };
+  const plan = planAt(at, piece);
+  if (!plan.ok) return refuseWork(args.contract, ctx.db, at.world, at.me, at.carry, plan, { refusal: (refused, nameOf) => woodworkRefusal(refused, nameOf, piece, at.mine), at: WORKBENCH });
+  const speed = await at.begin('woodwork', { food: piece, at: plan.thing!.id }, { what: piece, count: 1 });
+  return { ...begun, already: false, text: `You begin to make ${aThing(piece)} at the ${WORKBENCH}.`, ...speed };
+}
+
 // Make something: of wood at a workbench, as before (api/tools.ts); and of metal, a tool, nails or a blade, at an anvil of my
 // own, of what is in it, with a hammer on my belt (town-beo.7). `count`: how many, one if it is not said; what comes several at
 // once, as nails do, comes to at least so many. A tool goes on my belt, or else as at a bench; other goods into my arms.
@@ -127,14 +140,16 @@ export const make = {
   handler: async (ctx: MutationCtx, args: Parameters<typeof makeAtBench.handler>[1]) => {
     const what = stackKindOf(args.what);
     const forged = knows(args.contract, SMITHY_CONTRACT) ? foodsMade('forging', (kind) => knowsStack(args.contract, kind)) : [];
+    const joined = foodsMade('woodworking', (kind) => knowsStack(args.contract, kind));
+    if (what && joined.includes(what)) return makeFurniture(ctx, args, what);
     if (!what || !forged.includes(what)) {
       const atBench = foodsMade('toolmaking', (kind) => knowsStack(args.contract, kind));
-      if (forged.length && !(what && atBench.includes(what))) throw new ConvexError(`You can't make "${args.what.trim()}". What can be made at a workbench: ${atBench.join(', ')}; at an ${ANVIL}: ${forged.join(', ')}.`);
+      if (forged.length && !(what && atBench.includes(what))) throw new ConvexError(`You can't make "${args.what.trim()}". What can be made at a workbench: ${[...atBench, ...joined].join(', ')}; at an ${ANVIL}: ${forged.join(', ')}.`);
       return makeAtBench.handler(ctx, args);
     }
     const at = await atWork(ctx, args, 'make anything', 'Forging');
     const { gives = 1 } = RECIPES[what];
-    const count = Math.ceil((countOf(args.count) ?? 1) / gives) * gives;
+    const count = isFurniture(what) ? 1 : Math.ceil((countOf(args.count) ?? 1) / gives) * gives;
     const begun = (n: number) => ({ tool: what, count: n, told: told({ kind: what, count: n }) });
     const { now } = at;
     if (now?.doing === 'forging' && madeBy(now) === what) return { ...begun((now.count ?? now.done) - now.done), already: true, text: `You are making ${gives === 1 ? aThing(what) : what} already.` };

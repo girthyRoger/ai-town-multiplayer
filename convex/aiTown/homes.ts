@@ -8,11 +8,8 @@ import { coinsText } from './chapter';
 import { capital } from './names';
 import type { Placed } from './placed';
 import type { ThingDef } from './things';
-import { spotsOf } from './builds';
-import { slotCorner } from './rooms';
 import { LettingOf, lettingTo, ownerOf as rowOwner } from './rents';
-import { doorstep, isFitted } from './building';
-import { FITTINGS } from './fittings';
+import { doorstep } from './building';
 import type { BedToLet } from './board';
 import type { Clock } from './clock';
 
@@ -39,27 +36,10 @@ export function mayEmpty(placed: AllPlaced, thing: Thing, who: Who): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Building one in
+// Words
 // ---------------------------------------------------------------------------
 
-export type NoPlace = { reason: 'notInHouse' } | { reason: 'notYourHouse'; owner?: string } | { reason: 'noPlace'; places: number };
-/** Where a bed or a chest is built in: the next free place for one in the room its builder is in, which has to be theirs. */
-export function freePlace(placed: AllPlaced, { inside, human }: Pick<Actor, 'inside' | 'human'>, kind: string): { ok: true; x: number; y: number } | ({ ok: false } & NoPlace) {
-  const house = inside === undefined ? undefined : placed.get(inside);
-  const spots = house?.room === undefined ? [] : spotsOf(house.kind).filter((s) => s.kind === kind);
-  if (!house || !spots.length) return { ok: false, reason: 'notInHouse' };
-  if (!human || house.owner?.character !== human) return { ok: false, reason: 'notYourHouse', ...(house.owner ? { owner: house.owner.name } : {}) };
-  const corner = slotCorner(house.room!);
-  const taken = [...placed.values()].filter((p) => p.area === inside);
-  const free = spots.map(({ at: [x, y] }) => ({ x: corner.x + x, y: corner.y + y })).find(({ x, y }) => !taken.some((p) => p.x === x && p.y === y));
-  return free ? { ok: true, ...free } : { ok: false, reason: 'noPlace', places: spots.length };
-}
-
-/** What someone could have built into the room they are in: `build` of each kind there is a place of theirs for. */
-export const buildActions = (placed: AllPlaced, who: Pick<Actor, 'inside' | 'human'>): string[] =>
-  Object.keys(FITTINGS).flatMap((kind) => (isFitted(kind) && freePlace(placed, who, kind).ok ? [`build ${kind}`] : []));
-
-/** What `look` says of a bed or a chest that was built in, to a CLI that knows of houses: whose it is. */
+/** What `look` says of furniture in a building, to a CLI that knows of houses: whose it is. */
 export function ownedText(placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind'>, who: Who, contract: string | undefined): { text?: string } {
   if (!placed.has(thing.id) || !knows(contract, HOMES_CONTRACT)) return {};
   const owner = ownerOf(placed, thing);

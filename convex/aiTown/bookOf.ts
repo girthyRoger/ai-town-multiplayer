@@ -10,8 +10,8 @@ import { aThing } from './names';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
-import { BERRIES, RAW_FISH, WATER, WOOD, some } from './stacks';
-import { TOOLS, isTool } from './tools';
+import { BERRIES, RAW_FISH, WATER, WOOD, isOneThing, some } from './stacks';
+import { TOOLS } from './tools';
 import type { WorkKind } from './works';
 
 /** The trade of each kind of work. */
@@ -20,7 +20,7 @@ const WORK: Record<WorkKind, BookId> = {
   baking: 'cooking', cooking: 'cooking',
   fishing: 'fishing', gutting: 'fishing',
   chopping: 'tools', toolmaking: 'tools',
-  building: 'building', repairing: 'building', sawing: 'building',
+  building: 'building', repairing: 'building', sawing: 'building', woodworking: 'building',
   mining: 'mining',
   smelting: 'smithing', forging: 'smithing',
 };
@@ -42,7 +42,7 @@ export const BOOK_OF = {
   foods: (): BookId => 'cooking',
   fires: (): BookId => 'cooking',
   // What a thing holds is told with what is made there.
-  containers: (container: string) => Object.values(RECIPES).find(({ at }) => at === worksAs(container))?.book,
+  containers: (container: string) => Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
   // How many of them the arms carry, how long they keep, and what the town's stand pays.
   goods: (kind: string): BookId | undefined => RECIPES[kind]?.book ?? (Object.hasOwn(CROPS, kind) ? 'farming' : isScrap(kind) ? 'smithing' : otherGoods()[kind]),
   stores: (): BookId => 'building',
@@ -63,7 +63,7 @@ export const bookTells = (book: BookId, what: string, reader?: Reader) =>
     : `The book "${TITLES[book]}" (${book}), at the bookshelf in ${PUBLIC_HOUSE}, tells ${what}.`;
 
 /** Of something that is made by a recipe. */
-export const recipeTold = (makes: string, reader?: Reader) => bookTells(RECIPES[makes].book, `what to make ${isTool(makes) ? aThing(makes) : some(makes)} of`, reader);
+export const recipeTold = (makes: string, reader?: Reader) => bookTells(RECIPES[makes].book, `what to make ${isOneThing(makes) ? aThing(makes) : some(makes)} of`, reader);
 /** Of something that is built, or built into a house; `name`: what players call it. */
 export const buildTold = (kind: string, name: string, reader?: Reader) => bookTells(isBuild(kind) ? BOOK_OF.builds(kind) : BOOK_OF.fittings(), `what ${aThing(name)} is built of`, reader);
 /** Of something that is repaired. */

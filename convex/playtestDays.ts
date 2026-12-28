@@ -46,6 +46,8 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   builtUp: true,
   givenUp: true,
   pulledDown: true,
+  furniturePlaced: true,
+  furnitureTakenUp: true,
   dayEnded: true,
 };
 

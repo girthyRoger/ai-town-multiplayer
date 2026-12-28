@@ -4,9 +4,8 @@ import { jest } from '@jest/globals';
 import { PIECE_MS, piecesOf } from './aiTown/building';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS } from './aiTown/clock';
-import { BEDS, BY, CHESTS, HEARTH, HOUSE, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
-import { LAYOUTS } from './aiTown/rooms';
-import { BUILDS, spotsOf } from './aiTown/builds';
+import { BEDS, BY, HEARTH, HOUSE, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
+import { BUILDS } from './aiTown/builds';
 import { build, door, look, moveTo, put, sleep, takeDown } from './town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
@@ -35,22 +34,6 @@ describe('the house (town-mzt.1)', () => {
     expect([...placed.values()].filter((p) => p.area === 'house:12,4').map((p) => p.kind).sort()).toEqual(['counter', 'fireplace']);
   });
 
-  test('its room has a fire, two places for beds and two for chests, and each can be walked up to', () => {
-    const { floor, entry } = LAYOUTS.houseRoom;
-    const count = (kind: string) => spotsOf('house').filter((s) => s.kind === kind).length;
-    expect([count('fireplace'), count('bed'), count('chest')]).toEqual([1, 2, 2]);
-    // With all of it built in, the way in leads to a cell beside each.
-    const sizes: Record<string, number[]> = { fireplace: [2, 1], bed: [1, 2] };
-    const covers = spotsOf('house').map(({ kind, at: [x, y] }) => Array.from({ length: (sizes[kind] ?? [1, 1])[0] * (sizes[kind] ?? [1, 1])[1] }, (_, i) => [x + (i % (sizes[kind] ?? [1])[0]), y + Math.floor(i / (sizes[kind] ?? [1])[0])].join()));
-    const open = new Set(floor.map(String).filter((cell) => !covers.flat().includes(cell)));
-    const reached = new Set([String(entry)]);
-    for (const cell of reached) {
-      const [x, y] = cell.split(',').map(Number);
-      for (const next of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].map(String)) if (open.has(next)) reached.add(next);
-    }
-    for (const cells of covers) expect(cells.some((cell) => { const [x, y] = cell.split(',').map(Number); return [...reached].some((r) => { const [a, b] = r.split(',').map(Number); return Math.max(Math.abs(a - x), Math.abs(b - y)) <= 1; }); })).toBe(true);
-  });
-
   test('it is told whose it is and where one goes in, to a CLI that knows of houses', async () => {
     const t = await homesTown({ bram: outside, rosa: outside });
     expect(await t.thing('Bram', HOUSE)).toMatchObject({ kind: 'house', text: 'Your house. Its door is at (7, 10).', actions: [] });
@@ -71,11 +54,11 @@ test('to go to a house, by its name or its kind, is to go to its door, where `do
   }
 });
 
-describe('building in a bed and a chest (town-mzt.2)', () => {
-  test('the owner marks the next free place, anyone brings planks and works, and it is the owner\'s', async () => {
-    const t = await homesTown({ bram: { at: inRoom(4, 6) }, rosa: { at: BY.beds[0], ...plank(15), ...MALLET } });
-    expect(await t.as('Bram', build, { kind: 'bed' })).toMatchObject({ did: 'held', id: BEDS[0], what: 'bed', text: expect.stringMatching(/^The place for a bed at .* is marked as your building site \(a bed\)\./) });
-    // Before the engine has taken it in, Rosa can bring what it wants. What that is, is not said.
+// None is begun any more (furniture.test.ts): these were, before furniture was made and placed.
+describe('a site for a bed in a house (town-mzt.2)', () => {
+  test('anyone brings planks and works, and it is the owner\'s', async () => {
+    const t = await homesTown({ bram: { at: inRoom(4, 6) }, rosa: { at: BY.beds[0], ...plank(15), ...MALLET }, fitted: [{ id: BEDS[0], site: { brought: [], done: 0 } }] });
+    // What it wants, is not said.
     expect(await t.as('Rosa', put)).toMatchObject({ kind: 'plank', put: 6, holding: { count: 9 }, text: "Bram's building site (a bed): 6 planks brought, none worked in. All it wants is there." });
     expect(await t.as('Rosa', build)).toMatchObject({ did: 'working', id: BEDS[0], text: "You begin to work on Bram's bed." });
     // It is no bed yet.
@@ -83,61 +66,10 @@ describe('building in a bed and a chest (town-mzt.2)', () => {
     await t.heard('Bram');
     await t.engine(6 * PIECE_MS + 1000);
     expect(await t.heard('Bram')).toContainEqual(expect.objectContaining({ kind: 'built', what: 'bed', mine: true, text: 'Your bed is finished, and stands.' }));
-    expect(await t.thing('Bram', BEDS[0])).toMatchObject({ kind: 'bed', text: 'Your bed. Nobody else may sleep in it.', actions: ['sleep', 'price'] });
+    expect(await t.thing('Bram', BEDS[0])).toMatchObject({ kind: 'bed', text: 'Your bed. Nobody else may sleep in it.', actions: ['sleep', 'grab bed', 'price'] });
     expect(await t.thing('Rosa', BEDS[0])).toMatchObject({ kind: 'bed', text: "Bram's bed. Bram lets nobody else sleep in it.", actions: [] });
     await t.change('Bram', { energy: { value: 20 } });
     expect(await t.as('Bram', sleep)).toMatchObject({ on: 'bed' });
-  });
-
-  test('a chest takes planks and nails, and a hammer', async () => {
-    const t = await homesTown({ bram: { at: BY.chests[0], ...plank(5) } });
-    expect(await t.as('Bram', build, { kind: 'chest' })).toMatchObject({ did: 'held', id: CHESTS[0] });
-    expect(await t.as('Bram', put)).toMatchObject({ put: 4 });
-    expect(await t.refused('Bram', build)).toMatch(/built with a hammer/);
-    await t.engine();
-    await t.change('Bram', { ...MALLET, carrying: { kind: 'nails', count: 2 } });
-    expect(await t.as('Bram', put)).toMatchObject({ put: 2 });
-    await t.as('Bram', build);
-    await t.engine(4 * PIECE_MS + 1000);
-    expect(await t.thing('Bram', CHESTS[0])).toMatchObject({ kind: 'chest', actions: ['store', 'withdraw'] });
-  });
-
-  test('two of each, and a third is refused; the second goes to the other place, asked for at once', async () => {
-    const t = await homesTown({ bram: { at: BY.middle } });
-    expect((await t.as('Bram', build, { kind: 'bed' })).id).toBe(BEDS[0]);
-    expect((await t.as('Bram', build, { kind: 'beds' })).id).toBe(BEDS[1]);
-    for (let i = 0; i < 2; i++) {
-      expect(await t.refused('Bram', build, { kind: 'bed' })).toBe('There is no place left for a bed in here: the house has 2.');
-      await t.engine();
-    }
-    expect((await t.as('Bram', build, { kind: 'chest' })).id).toBe(CHESTS[0]);
-    expect(await t.refused('Bram', build, { kind: 'chest', x: 1, y: 2 })).toBe('A chest goes to the next free place for one in your house: town build chest, with no cell.');
-  });
-
-  test('look offers it to the owner, in their own house, as long as there is a place', async () => {
-    const actions = async (more: Parameters<typeof homesTown>[0], name = 'Bram', contract?: string) => (await (await homesTown(more)).as(name, look, {}, contract)).me.inside?.actions;
-    expect(await actions({})).toEqual(['build bed', 'build chest']);
-    expect(await actions({ fitted: BEDS.map((id) => ({ id })) })).toEqual(['build chest']);
-    // One that is being built has its place already.
-    expect(await actions({ fitted: [...BEDS, ...CHESTS].map((id) => ({ id, site: { brought: [], done: 0 } })) })).toBeUndefined();
-    expect(await actions({}, 'Rosa')).toBeUndefined();
-    expect(await actions({ bram: { outside: true } })).toBeUndefined();
-    expect(await actions({ bram: { sleep: { on: 'ground', since: 0 } } })).toBeUndefined();
-    expect(await actions({}, 'Bram', RELEASED_CONTRACT)).toBeUndefined();
-  });
-
-  test('only in a house of one\'s own, and the engine holds to it', async () => {
-    const t = await homesTown({ bram: outside });
-    expect(await t.refused('Bram', build, { kind: 'bed' })).toBe('A bed is built into a house of yours: go into it first.');
-    expect(await t.refused('Rosa', build, { kind: 'bed' })).toBe("This is Bram's house, and only Bram can have a bed built into it.");
-    await t.engine(0, (game) => {
-      const [x, y] = BEDS[0].split(':')[1].split(',').map(Number);
-      expect(() => game.handleInput(NOW, 'placeSite', { playerId: 'p:2', kind: 'bed', x, y } as any)).toThrow('notYourHouse');
-      expect(() => game.handleInput(NOW, 'placeSite', { playerId: 'p:1', kind: 'bed', x, y } as any)).toThrow('notInHouse');
-      expect(() => game.handleInput(NOW, 'work', { playerId: 'p:2', site: { kind: 'bed', x, y } } as any)).toThrow();
-    });
-    // What comes with a building nobody builds.
-    expect(await t.refused('Bram', build, { kind: 'hearth' })).toMatch(/^"hearth" is nothing you can build\. You can build .*a house, a bed and a chest\.$/);
   });
 
   test('its site is taken down by the owner alone, and is gone when nobody cares for it', async () => {
