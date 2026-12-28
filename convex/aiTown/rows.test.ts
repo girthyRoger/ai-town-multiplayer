@@ -121,7 +121,7 @@ test('buildings are saved as they are put up and taken down, and loaded they are
   place(game, { x: 2, gone: true });
   await same();
   expect(names()).toEqual(["Rosa's building site (a smithy)", "Rosa's second bakery"]);
-  expect(game.world.placed.get('bakery:8,2')!.room).toBe(1);
+  expect(game.world.placed.get('bakery:8,2')).toMatchObject({ room: 2, upper: 3 });
   // All that is left of the first in the table are the rows of the others.
   expect(t.rows('placed').every((r) => r.area !== 'bakery:2,2' && r.id !== 'bakery:2,2')).toBe(true);
 });

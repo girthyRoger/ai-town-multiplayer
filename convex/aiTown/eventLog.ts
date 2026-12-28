@@ -377,12 +377,12 @@ export type EventData =
   // A conversation came within earshot, in the public zone: only that its members are talking.
   | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number; spot?: Point }
   // Someone in view went through a door (town-4rn.4): `seen` leaving the viewer's area, or
-  // arriving in it; `way`: into the building `place`, or out of it.
+  // arriving in it; `way`: into the building `place`, or out of it; or up or down its stairs (town-1cf.1).
   | {
       kind: 'door';
       viewer: string;
       other: string;
-      way: 'in' | 'out';
+      way: 'in' | 'out' | 'up' | 'down';
       seen: 'leaving' | 'arriving';
       place: string;
       direction: string | null;
@@ -1391,7 +1391,9 @@ export function tellEvent(
       const who = named(data.other);
       // Seen from outside: into or out of the building. Seen from inside: in, or out.
       const did =
-        data.way === 'in'
+        data.way === 'up' || data.way === 'down'
+          ? data.seen === 'leaving' ? `goes ${data.way}stairs` : `comes ${data.way} the stairs`
+          : data.way === 'in'
           ? data.seen === 'leaving' ? `goes into ${data.place}` : 'comes in'
           : data.seen === 'leaving' ? 'goes out' : `comes out of ${data.place}`;
       return {

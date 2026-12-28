@@ -48,10 +48,10 @@ export function whereIs(t: Away): string {
 /** "at (30, 16)", "at 25: 36-38"; to an older CLI, `whereIs`. */
 export const whereTold = (contract: string | undefined, t: Away & { cells: Cells }) => (knowsGround(contract) ? `at ${keyed(whereText(t.cells))}` : whereIs(t));
 
-/** What someone stands in front of, by its name: a thing that is used from there alone, or a building, at its door (town-zy8.8). */
+/** What someone stands in front of, by its name: a thing that is used from there alone, or a building, at its door, or its stairs, inside (town-zy8.8). */
 export function inFrontOf({ things, areas }: Pick<WorldMap, 'things' | 'areas'>, at: Point): string | undefined {
   const thing = things.find((t) => (t.leads || hasFront(t.kind)) && withinReach(at, t));
-  return thing && (thing.leads ? areaName(areas, thing.leads) : `the ${thing.kind}`);
+  return thing && (thing.leads && !thing.area ? areaName(areas, thing.leads) : `the ${thing.kind}`);
 }
 
 /** Someone is not within reach: "Bram is at (41, 21), 2 cells away: too far to trade." */

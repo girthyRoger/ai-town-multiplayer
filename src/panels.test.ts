@@ -6,7 +6,7 @@ import { FITTINGS, SAW_BENCH } from '../convex/aiTown/fittings';
 import { FIRES } from '../convex/aiTown/fires';
 import { finishPlaced } from '../convex/aiTown/placed';
 import { map as newTown } from '../convex/aiTown/placedTown.forTests';
-import { boxOf, panelAt, panelOf, titleOf, withPanel } from './panels';
+import { boxOf, followed, panelAt, panelOf, showing, titleOf, withPanel } from './panels';
 
 // The old town, which has what the new one no longer has, and the new.
 const { things = [], tileDim: T } = oldTown();
@@ -92,4 +92,18 @@ test('a panel is headed with what it is of: a site with what it is to be, and a 
   const town = mapNow(oldTown(), placed, new Map());
   const titles = [...placed.keys()].map((id) => titleOf(town.things!.find((t) => t.id === id)!, placed, town.places!));
   expect(titles).toEqual(['House', 'Smithy', 'Second smithy', 'Mill', 'Campfire', 'Workbench']);
+});
+
+test('the page takes the stairs with the character whose sheet is open, and stays as it is when they go anywhere else', () => {
+  const [below, above] = ['smithy:1,1', 'smithy:1,1:upstairs'];
+  expect([followed(below, below, above), followed(above, above, below)]).toEqual([above, below]);
+  // They leave the building; the page shows the other floor, or the town; they stay where they are.
+  expect([followed(below, below, undefined), followed(above, below, above), followed(undefined, below, above), followed(below, below, below)]).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+test('the building\'s own card stays open on both of its floors, and that of a thing in it goes with its floor', () => {
+  const [below, above] = ['smithy:1,1', 'smithy:1,1:upstairs'];
+  const card = (id: string) => ({ kind: 'thing' as const, id });
+  expect(showing({ room: below, card: card(below) }, { room: above })).toEqual({ room: above, card: card(below) });
+  expect(showing({ room: below, card: card('counter:9,9') }, { room: above })).toEqual({ room: above, card: undefined });
 });

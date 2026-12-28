@@ -9,7 +9,7 @@ export const tiledim = 16
 export const screenxtiles = 86
 export const screenytiles = 48
 export const tilesetpxw = 512
-export const tilesetpxh = 624
+export const tilesetpxh = 704
 
 export const bgtiles = [
   [
