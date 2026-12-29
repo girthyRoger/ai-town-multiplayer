@@ -2982,7 +2982,7 @@ describe('the board (town-3fb.6)', () => {
 
   test('each morning of a chapter everyone is pointed to the board, asleep ones as they wake, and it says the goal (town-eno.38)', async () => {
     const t = await board();
-    const pointed = async (name: string) => (await t.heard(name)).events.filter((e: any) => /The notice board says/.test(e.text)).map((e: any) => e.kind);
+    const pointed = async (name: string) => (await t.heard(name, ECONOMY_CONTRACT)).events.filter((e: any) => /The notice board says what this chapter's goal is\. Knowledge is power, and books hold knowledge\./.test(e.text)).map((e: any) => e.kind);
     await t.db.patch(t.worldId, { clock: { time: 0.8 * DAY_MS } });
     await t.host(startDay);
     expect([await pointed('Tess'), await pointed('Theo')]).toEqual([[], []]);
