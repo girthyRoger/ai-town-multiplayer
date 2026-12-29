@@ -5,7 +5,7 @@ import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setStandard, setSoil, setTree, startOver, startedOver } from './testing';
+import { announceWinter, callOffWinter, setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setStandard, setSoil, setTree, startOver, startedOver } from './testing';
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
@@ -15,7 +15,7 @@ import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { invitesWake } from './aiTown/commitment';
-import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
+import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
 import { BOOKS } from './aiTown/books';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
@@ -2997,6 +2997,49 @@ describe('the board (town-3fb.6)', () => {
     await t.now('Theo', stop);
     await t.engineRun();
     expect([await pointed('Tess'), await pointed('Theo')]).toEqual([[], ['timeOfDay']]);
+  });
+
+  test('a winter that a host announces is first on the board, with what the town has as it was written up, and in the pointer of each morning until its day', async () => {
+    const t = await board();
+    const current = t.on(HOMES_CONTRACT);
+    const first = async () => (await current('Tess', read)).sections[0];
+    const pointer = async () => (await t.heard('Tess', HOMES_CONTRACT)).events.find((e: any) => e.kind === 'timeOfDay' && /notice board/.test(e.text))?.text;
+    const chapterDay = async (day: number) => (await t.host(setChapterDay, { day }), await t.db.patch(t.worldId, { clock: { time: (await t.db.get(t.worldId)).clock.time + 0.8 * DAY_MS } }), await t.host(startDay));
+    await expect(t.host(announceWinter, { day: 45, people: 6 })).rejects.toThrow('No chapter is running');
+    await t.host(startChapter);
+    await expect(t.host(announceWinter, { day: 1, people: 6 })).rejects.toThrow('Today is day 1');
+    expect((await first()).kind).toBe('goal');
+    await t.carrying('wood', 12);
+    await t.host(setStore, { name: 'Theo', wheat: 20, bread: 3 });
+    await t.host(announceWinter, { day: 45, people: 6 });
+    expect(await first()).toEqual({
+      kind: 'winter',
+      text: 'A hard winter comes on day 45, and lasts 14 days. A lean-to will not be warm enough.',
+      lines: [
+        'The town will need: 140 food, 170 firewood, a warm bed for each of 6.',
+        'The town has, as of earlier today: 23 food, 12 firewood, 0 warm beds.',
+        'A warm bed: a house (30 planks, 5 nails), a bed (6 planks), a fire.',
+        'Food counts meals, and wheat, flour, potatoes, pumpkins and fish as one meal each.',
+      ],
+      day: 45,
+      stock: { food: 23, wood: 12, warmBeds: 0 },
+    });
+    expect((await t.now('Tess', read)).sections[0].kind).toBe('goal');
+    expect((await t.page()).world).not.toHaveProperty('winter');
+    // What is gathered later is counted the next morning.
+    await t.carrying('wood', 15);
+    expect((await first()).stock.wood).toBe(12);
+    await chapterDay(43);
+    expect((await first()).lines[1]).toBe('The town has, as of this morning: 23 food, 15 firewood, 0 warm beds.');
+    expect(await pointer()).toBe("It is morning. The notice board says what this chapter's goal is. It also says what the town will need for the hard winter that comes on day 45. Knowledge is power, and books hold knowledge.");
+    // On its day it is gone.
+    await chapterDay(44);
+    expect([(await first()).kind, await pointer()]).toEqual(['goal', "It is morning. The notice board says what this chapter's goal is. Knowledge is power, and books hold knowledge."]);
+    expect(t.rows('boards')[0]).not.toHaveProperty('stock');
+    await t.host(announceWinter, { day: 60, people: 6 });
+    expect((await first()).day).toBe(60);
+    await t.host(callOffWinter);
+    expect((await first()).kind).toBe('goal');
   });
 
   test("reading, and a new day's writing, tell nobody anything, and nobody else's coins are told anywhere else (criteria 10, 13)", async () => {

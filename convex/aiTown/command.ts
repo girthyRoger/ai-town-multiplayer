@@ -18,6 +18,7 @@ import { parseGameId } from './ids';
 import type { Job, JobPost } from './job';
 import type { KeptFor } from './kept';
 import type { Merchant } from './merchant';
+import type { Winter } from './winter';
 import { playerName } from './names';
 import type { Placed } from './placed';
 import type { Rejoined } from './player';
@@ -61,6 +62,8 @@ export type Town = {
     counters: Shelves;
     /** The visiting merchant (merchant.ts), in a chapter that they come in. */
     merchant?: Merchant;
+    /** The hard winter announced (winter.ts). */
+    winter?: Winter;
   };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;

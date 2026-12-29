@@ -279,6 +279,8 @@ function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHap
   endOrders(town.world.counters);
   noRefunds(town.world);
   forgetPaid(town.world.kept);
+  // A winter is announced for one chapter.
+  delete town.world.winter;
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, ...score, held: heldBy(town) }];
 }
 

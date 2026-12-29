@@ -71,6 +71,7 @@ import { standsAt } from './merchant';
 import { tickMerchant } from './merchantVisit';
 import { Practice, practiceValidator } from './practice';
 import { newDay } from './morning';
+import { stockOf } from './winter';
 import { PhaseId, timeOfDay } from './clock';
 import { moodValidator } from './mood';
 import { COUNTERS, ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
@@ -319,7 +320,7 @@ export class Game extends AbstractGame {
 
   /** The town writes up the board (board.ts): what those in the town hold now, saved with the step. */
   writeBoard(asOf: AsOf) {
-    this.boardWriting = { asOf, held: heldNow(this.world.players.values()), ...this.coinsWaiting(), ...(this.world.debts.length ? { debts: debtsUp(this.world.debts) } : {}), ...(this.world.jobs.length ? { jobs: jobsUp(this.world) } : {}) };
+    this.boardWriting = { asOf, held: heldNow(this.world.players.values()), ...this.coinsWaiting(), ...(this.world.debts.length ? { debts: debtsUp(this.world.debts) } : {}), ...(this.world.jobs.length ? { jobs: jobsUp(this.world) } : {}), ...(this.world.winterComing ? { stock: stockOf({ ...this.world, players: this.world.players.values() }) } : {}) };
   }
 
   /** The coins that wait now for those away (kept.ts), to be counted with theirs as the step is saved. */
@@ -362,8 +363,14 @@ export class Game extends AbstractGame {
     const players = [...this.world.players.values()].filter((p) => p.human);
     const awake = players.filter((p) => !p.outCold).map((p) => p.id);
     const look = newDay && this.world.chapterNow.state === 'running' && [...this.worldMap.things.values()].some((t) => t.kind === BOARD);
-    if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase, ...(look ? { look } : {}) }, awake);
+    if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase, ...(look ? { look, ...this.winterTold() } : {}) }, awake);
     if (look) for (const { sleep } of players) if (sleep) sleep.toldToLook = true;
+  }
+
+  /** Of the winter that the board announces, its day, for the morning's pointer to the board. */
+  winterTold(): { winter?: number } {
+    const { winterComing } = this.world;
+    return winterComing ? { winter: winterComing.day } : {};
   }
 
   // Record an event for the players told (`to`); a player's own actions aren't news to them.
