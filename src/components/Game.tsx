@@ -153,8 +153,8 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
       {title && !phone && (
         <div
           className={`ui-window absolute right-4 top-4 z-10 flex flex-col gap-3 p-1.5 text-brown-100 ${selectedId ? 'w-[412px]' : 'w-[400px]'}`}
-          // Every panel reaches from the top of the page to its footer, however little is in it. A character's sheet is wider, for the scroll bar beside its insets.
-          style={{ ...PANEL_ART, bottom: footerHeight + 16 }}
+          // Every panel is as tall as what is in it, and at most reaches the footer: what is longer scrolls. A character's sheet is wider, for the scroll bar beside its insets.
+          style={{ ...PANEL_ART, maxHeight: `calc(100% - ${footerHeight + 32}px)` }}
         >
           <Title onClose={close}>{title}</Title>
           {guarded(
