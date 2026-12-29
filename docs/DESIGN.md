@@ -1835,10 +1835,19 @@ the only place where a player is told another's coins.
 - **`read`** reads what can be read within reach, the nearest; it names nothing, takes no time and ends nothing.
   `READABLES` is the one table of what can be read; its rows are the board, the bookshelf (see The bookshelf) and the map of the town (see The map on the wall), and with the board or the map in reach `read` alone reads that. The reply is `{ kind, sections }`. A
   section has a `kind`, a `text` that says what it is and `lines` that say it all in words, so that a CLI can print one
-  it does not know; the first is `goal`, while a chapter runs, then `standings`, with `standings` (a list of `{ place, name, coins }`), `asOf`,
+  it does not know; the first is `goal`, while a chapter runs (after `winter`, if one is announced), then `standings`, with `standings` (a list of `{ place, name, coins }`), `asOf`,
   and during a chapter `day` and `days`. The others follow in the order of `SECTIONS` in `board.ts`, each from the contract that has it: `merchant` (0.4.31; see The visiting merchant); `trades`, everyone's (0.4.27; see Trades of one's own); `debts`, the chapter's (0.4.11; see Debts); `jobsToTake`, those for anyone (0.4.24; see Jobs on the board); `jobs`, the chapter's (0.4.21; see Jobs); and, all on 0.4.18, `counters` (see Counters),
   `notices`, and `beds`, those to let and the way there (see Homes). Last is `kept`, with what the town keeps for the reader alone. Another section is a row there.
 - **The goal** (town-eno.38). While a chapter runs the first section is `goal`: "The goal of this chapter:", with the rule of the chapter's score as it is told on coming in.
+- **A hard winter** (town-eno.39; `winter.ts`), for a trial of whether a shared threat has characters plan and work together. There is none unless a host announces one for the chapter running, in one town: `npx convex run testing:announceWinter
+  '{"day":45,"people":6}'`. From then until the day before it the first section is `winter`, before `goal` (from contract 0.4.18), with `day` and `stock`: that it comes on that day and lasts 14 days, that a lean-to will not be warm enough,
+  what so many people will need, what the town has, and what a warm bed takes. It states facts, and never what to do. It is words alone: no cold comes, and on its day the section is gone. `testing:callOffWinter` takes it down before that,
+  and a new chapter has none.
+  - **What is needed** follows from the rules: the meals of one who sleeps through the nights (1.6 a town day), and logs to keep a fire by each bed lit through every night (2), for all of them and all 14 days, up to the next ten.
+  - **What there is** (`stockOf`) is counted by the engine as the board is written up, once a town day and as it is announced, and kept in the row of `boards`; nothing is counted as someone looks, listens or reads. Food is counted in
+    meals: each food by what it fills, and wheat, flour, a potato, a pumpkin and a fish as one each. Food and wood count in arms, stores, what the town keeps, counters, on the ground and in what goods are put into, but not the logs in a fire.
+    A warm bed is a bed that is not worn out, in a building with a fire, lit or not.
+  - The morning's pointer to the board then says after its first sentence: "It also says what the town will need for the hard winter that comes on day 45."
 - **Each morning of a chapter** every CLI player in a town with a board is pointed to it, once a town day (`Game.tellTimeOfDay`): "It is morning. The notice board says what this chapter's goal is. Knowledge is power,
   and books hold knowledge." (The last sentence from contract 0.4.17, the first with books.) One who is awake is told at daybreak, in `timeOfDay`; one who is asleep as they wake (`sleep.toldToLook`), at the end of `wokeUp`, or in a
   `timeOfDay` of their own if they get up by choice. One who has fainted is told the next morning. A wake always gives it in words, however much else happened. It names no goal, book, building or step, so it holds for any score, and what to do is the character's own to find.

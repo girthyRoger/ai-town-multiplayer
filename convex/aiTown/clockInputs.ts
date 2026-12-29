@@ -38,6 +38,7 @@ export const clockInputs = {
         game.world.chapterNow = NO_CHAPTER;
         // Nor is the merchant there.
         delete game.world.merchant;
+        delete game.world.winter;
         game.rejoin('opened');
         newDayCome = { ended: before.day, chapter: [] };
       } else if (before.dayProgress > 0) {
@@ -76,6 +77,27 @@ export const clockInputs = {
     handler: (game) => {
       if (game.world.chapterNow.state === 'ended') throw new Error('The final standings of the chapter stay up until another starts');
       game.writeBoard('now');
+      return null;
+    },
+  }),
+  // A hard winter is announced on the board for a day of the chapter running, or no more (winter.ts, `testing:announceWinter`,
+  // `testing:callOffWinter`). The board is written up at once, so that it says what the town has.
+  announceWinter: inputHandler({
+    args: { day: v.number(), people: v.number() },
+    handler: (game, _now, winter) => {
+      game.world.winter = winter;
+      if (!game.world.winterComing) {
+        delete game.world.winter;
+        throw new Error(`No winter can come on day ${winter.day}`);
+      }
+      game.writeBoard('now');
+      return null;
+    },
+  }),
+  callOffWinter: inputHandler({
+    args: {},
+    handler: (game) => {
+      delete game.world.winter;
       return null;
     },
   }),

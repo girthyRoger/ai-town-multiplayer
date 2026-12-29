@@ -30,12 +30,13 @@ import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept
 import { Permission, permissionValidator } from './permissions';
 import { Stores, loadStores, storeValidator, tickStores } from './stores';
 import type { ForestHappened, Happened, PlacedHappened } from './happenings';
-import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
+import { Chapter, StoredChapter, chapterMorning, chapterValidator, dayOf, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
 import { tickFires } from './fires';
 import { tickRocks } from './mining';
 import { tickTrees } from './trees';
 import { heldIn, tickHeld } from './containers';
+import { Winter, stillToCome, winterValidator } from './winter';
 import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
 
 export const historicalLocations = v.array(
@@ -85,6 +86,8 @@ export const serializedWorld = {
   chapter: v.optional(chapterValidator),
   // The visiting merchant (town-3fb.18), and what is kept for the next visit.
   merchant: v.optional(merchantValidator),
+  // The hard winter that a host has announced for the chapter running (winter.ts); absent: none.
+  winter: v.optional(winterValidator),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
@@ -121,6 +124,7 @@ export class World {
   kept: KeptFor;
   chapterNow: Chapter;
   merchant?: Merchant;
+  winter?: Winter;
   clock: Clock;
 
   /** `saved`: the rows beside the world document. */
@@ -151,6 +155,7 @@ export class World {
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
     this.merchant = serialized.merchant && structuredClone(serialized.merchant);
+    this.winter = serialized.winter && { ...serialized.winter };
 
     if (historicalLocations) {
       this.historicalLocations = new Map();
@@ -216,6 +221,11 @@ export class World {
     return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...lapsed, ...withered, ...tickKept(this.kept, dt)];
   }
 
+  /** The winter announced, while it is still to come. */
+  get winterComing(): Winter | undefined {
+    return stillToCome(this.winter, this.chapterNow.state === 'running' ? dayOf(this.chapterNow, this.clock) : undefined);
+  }
+
   /** The chapter as it is stored. To ask what it is, `chapterNow`. */
   get chapter(): StoredChapter | undefined {
     return storedChapter(this.chapterNow);
@@ -279,6 +289,7 @@ export class World {
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
       ...(chapter ? { chapter } : {}),
       ...(this.merchant ? { merchant: structuredClone(this.merchant) } : {}),
+      ...(this.winter ? { winter: { ...this.winter } } : {}),
       clock: this.clock,
     };
   }

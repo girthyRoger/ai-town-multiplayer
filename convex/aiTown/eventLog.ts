@@ -28,7 +28,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -74,6 +74,7 @@ import { Takings, withTakings } from './takings';
 import { takingsText } from './takingsWords';
 import { Withered, witheredText } from './withered';
 import { newTradeText } from './practice';
+import { winterOnBoard } from './winter';
 import { Trade, WORKS, WorkKind } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
@@ -251,9 +252,10 @@ export type EventData =
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
   // where to sleep instead. Only the ground rests a sleeper less than fully. `spirits`: the mood they fell
   // asleep in, which changed how fast they rested (workSpeed.ts).
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind; look?: true }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind; look?: true; winter?: number }
   // `look`, here and on waking: the first they are told of a morning of a chapter, so they are pointed to the board (town-eno.38).
-  | { kind: 'timeOfDay'; phase: PhaseId; look?: true }
+  // `winter`: the day of the one that the board announces (winter.ts).
+  | { kind: 'timeOfDay'; phase: PhaseId; look?: true; winter?: number }
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
@@ -699,9 +701,9 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
 type Named = { playerId: string; name: string };
 
 /** Said each morning of a chapter. It names no book, building or step: what to do is theirs to find (town-eno.38). */
-const lookAround = ({ look }: { look?: true }, contract: string | undefined) =>
+const lookAround = ({ look, winter }: { look?: true; winter?: number }, contract: string | undefined) =>
   look && knows(contract, COINS_CONTRACT)
-    ? ["The notice board says what this chapter's goal is.", ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
+    ? ["The notice board says what this chapter's goal is.", ...(winter !== undefined && knows(contract, HOMES_CONTRACT) ? [winterOnBoard(winter)] : []), ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
     : [];
 
 /**
