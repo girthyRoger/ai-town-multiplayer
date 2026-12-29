@@ -401,3 +401,18 @@ describe('a new edition of the town (town-b4k.15)', () => {
     expect(isOldEdition(stored(savedByMain.worldStatus))).toBe(TOWN_EDITION > 1);
   });
 });
+
+test('init asked for no built-in characters reads none of the engine\'s inputs, however many there are (town-v4u.14)', async () => {
+  const t = await deployment();
+  await t.run(init, { numAgents: 0 });
+  let read = 0;
+  const { query } = t.db;
+  (t.db as any).query = (table: string) => (table === 'inputs' && read++, query(table));
+  await t.run(init, { numAgents: 0 });
+  expect(read).toBe(0);
+  // Asked for some, it still looks whether any are on their way, and makes them once.
+  await t.run(init, { numAgents: 2 });
+  expect([read > 0, t.rows('inputs').filter((i) => i.name === 'createAgent').length]).toEqual([true, 2]);
+  await t.run(init, { numAgents: 2 });
+  expect(t.rows('inputs').filter((i) => i.name === 'createAgent').length).toBe(2);
+});

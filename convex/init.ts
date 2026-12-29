@@ -26,13 +26,16 @@ const init = internalMutation({
       );
       return;
     }
+    const toCreate = args.numAgents !== undefined ? args.numAgents : Descriptions.length;
+    // Asked for none (as every deploy does), there is nothing to find out: whether any are on their way is told by
+    // reading every input the engine has had, which after a day of play is past what one call may read (town-v4u.14).
+    if (toCreate <= 0) return;
     const shouldCreate = await shouldCreateAgents(
       ctx.db,
       worldStatus.worldId,
       worldStatus.engineId,
     );
     if (shouldCreate) {
-      const toCreate = args.numAgents !== undefined ? args.numAgents : Descriptions.length;
       for (let i = 0; i < toCreate; i++) {
         await insertInput(ctx, worldStatus.worldId, 'createAgent', {
           descriptionIndex: i % Descriptions.length,
