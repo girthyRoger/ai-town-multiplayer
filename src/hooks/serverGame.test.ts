@@ -13,7 +13,7 @@ jest.unstable_mockModule('react', () => ({
     return kept[i].value;
   },
 }));
-jest.unstable_mockModule('convex/react', () => ({ useQuery: (name: string) => answers[name] }));
+jest.unstable_mockModule('./useSteadyQuery.ts', () => ({ useSteadyQuery: (name: string) => answers[name] }));
 jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', gameDescriptions: 'descriptions', placedNow: 'placed', soilNow: 'soil' } } }));
 
 test('the map is joined again as something is put up or a tree is felled, and not as soil is worked or time goes by', async () => {

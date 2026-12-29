@@ -15,6 +15,8 @@ export class Replay {
   private steps: Array<{ until: number; game: ServerGame }> = [];
 
   receive(until: number, game: ServerGame) {
+    // The town was put back to an earlier time: what is here is of another past.
+    if (this.steps.length && this.steps[this.steps.length - 1].until > until) this.steps = [];
     const last = this.steps[this.steps.length - 1];
     // What is saved between steps (a crop, a building) comes with the step already here.
     if (last?.until === until) last.game = game;

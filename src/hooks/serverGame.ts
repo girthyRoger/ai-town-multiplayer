@@ -6,7 +6,7 @@ import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { unpack } from '../../convex/aiTown/placed.ts';
 import { Id } from '../../convex/_generated/dataModel';
 import { useMemo } from 'react';
-import { useQuery } from 'convex/react';
+import { useSteadyQuery } from './useSteadyQuery.ts';
 import { api } from '../../convex/_generated/api';
 import { standsAt } from '../../convex/aiTown/merchant.ts';
 import { parseMap } from '../../convex/util/object.ts';
@@ -21,10 +21,10 @@ export type ServerGame = {
 // TODO: This hook reparses the game state (even if we're not rerunning the query)
 // when used in multiple components. Move this to a context to only parse it once.
 export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | undefined {
-  const worldState = useQuery(api.world.worldState, worldId ? { worldId } : 'skip');
-  const descriptions = useQuery(api.world.gameDescriptions, worldId ? { worldId } : 'skip');
-  const placed = useQuery(api.world.placedNow, worldId ? { worldId } : 'skip');
-  const soil = useQuery(api.world.soilNow, worldId ? { worldId } : 'skip');
+  const worldState = useSteadyQuery(api.world.worldState, worldId ? { worldId } : 'skip');
+  const descriptions = useSteadyQuery(api.world.gameDescriptions, worldId ? { worldId } : 'skip');
+  const placed = useSteadyQuery(api.world.placedNow, worldId ? { worldId } : 'skip');
+  const soil = useSteadyQuery(api.world.soilNow, worldId ? { worldId } : 'skip');
   // The map as it is now (aiTown/mapNow.ts) is put together again only as one of what it is made of has changed.
   const saved = descriptions?.worldMap;
   // Of the states of things, which are sent every second, only these are seen on it.

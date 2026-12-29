@@ -194,6 +194,14 @@ export default PixiComponent('Viewport', {
       ...viewportProps,
     });
     viewport.onTap = onTap;
+    // As the whole picture ends, Pixi's events are gone before the view, which still takes its listener off their element.
+    const { domElement } = app.renderer.events;
+    const destroy = viewport.destroy.bind(viewport);
+    viewport.destroy = (options) => {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+      if (!viewport.options.events.domElement) viewport.options.events = { domElement } as typeof viewport.options.events;
+      destroy(options);
+    };
     if (viewportRef) {
       viewportRef.current = viewport;
     }
