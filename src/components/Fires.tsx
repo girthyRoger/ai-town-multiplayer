@@ -4,6 +4,7 @@ import { AnimatedSprite, Container, Graphics, Sprite } from '@pixi/react';
 import { FIRE_PIT } from '../../convex/aiTown/fires.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
 import { Point } from '../../convex/util/types.ts';
+import { cut } from '../cut.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { FIRE_PICTURES } from '../pictures.ts';
 import { isBehind } from './Market.tsx';
@@ -19,7 +20,7 @@ export function Fire({ kind, lit }: { kind: string; lit: boolean }) {
   const { name, lit: burning, frames: count, x, y, w, h } = FIRE_PICTURES[kind];
   const art = useArt(lit ? burning : name);
   const frames = useMemo(
-    () => (lit && art ? Array.from({ length: count }, (_, i) => new PIXI.Texture(art.baseTexture, new PIXI.Rectangle(i * w, 0, w, h))) : undefined),
+    () => (lit && art ? Array.from({ length: count }, (_, i) => cut(art.baseTexture, i * w, 0, w, h)) : undefined),
     [art, lit, count, w, h],
   );
   const drawPlain = useCallback(
