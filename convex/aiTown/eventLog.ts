@@ -698,16 +698,17 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
 
 type Named = { playerId: string; name: string };
 
+/** Said each morning of a chapter. It names no book, building or step: what to do is theirs to find (town-eno.38). */
+const lookAround = ({ look }: { look?: true }, contract: string | undefined) =>
+  look && knows(contract, COINS_CONTRACT)
+    ? ["The notice board says what this chapter's goal is.", ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
+    : [];
+
 /**
  * Event kinds added by epic town-a4x: told only to players whose CLI speaks contract 0.4 or later;
  * an older CLI would show each as "Something happened" (town-a4x.10). Withheld events still count
  * as delivered.
  */
-/** Names no book, building or step: what to do is theirs to find. */
-const LOOK_AROUND =
-  "The notice board says what this chapter's goal is. Have a look at it, and at what the town offers that you haven't tried yet: something there may help you towards the goal.";
-const lookAround = ({ look }: { look?: true }, contract: string | undefined) => (look && knows(contract, COINS_CONTRACT) ? [LOOK_AROUND] : []);
-
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
