@@ -1661,8 +1661,8 @@ export async function listen(
     busy?: boolean;
     release?: boolean;
     tell?: TellOptions;
-    // Contract 0.4, observing (town-a4x.9): deliver only in wakes, against this shield.
-    wake?: { shield: number };
+    // Contract 0.4, observing (town-a4x.9): deliver only in wakes, against this shield; `invites`: and at any invite (town-a4x.18).
+    wake?: { shield: number; invites?: boolean };
     // A one-shot observe gave up waiting without a wake (logged, town-a4x.11).
     timedOut?: boolean;
     // Steps aside for a one-shot instead of stopping, or (one-shot) pauses such a stream.
@@ -1817,7 +1817,7 @@ async function recordDelivery(
  */
 async function wakeOrHold(
   db: DatabaseWriter,
-  args: { worldId: Id<'worlds'>; player: string; wake?: { shield: number } },
+  args: { worldId: Id<'worlds'>; player: string; wake?: { shield: number; invites?: boolean } },
   read: Awaited<ReturnType<typeof readEvents>>,
   events: PlayerEvent[],
   cursor: number,
@@ -1838,12 +1838,12 @@ async function wakeOrHold(
     .withIndex('player', (q) => q.eq('worldId', args.worldId).eq('player', args.player).eq('kind', 'wake'))
     .order('desc')
     .first();
-  const reasons = decideWake({ items, shield: args.wake!.shield, lastWake: last ? Math.max(last.at, since) : undefined, now, more: read.more });
+  const reasons = decideWake({ items, shield: args.wake!.shield, invites: args.wake!.invites, lastWake: last ? Math.max(last.at, since) : undefined, now, more: read.more });
   if (!reasons.length) {
     return { status: 'ok', cursor, events: [], upTo: cursor, more: false, held: items.length, ...(tookOver ? { tookOver } : {}) };
   }
   await recordDelivery(db, args.player, items.map((i) => ({ ...read.raw.get(i.told.seq)!, woke: true })), now);
-  const wake = summarise(reasons, items);
+  const wake = summarise(reasons, items, args.wake!.invites);
   await db.insert('wakeLog', {
     worldId: args.worldId,
     player: args.player,

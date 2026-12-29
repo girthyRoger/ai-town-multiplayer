@@ -1,7 +1,8 @@
 // Wakes (town-a4x.9): when the server wakes a player who is observing, and what the wake carries.
 //
 // A player on contract 0.4 is woken when an event's final salience (base x novelty) beats the
-// shield of what they are doing (town-a4x.4), when their activity ends, on a break-through
+// shield of what they are doing (town-a4x.4), at an invite unless they are in a conversation
+// (town-a4x.18), when their activity ends, on a break-through
 // (a critical need, fainting, coming round, removal), or when nothing has woken them for 10
 // game-minutes (the heartbeat). A wake delivers everything pending; between wakes nothing is
 // delivered, so events held below the shield arrive with the next wake and none is lost.
@@ -29,11 +30,12 @@ export type Scored = { told: PlayerEvent; data: EventData; base: number; novelty
 
 /**
  * Whether to wake now, and why. `lastWake`: when the player was last woken (undefined: never).
- * `more`: more events are waiting than one read returns.
+ * `more`: more events are waiting than one read returns. `invites`: an invite wakes whatever its score (invitesWake).
  */
 export function decideWake(opts: {
   items: Scored[];
   shield: number;
+  invites?: boolean;
   lastWake: number | undefined;
   now: number;
   more?: boolean;
@@ -42,7 +44,7 @@ export function decideWake(opts: {
   for (const i of opts.items) {
     if (endsActivity(i.data)) reasons.add('activityEnded');
     else if (guaranteed(i.data)) reasons.add('breakThrough');
-    else if (i.base * i.novelty > opts.shield) reasons.add('salient');
+    else if (i.base * i.novelty > opts.shield || (opts.invites && i.data.kind === 'invited')) reasons.add('salient');
   }
   if (opts.more) reasons.add('backlog');
   if (!reasons.size && opts.lastWake === undefined) reasons.add('start');
@@ -63,7 +65,7 @@ function nameIn(e: PlayerEvent): string | undefined {
 
 export type WakeSummary = {
   reasons: WakeReason[];
-  // Up to 3 events, and the board when something is on it, highest final salience first (the guaranteed ones first of all).
+  // Up to 3 events, the board when something is on it, and any invite that wakes (town-a4x.18), highest final salience first (the guaranteed ones first of all).
   why: PlayerEvent[];
   // The rest, by kind: up to 3 names of whom or what they are about, then a count. Neither, of what is the player's own.
   more: Array<{ kind: string; names: string[]; others: number }>;
@@ -75,8 +77,8 @@ export type WakeSummary = {
   last?: PlayerEvent;
 };
 
-/** What a wake carries, from the events it delivers (in order) and their scores. */
-export function summarise(reasons: WakeReason[], items: Scored[]): WakeSummary {
+/** What a wake carries, from the events it delivers (in order) and their scores. `invites`: as in decideWake; an invite is then named. */
+export function summarise(reasons: WakeReason[], items: Scored[], invites = false): WakeSummary {
   // Several events from one source collapse to the latest (someone who started and stopped).
   const latest = new Map<string, Scored>();
   items.forEach((i, n) => {
@@ -87,7 +89,7 @@ export function summarise(reasons: WakeReason[], items: Scored[]): WakeSummary {
   const rank = (i: Scored) => (guaranteed(i.data) ? 2 : i.base * i.novelty);
   const ranked = [...latest.values()].sort((a, b) => rank(b) - rank(a) || a.told.seq - b.told.seq);
   // What is on the board is always told in words (town-7wv): by kind alone it would only have "come into view".
-  const named = (i: Scored, n: number) => n < WHY_LIMIT || (i.data.kind === 'seen' && !!i.data.board);
+  const named = (i: Scored, n: number) => n < WHY_LIMIT || (invites && i.data.kind === 'invited') || (i.data.kind === 'seen' && !!i.data.board);
   const why = ranked.filter(named).sort((a, b) => a.told.seq - b.told.seq);
   const byKind = new Map<string, { names: string[]; others: number }>();
   const counted = new Set<string>();
