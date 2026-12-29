@@ -329,6 +329,12 @@ test('a conversation stays with whoever has left it, and says so, while the othe
   leave('p:3', 50);
   expect(shown('p:2')).toMatch(/^\|Talking with Finn\|.*Shall we fish\?\|Finn left the conversation\.\|$/);
   expect(shown('p:3')).toMatch(/^\|Last talked with Rosa and Ada\|/);
+  // As on desktop, where the newest is at the bottom: what they talked of before is above, and messages can be told from the rest (town-pr2).
+  answers.previous = { id: 'c:1', created: 1, ended: 4, participants: ['p:1', 'p:2'] };
+  const newestLast = renderToStaticMarkup(<CharacterTab tab="Talk" game={game} playerId={'p:2' as any} worldId={worldId} scrollViewRef={{ current: null }} newestLast />);
+  expect(read(newestLast)).toMatch(/^\|Earlier with Ada\|.*\|Talking with Finn\|/);
+  expect(newestLast.match(/data-said/g)).toHaveLength(4);
+  answers.previous = null;
   // One they are in now comes first.
   const next = new Conversation({ id: 'c:10', creator: 'p:1', created: 60, numMessages: 0, participants: [participants[0], { ...participants[2] }] });
   game.world.conversations.set(next.id, next);

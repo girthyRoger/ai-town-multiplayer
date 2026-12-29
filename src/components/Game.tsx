@@ -9,6 +9,7 @@ import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
 import { followed, opensPanel, showing, titleOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
+import NewestLast from './NewestLast.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import { areaName, buildingOf, floorOf } from '../../convex/aiTown/areas.ts';
 import { capital } from '../../convex/aiTown/names.ts';
@@ -137,8 +138,22 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           <Title onClose={close}>{title}</Title>
           {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
           {selectedField && <FieldOwner field={selectedField} game={game} />}
-          {selectedId ? (
-            // All under the title scrolls as one, so that a long conversation can have the whole window (town-vub); the tabs stop at the top.
+          {selectedId && tab === 'Talk' ? (
+            <NewestLast
+              key={selectedId}
+              details={
+                <>
+                  <CharacterTop game={game} playerId={selectedId} />
+                  <CharacterGear game={game} playerId={selectedId} />
+                  <CharacterNow game={game} playerId={selectedId} />
+                </>
+              }
+              tabs={<Tabs tabs={SHEET_TABS} open={tab} onOpen={openTab} />}
+            >
+              <CharacterTab tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} newestLast />
+            </NewestLast>
+          ) : selectedId ? (
+            // All under the title scrolls as one, so that a long list of deals can have the whole window (town-vub); the tabs stop at the top.
             <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]" style={SCROLL_BAR} ref={scrollViewRef} key={selectedId}>
               <CharacterTop game={game} playerId={selectedId} />
               <CharacterGear game={game} playerId={selectedId} />
