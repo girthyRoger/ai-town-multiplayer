@@ -166,10 +166,12 @@ export const waits = (cell: Cell) => cell.is === 'sown' || cell.is === 'dry';
 const SOON_MS = DAY_MS / 24;
 /** Whether a crop waits for water, and withers within a town hour if it gets none. */
 export const withersSoon = (cell: Cell) => (cell.is === 'sown' || cell.is === 'dry') && cell.left < SOON_MS;
-/** Whether a cell is to be watered: it waits, or half its watering or more is gone; and by how much is left, which first. */
+/** A watering runs low, and the cell can be watered again, once this share of it is left: before that a new one would waste more. */
+const LOW_SHARE = 1 / 5;
+/** Whether a cell is to be watered: it waits, or its watering runs low; and by how much is left, which first. */
 export function thirst(cell: Cell): number | undefined {
   if (waits(cell)) return 0;
-  return cell.is === 'growing' && cell.water <= CROPS[cell.crop].waterLastsMs / 2 ? cell.water : undefined;
+  return cell.is === 'growing' && cell.water <= CROPS[cell.crop].waterLastsMs * LOW_SHARE ? cell.water : undefined;
 }
 
 /** The crop in a cell, if any. */
