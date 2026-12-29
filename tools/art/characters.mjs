@@ -46,7 +46,9 @@ export function characterLayout(manifest) {
  * direction. `modular.renames[kind]` names a layer differently for that kind, and
  * `modular.without[kind]` lists the layers (by the start of their path) that kind has no art for,
  * and `modular.with[kind]` the layers drawn last for that kind alone (a tool). `characters.held[kind]` is a tool of our
- * own, drawn last over every look: laid out as a modular layer is. Some premade files
+ * own for every look, laid out as a modular layer is and drawn last, or first (behind) in the directions
+ * it lists in `behind`. A premade look's `inLayers[kind]` draws it from the modular layers it is made of (`swap`: colours
+ * for others), for a kind whose premade file has the wrong tool drawn in. An entry with `dirs` is for those directions only. Some premade files
  * have bigger frames with the character in the middle (`premade.frame[kind]`; for a layer, `modular.frame[layer]`), some have the
  * directions side by side instead of below each other (`premade.across`), and a look can name a file
  * of its own (`files[kind]`).
@@ -55,12 +57,20 @@ export function characterFiles(manifest, look, kind) {
   const C = manifest.characters;
   const { count } = characterLayout(manifest);
   const inBlocks = (dir, i) => [(dir ? C.modular.blocks[dir] * count[kind] : 0) + i, 0];
-  const held = C.held?.[kind] ? [{ rel: C.held[kind], size: C.size, at: inBlocks }] : [];
+  const tool = C.held?.[kind];
+  const held = (dirs) => (tool && dirs.length ? [{ rel: tool.file, size: C.size, at: inBlocks, dirs }] : []);
+  const behind = held(DIRS.filter((d) => tool?.behind?.includes(d)));
+  const inFront = held(DIRS.filter((d) => !tool?.behind?.includes(d)));
+  const own = look.inLayers?.[kind];
+  if (own) {
+    const layers = own.map(({ layer, swap }) => ({ rel: C.modular[kind].replace('{layer}', layer), size: C.size, at: inBlocks, swap }));
+    return [...behind, ...layers, ...inFront];
+  }
   if (look.premade) {
     const rel = look.files?.[kind] ?? C.premade[kind].replace('{name}', look.premade);
     const across = C.premade.across?.includes(kind);
     const size = C.premade.frame?.[kind] ?? C.size;
-    return [{ rel, size, at: (dir, i) => (across ? [C.premade.rows[dir] * count[kind] + i, 0] : [i, dir ? C.premade.rows[dir] : 0]) }, ...held];
+    return [...behind, { rel, size, at: (dir, i) => (across ? [C.premade.rows[dir] * count[kind] + i, 0] : [i, dir ? C.premade.rows[dir] : 0]) }, ...inFront];
   }
   const renames = C.modular.renames?.[kind] ?? {};
   const without = C.modular.without?.[kind] ?? [];
@@ -71,7 +81,7 @@ export function characterFiles(manifest, look, kind) {
       size: C.modular.frame?.[l] ?? C.size,
       at: inBlocks,
     }));
-  return [...layers, ...held];
+  return [...behind, ...layers, ...inFront];
 }
 
 /** data/spritesheets/<look>.ts: frame rects only, never pixels. */
