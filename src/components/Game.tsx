@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import PixiGame from './PixiGame.tsx';
 
 import { useElementSize, useMediaQuery } from 'usehooks-ts';
 import { Stage } from '@pixi/react';
-import { ConvexProvider, useConvex, useQuery } from 'convex/react';
+import { ConvexProvider, useConvex } from 'convex/react';
+import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
 import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, CharacterTrade, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
@@ -14,12 +15,14 @@ import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import { areaName, buildingOf, floorOf } from '../../convex/aiTown/areas.ts';
 import { capital } from '../../convex/aiTown/names.ts';
 import type { Selected } from './Player.tsx';
+import { Boundary } from './Boundary.tsx';
 import BottomSheet from './BottomSheet.tsx';
 import { api } from '../../convex/_generated/api';
 import { useWorldHeartbeat } from '../hooks/useWorldHeartbeat.ts';
 import { useHistoricalTime } from '../hooks/useHistoricalTime.ts';
 import { DebugTimeManager } from './DebugTimeManager.tsx';
 import { useServerGame } from '../hooks/serverGame.ts';
+import { useTownPicture } from '../hooks/useTownPicture.ts';
 import { useReplay } from '../hooks/useReplay.ts';
 import TownClock from './TownClock.tsx';
 import { SCROLL_BAR } from '../scrollBar.ts';
@@ -41,7 +44,7 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const [gameWrapperRef, { width, height }] = useElementSize();
   const phone = useMediaQuery(PHONE_QUERY);
 
-  const worldStatus = useQuery(api.world.defaultWorldStatus);
+  const worldStatus = useSteadyQuery(api.world.defaultWorldStatus);
   const worldId = worldStatus?.worldId;
 
   const latest = useServerGame(worldId);
@@ -49,10 +52,15 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   // Send a periodic heartbeat to our world to keep it alive.
   useWorldHeartbeat();
 
-  const worldState = useQuery(api.world.worldState, worldId ? { worldId } : 'skip');
+  const worldState = useSteadyQuery(api.world.worldState, worldId ? { worldId } : 'skip');
   const { historicalTime, timeManager } = useHistoricalTime(worldState?.engine);
   // All of the page is of the time that the walks are played at, panels too: a tap opens what is seen.
   const game = useReplay(latest, worldState?.engine?.currentTime, historicalTime);
+
+  const picture = useTownPicture();
+  // Pixi draws the town as a tree of its own, whose errors don't reach the page's.
+  const [townError, setTownError] = useState<Error>();
+  if (townError) throw townError;
 
   const scrollViewRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -91,25 +99,36 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
       : selectedField && 'Field';
   const close = () => setSelectedElement(undefined);
   const panel = selectedThing ? <ThingPanel thing={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
+  // What a panel shows is of one thing or tab, and so is an error in it.
+  const guarded = (of: string, shown: ReactNode) => (
+    <Boundary key={of} of={`A panel, ${of}`} instead={<p className="ui-inset">This can't be shown just now. It is tried again in a few seconds.</p>}>
+      {shown}
+    </Boundary>
+  );
+  const openId = selectedId ?? selectedThing?.id ?? 'field';
+  const tabShown = (newestLast?: boolean) =>
+    selectedId && guarded(tab, <CharacterTab tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} newestLast={newestLast} />);
   const room = game.worldMap.areas.find((a) => a.id === viewing);
   const floor = room && floorOf(game.worldMap.areas, room.id);
   return (
     <>
       {SHOW_DEBUG_UI && <DebugTimeManager timeManager={timeManager} width={200} height={100} />}
       <div className="absolute inset-0 overflow-hidden bg-brown-900" ref={gameWrapperRef}>
-        <Stage width={width} height={height} options={{ backgroundColor: 0x7ab5ff }}>
+        <Stage key={picture.key} onMount={picture.onMount} onUnmount={picture.onUnmount} width={width} height={height} options={{ backgroundColor: 0x7ab5ff }}>
           {/* Re-propagate context because contexts are not shared between renderers.
 https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-531549215 */}
           <ConvexProvider client={convex}>
-            <PixiGame
-              game={game}
-              width={width}
-              height={height}
-              historicalTime={historicalTime}
-              setSelectedElement={setSelectedElement}
-              viewing={room?.id}
-              setViewing={setViewing}
-            />
+            <Boundary of="The town" onError={setTownError}>
+              <PixiGame
+                game={game}
+                width={width}
+                height={height}
+                historicalTime={historicalTime}
+                setSelectedElement={setSelectedElement}
+                viewing={room?.id}
+                setViewing={setViewing}
+              />
+            </Boundary>
           </ConvexProvider>
         </Stage>
       </div>
@@ -127,50 +146,57 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
         </button>
       )}
       {selectedElement?.kind === 'draughts' && (
-        <DraughtsBoard table={game.world.draughts.get(selectedElement.id)} onClose={close} />
+        <Boundary of="The draughts board">
+          <DraughtsBoard table={game.world.draughts.get(selectedElement.id)} onClose={close} />
+        </Boundary>
       )}
       {title && !phone && (
         <div
           className={`ui-window absolute right-4 top-4 z-10 flex flex-col gap-3 p-1.5 text-brown-100 ${selectedId ? 'w-[412px]' : 'w-[400px]'}`}
-          // Every panel reaches from the top of the page to its footer, however little is in it. A character's sheet is wider, for the scroll bar beside its insets.
-          style={{ ...PANEL_ART, bottom: footerHeight + 16 }}
+          // Every panel is as tall as what is in it, and at most reaches the footer: what is longer scrolls. A character's sheet is wider, for the scroll bar beside its insets.
+          style={{ ...PANEL_ART, maxHeight: `calc(100% - ${footerHeight + 32}px)` }}
         >
           <Title onClose={close}>{title}</Title>
-          {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
-          {selectedField && <FieldOwner field={selectedField} game={game} />}
-          {selectedId && tab === 'Talk' ? (
-            <NewestLast
-              key={selectedId}
-              details={
-                <>
+          {guarded(
+            openId,
+            <>
+              {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
+              {selectedField && <FieldOwner field={selectedField} game={game} />}
+              {selectedId && tab === 'Talk' ? (
+                <NewestLast
+                  key={selectedId}
+                  details={
+                    <>
+                      <CharacterTop game={game} playerId={selectedId} />
+                      <CharacterGear game={game} playerId={selectedId} />
+                      <CharacterNow game={game} playerId={selectedId} />
+                    </>
+                  }
+                  tabs={<Tabs tabs={SHEET_TABS} open={tab} onOpen={openTab} />}
+                >
+                  {tabShown(true)}
+                </NewestLast>
+              ) : selectedId ? (
+                // All under the title scrolls as one, so that a long list of deals can have the whole window (town-vub); the tabs stop at the top.
+                <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]" style={SCROLL_BAR} ref={scrollViewRef} key={selectedId}>
                   <CharacterTop game={game} playerId={selectedId} />
                   <CharacterGear game={game} playerId={selectedId} />
                   <CharacterNow game={game} playerId={selectedId} />
-                </>
-              }
-              tabs={<Tabs tabs={SHEET_TABS} open={tab} onOpen={openTab} />}
-            >
-              <CharacterTab tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} newestLast />
-            </NewestLast>
-          ) : selectedId ? (
-            // All under the title scrolls as one, so that a long list of deals can have the whole window (town-vub); the tabs stop at the top.
-            <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]" style={SCROLL_BAR} ref={scrollViewRef} key={selectedId}>
-              <CharacterTop game={game} playerId={selectedId} />
-              <CharacterGear game={game} playerId={selectedId} />
-              <CharacterNow game={game} playerId={selectedId} />
-              <div className="flex flex-col flex-grow shrink-0" ref={tabsRef}>
-                <div className="ui-tabs-stuck">
-                  <Tabs tabs={SHEET_TABS} open={tab} onOpen={openTab} />
+                  <div className="flex flex-col flex-grow shrink-0" ref={tabsRef}>
+                    <div className="ui-tabs-stuck">
+                      <Tabs tabs={SHEET_TABS} open={tab} onOpen={openTab} />
+                    </div>
+                    <div className="ui-inset flex-grow">
+                      {tabShown()}
+                    </div>
+                  </div>
                 </div>
-                <div className="ui-inset flex-grow">
-                  <CharacterTab key={tab} tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} />
+              ) : (
+                <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto" style={SCROLL_BAR}>
+                  {panel}
                 </div>
-              </div>
-            </div>
-          ) : (
-            <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto" style={SCROLL_BAR}>
-              {panel}
-            </div>
+              )}
+            </>,
           )}
         </div>
       )}
@@ -181,22 +207,27 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           top={
             <div className="flex flex-col gap-3">
               <Title onClose={close}>{title}</Title>
-              {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
-              {selectedId && <CharacterTop game={game} playerId={selectedId} compact />}
-              {selectedField && <FieldOwner field={selectedField} game={game} />}
+              {guarded(
+                openId,
+                <>
+                  {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
+                  {selectedId && <CharacterTop game={game} playerId={selectedId} compact />}
+                  {selectedField && <FieldOwner field={selectedField} game={game} />}
+                </>,
+              )}
             </div>
           }
           onClose={close}
           scrollRef={scrollViewRef}
         >
-          {selectedId ? (
+          {guarded(openId, selectedId ? (
             <div className="flex flex-col gap-3">
               <CharacterGear game={game} playerId={selectedId} />
               <CharacterNow game={game} playerId={selectedId} compact />
               <div>
                 <Tabs tabs={SHEET_TABS} open={tab} onOpen={setTab} />
                 <div className="ui-inset min-h-[200px]">
-                  <CharacterTab key={tab} tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} />
+                  {tabShown()}
                 </div>
               </div>
             </div>
@@ -204,7 +235,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
             <div className="flex flex-col gap-3">
               {panel}
             </div>
-          )}
+          ))}
         </BottomSheet>
       )}
     </>

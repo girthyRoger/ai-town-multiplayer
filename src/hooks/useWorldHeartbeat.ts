@@ -1,10 +1,11 @@
-import { useMutation, useQuery } from 'convex/react';
+import { useMutation } from 'convex/react';
+import { useSteadyQuery } from './useSteadyQuery.ts';
 import { useEffect } from 'react';
 import { api } from '../../convex/_generated/api';
 import { WORLD_HEARTBEAT_INTERVAL } from '../../convex/constants';
 
 export function useWorldHeartbeat() {
-  const worldStatus = useQuery(api.world.defaultWorldStatus);
+  const worldStatus = useSteadyQuery(api.world.defaultWorldStatus);
   const worldId = worldStatus?.worldId;
 
   // Send a periodic heartbeat to our world to keep it alive.
@@ -19,7 +20,8 @@ export function useWorldHeartbeat() {
       if (Date.now() - WORLD_HEARTBEAT_INTERVAL / 2 < worldStatus.lastViewed) {
         return;
       }
-      void heartbeat({ worldId: worldStatus.worldId });
+      // One that a busy server fails is made up for by the next.
+      heartbeat({ worldId: worldStatus.worldId }).catch(() => undefined);
     };
     sendHeartBeat();
     const id = setInterval(sendHeartBeat, WORLD_HEARTBEAT_INTERVAL);

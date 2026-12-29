@@ -1,4 +1,4 @@
-import { useQuery } from 'convex/react';
+import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
 import { Messages, Trades, goneFrom } from './Messages';
@@ -144,7 +144,7 @@ export function CharacterTab({ tab, ...props }: SheetProps & { tab: SheetTab; wo
 function Talk({ worldId, game, playerId, scrollViewRef, newestLast }: SheetProps & { worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement>; newestLast?: boolean }) {
   const player = game.world.players.get(playerId);
   const conversation = player && game.world.playerConversation(player);
-  const previous = useQuery(api.world.previousConversation, { worldId, playerId });
+  const previous = useSteadyQuery(api.world.previousConversation, { worldId, playerId });
   const talking = conversation?.participants.get(playerId)?.status.kind === 'participating' ? conversation : undefined;
   // One they have left stays until it is over for everyone, and is then the last they talked in (`previous`).
   const current = talking ?? [...game.world.conversations.values()].reverse().find((c) => goneFrom(c).includes(playerId));
@@ -179,8 +179,8 @@ function Talk({ worldId, game, playerId, scrollViewRef, newestLast }: SheetProps
 }
 
 function Deals({ worldId, playerId }: SheetProps & { worldId: Id<'worlds'> }) {
-  const market = useQuery(api.world.market, { worldId });
-  const trades = useQuery(api.messages.listTrades, { worldId, of: { playerId, all: true } });
+  const market = useSteadyQuery(api.world.market, { worldId });
+  const trades = useSteadyQuery(api.messages.listTrades, { worldId, of: { playerId, all: true } });
   if (!market || !trades) return null;
   const sides = [
     { label: 'Owes', debts: market.debts.filter((d) => d.owes.playerId === playerId), side: 'owed' as const },

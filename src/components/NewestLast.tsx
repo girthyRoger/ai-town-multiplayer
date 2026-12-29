@@ -28,8 +28,10 @@ export default function NewestLast({ details, tabs, children }: { details: React
     view.scrollTop = view.scrollHeight - view.clientHeight - was.fromEnd;
     // Where all of it fits, there is no further up.
     was.fromEnd = Math.max(0, view.scrollHeight - view.clientHeight - view.scrollTop);
-    if (was.fromEnd < AT_END && rise > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      talk.animate([{ transform: `translateY(${rise}px)` }, { transform: 'none' }], { duration: 250, easing: 'ease-out' });
+    // A panel with room left grows at its foot instead, and nothing in it moves.
+    const float = rise - Math.max(0, view.clientHeight - was.viewHeight);
+    if (was.fromEnd < AT_END && float > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      talk.animate([{ transform: `translateY(${float}px)` }, { transform: 'none' }], { duration: 250, easing: 'ease-out' });
     }
     const said = [...talk.querySelectorAll('[data-said]')];
     was.newest = said[said.length - 1];
@@ -84,7 +86,8 @@ export default function NewestLast({ details, tabs, children }: { details: React
   }, [folded, toNewest]);
 
   return (
-    <div className="flex flex-col min-h-0 flex-grow">
+    // Folded, the panel stays as tall as it was, which is all the height there is, though less may be in it: only a full one scrolls.
+    <div className="flex flex-col min-h-0 flex-grow" style={folded ? { flexBasis: '100vh' } : undefined}>
       <div className={`grid shrink-0 transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${folded ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}`}>
         <div className="min-h-0 overflow-hidden">
           {/* The space at the right is that of the scroll bar, as in the other tabs. */}

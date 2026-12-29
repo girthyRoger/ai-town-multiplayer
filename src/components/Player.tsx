@@ -57,9 +57,6 @@ export const Player = ({
   historicalTime?: number;
 }) => {
   const playerCharacter = game.playerDescriptions.get(player.id)?.character;
-  if (!playerCharacter) {
-    throw new Error(`Player ${player.id} has no character`);
-  }
   const character = characters.find((c) => c.name === playerCharacter);
 
   // Hunger (town-3xm.1): the cloud from hungry (cream) and starving (red); none while fainted, when
@@ -78,6 +75,8 @@ export const Player = ({
     playerLocation(player),
     locationBuffer,
   );
+  // Someone who has just come in, whose looks the server has not sent yet: they are drawn as soon as it has.
+  if (!playerCharacter) return null;
   if (!character) {
     if (!logged.has(playerCharacter)) {
       logged.add(playerCharacter);

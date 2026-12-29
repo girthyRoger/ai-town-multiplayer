@@ -46,7 +46,10 @@ export class HistoricalTimeManager {
         return;
       }
       if (latest.endTs > engineStatus.currentTime) {
-        throw new Error(`Received out-of-order engine status`);
+        // The town was put back to an earlier time, from a backup: play on from there.
+        this.intervals = [];
+        this.totalDuration = 0;
+        this.prevClientTs = this.prevServerTs = undefined;
       }
     }
     const newInterval = {

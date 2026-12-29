@@ -43,3 +43,17 @@ test('a page that draws nothing for an hour keeps only the last few seconds', ()
   replay.receive(3_600_000, 'changed' as any);
   expect(replay.at(3_600_000)).toBe('changed');
 });
+
+test('a town put back to an earlier time, from a backup, is played on from there', () => {
+  const [clock, replay] = [new HistoricalTimeManager(), new Replay()];
+  const save = (until: number) => {
+    clock.receive({ lastStepTs: until - 1000, currentTime: until } as any);
+    replay.receive(until, until as any);
+  };
+  [500_000, 501_000, 502_000].forEach(save);
+  clock.historicalServerTime(1);
+  save(90_000);
+  const time = clock.historicalServerTime(20);
+  expect(time).toBe(89_000);
+  expect(replay.at(time)).toBe(90_000);
+});

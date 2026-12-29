@@ -19,7 +19,7 @@ import type { ServerGame } from '../hooks/serverGame';
 Object.assign(globalThis, { __ART_VERSION__: 'test' });
 // What the server answers to each query: nothing is on any counter, and there is nothing in a chest.
 const answers: Record<string, unknown> = { counters: [], stored: [] };
-jest.unstable_mockModule('convex/react', () => ({ useQuery: (name: string, args: unknown) => (args === 'skip' ? undefined : answers[name]) }));
+jest.unstable_mockModule('../hooks/useSteadyQuery.ts', () => ({ useSteadyQuery: (name: string, args: unknown) => (args === 'skip' ? undefined : answers[name]) }));
 jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', countersNow: 'counters', gameDescriptions: 'descriptions', storedIn: 'stored', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
 let Conversation = {} as typeof import('../../convex/aiTown/conversation').Conversation;
 let { CharacterGear, CharacterTab, FieldPanel, ThingPanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
