@@ -185,12 +185,13 @@ test('from a seed to bread that somebody buys at the counter while its baker is 
 
   await act(till, { count: 3 });
   await act(plant, { crop: 'wheat' });
-  for (let day = 0; day < CROPS.wheat.ripensMs / DAY_MS; day++) {
+  // Watered again as each watering runs out: before its last fifth the field takes none.
+  for (let grown = 0; grown < CROPS.wheat.ripensMs; grown += CROPS.wheat.waterLastsMs) {
     await to('water');
     await act(grab, { kind: 'water' });
     await to(field);
     await act(water);
-    await t.engine(DAY_MS);
+    await t.engine(CROPS.wheat.waterLastsMs);
   }
   await act(drop);
   await act(harvest);
