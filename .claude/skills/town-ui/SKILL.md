@@ -62,9 +62,9 @@ look (the market stall is under Beach). For panels, the best sheets are `UI/0.2.
 
 ## Layout
 
-- One panel is open at a time: at the top right on desktop, from the bottom on a phone (767 px or less).
+- One panel is open at a time: at the right on desktop, from the top of the page to its footer, and from the bottom on a phone (767 px or less).
 - Keep in sight what is looked at often; put what is read behind tabs. A sheet that gets busy needs less on it, or a tab.
-- A panel with tabs keeps its height from one to the next. One without is as tall as what is in it.
+- On desktop every panel is as tall as the page allows, however little is in it: what is in it starts at the top, and scrolls when it is longer.
 - On desktop all of a character's sheet under the title scrolls as one, with one scroll bar, and the tabs stop at the top (`ui-tabs-stuck`). No box
   inside a panel scrolls by itself.
 - On a phone a character's sheet peeks first. A thing's panel opens whole (`fit` in `BottomSheet`).

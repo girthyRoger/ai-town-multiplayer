@@ -19,14 +19,15 @@ import { useWorldHeartbeat } from '../hooks/useWorldHeartbeat.ts';
 import { useHistoricalTime } from '../hooks/useHistoricalTime.ts';
 import { DebugTimeManager } from './DebugTimeManager.tsx';
 import { useServerGame } from '../hooks/serverGame.ts';
+import { useReplay } from '../hooks/useReplay.ts';
 import TownClock from './TownClock.tsx';
 import { SCROLL_BAR } from '../scrollBar.ts';
 
-// Phones get the bottom sheet; wider screens the panel at the top right (town-f51).
+// Phones get the bottom sheet; wider screens the panel at the right (town-f51).
 export const PHONE_QUERY = '(max-width: 767px)';
 
 // The town fills the window (town-f51). A character, once tapped or clicked, gets a panel at the
-// top right on desktop, or a bottom sheet on a phone; so do the things of panels.ts
+// right on desktop, or a bottom sheet on a phone; so do the things of panels.ts
 // (town-3fb.9) and the fields. One is open at a time; nothing shows while none is selected.
 export default function Game({ footerHeight }: { footerHeight: number }) {
   const convex = useConvex();
@@ -42,13 +43,15 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const worldStatus = useQuery(api.world.defaultWorldStatus);
   const worldId = worldStatus?.worldId;
 
-  const game = useServerGame(worldId);
+  const latest = useServerGame(worldId);
 
   // Send a periodic heartbeat to our world to keep it alive.
   useWorldHeartbeat();
 
   const worldState = useQuery(api.world.worldState, worldId ? { worldId } : 'skip');
   const { historicalTime, timeManager } = useHistoricalTime(worldState?.engine);
+  // All of the page is of the time that the walks are played at, panels too: a tap opens what is seen.
+  const game = useReplay(latest, worldState?.engine?.currentTime, historicalTime);
 
   const scrollViewRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -85,8 +88,6 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
     : selectedThing
       ? titleOf(selectedThing, game.world.placed, game.worldMap.places)
       : selectedField && 'Field';
-  // The height a panel has between the top of the page and its footer.
-  const available = `calc(100% - ${footerHeight + 32}px)`;
   const close = () => setSelectedElement(undefined);
   const panel = selectedThing ? <ThingPanel thing={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
   const room = game.worldMap.areas.find((a) => a.id === viewing);
@@ -130,8 +131,8 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
       {title && !phone && (
         <div
           className={`ui-window absolute right-4 top-4 z-10 flex flex-col gap-3 p-1.5 text-brown-100 ${selectedId ? 'w-[412px]' : 'w-[400px]'}`}
-          // A character's sheet keeps its height from tab to tab, and has room for the scroll bar beside its insets; the others are as tall as what is in them.
-          style={{ ...PANEL_ART, maxHeight: available, ...(selectedId ? { height: `min(760px, ${available})` } : {}) }}
+          // Every panel reaches from the top of the page to its footer, however little is in it. A character's sheet is wider, for the scroll bar beside its insets.
+          style={{ ...PANEL_ART, bottom: footerHeight + 16 }}
         >
           <Title onClose={close}>{title}</Title>
           {selectedId && <CharacterTrade game={game} playerId={selectedId} />}
@@ -152,7 +153,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
               </div>
             </div>
           ) : (
-            <div className="town-scroll flex flex-col gap-3 min-h-0 overflow-y-auto" style={SCROLL_BAR}>
+            <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto" style={SCROLL_BAR}>
               {panel}
             </div>
           )}
