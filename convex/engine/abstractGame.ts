@@ -1,3 +1,4 @@
+import { retrying } from './retrying';
 import { ConvexError, Infer, Value, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import { ActionCtx, DatabaseReader, MutationCtx } from '../_generated/server';
@@ -20,11 +21,13 @@ export abstract class AbstractGame {
   abstract saveStep(ctx: ActionCtx, engineUpdate: EngineUpdate): Promise<void>;
 
   async runStep(ctx: ActionCtx, now: number) {
-    const inputs = await ctx.runQuery(internal.engine.queries.loadInputs, {
-      engineId: this.engine._id,
-      processedInputNumber: this.engine.processedInputNumber,
-      max: this.maxInputsPerStep,
-    });
+    const inputs = await retrying('Loading inputs', () =>
+      ctx.runQuery(internal.engine.queries.loadInputs, {
+        engineId: this.engine._id,
+        processedInputNumber: this.engine.processedInputNumber,
+        max: this.maxInputsPerStep,
+      }),
+    );
 
     const lastStepTs = this.engine.currentTime;
     const startTs = lastStepTs ? lastStepTs + this.tickDuration : now;
@@ -82,7 +85,13 @@ export abstract class AbstractGame {
     this.engine.processedInputNumber = processedInputNumber;
     const { _id, _creationTime, ...engine } = this.engine;
     const engineUpdate = { engine, completedInputs, expectedGenerationNumber };
-    await this.saveStep(ctx, engineUpdate);
+    try {
+      await this.saveStep(ctx, engineUpdate);
+    } catch (e) {
+      // Not saved: the engine in the database is still the one this step began from.
+      this.engine.generationNumber = expectedGenerationNumber;
+      throw e;
+    }
 
     console.debug(`Simulated from ${startTs} to ${currentTs} (${currentTs - startTs}ms)`);
   }

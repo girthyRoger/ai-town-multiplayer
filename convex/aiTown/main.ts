@@ -10,6 +10,7 @@ import { insertInput } from './insertInput';
 import { Game } from './game';
 import { internal } from '../_generated/api';
 import { sleep } from '../util/sleep';
+import { retrying } from '../engine/retrying';
 import { Id } from '../_generated/dataModel';
 import { ENGINE_ACTION_DURATION } from '../constants';
 
@@ -97,14 +98,19 @@ export const runStep = internalAction({
     worldId: v.id('worlds'),
     generationNumber: v.number(),
     maxDuration: v.number(),
+    // How many times in a row the engine has had to start again after failing (see `restart`).
+    failures: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    let game: Game | undefined;
     try {
-      const { engine, gameState } = await ctx.runQuery(internal.aiTown.game.loadWorld, {
-        worldId: args.worldId,
-        generationNumber: args.generationNumber,
-      });
-      const game = new Game(engine, args.worldId, gameState);
+      const { engine, gameState } = await retrying('Loading the world', () =>
+        ctx.runQuery(internal.aiTown.game.loadWorld, {
+          worldId: args.worldId,
+          generationNumber: args.generationNumber,
+        }),
+      );
+      game = new Game(engine, args.worldId, gameState);
 
       let now = Date.now();
       const deadline = now + args.maxDuration;
@@ -130,8 +136,43 @@ export const runStep = internalAction({
           return;
         }
       }
-      throw e;
+      // The server failed on a call, more than once (a save past its one-second limit, mostly), or a step threw.
+      // Start again from what was last saved, at once, not when the once-a-minute check finds the engine dead
+      // (town-v4u.11). If that fails too, the check is still there.
+      console.error(`Engine failed, starting again: ${(e as Error).message}`);
+      await retrying('Starting the engine again', () =>
+        ctx.runMutation(internal.aiTown.main.restart, {
+          worldId: args.worldId,
+          generationNumber: game?.engine.generationNumber ?? args.generationNumber,
+          maxDuration: args.maxDuration,
+          failures: (args.failures ?? 0) + 1,
+        }),
+      );
     }
+  },
+});
+
+// How long a failed engine waits before it starts again: a moment the first time, then twice as long each time
+// in a row, so that a fault that comes back every time does not keep the server busy.
+export const restartDelay = (failures: number) => Math.min(60_000, 500 * 2 ** failures);
+
+// The engine's own restart after it failed (runStep). Nothing happens if another engine has taken over since, or
+// it was stopped.
+export const restart = internalMutation({
+  args: { worldId: v.id('worlds'), generationNumber: v.number(), maxDuration: v.number(), failures: v.number() },
+  handler: async (ctx, args) => {
+    const { engineId } = await loadWorldStatus(ctx.db, args.worldId);
+    const engine = await ctx.db.get(engineId);
+    if (!engine?.running || engine.generationNumber !== args.generationNumber) return null;
+    const generationNumber = engine.generationNumber + 1;
+    await ctx.db.patch(engineId, { generationNumber });
+    await ctx.scheduler.runAfter(restartDelay(args.failures), internal.aiTown.main.runStep, {
+      worldId: args.worldId,
+      generationNumber,
+      maxDuration: args.maxDuration,
+      failures: args.failures,
+    });
+    return null;
   },
 });
 
