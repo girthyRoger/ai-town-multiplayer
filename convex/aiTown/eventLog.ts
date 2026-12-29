@@ -547,12 +547,15 @@ export async function appendEvents(
   keyOf: (playerId: string) => string | undefined,
   // Salience (town-a4x.5): the base score of an event for a CLI player told it (salience.scorer).
   score?: (data: EventData, playerId: string, key: string) => Promise<BaseScore | undefined>,
+  // Whether an event could wake a CLI player as they are now (wake.ts, `couldWake`): those are marked for news.ts.
+  mayWake?: (data: EventData, playerId: string, base: number) => boolean,
 ) {
   if (events.length === 0) {
     return;
   }
   const at = Date.now();
   const nextSeq = new Map<string, number>();
+  const marks = new Map<string, number>();
   // New kinds go only to CLI players whose CLI speaks contract 0.4 (town-a4x.10): an older CLI
   // would never be shown them, yet `look` would count them as waiting.
   const contracts = new Map<string, string | undefined>();
@@ -595,7 +598,16 @@ export async function appendEvents(
       const scored = score && player !== playerId ? await score(event.data, playerId, player) : undefined;
       await db.insert('playerEvents', { worldId, player, playerId, seq, event: eventId, ...(scored ? { score: scored } : {}) });
       nextSeq.set(player, seq + 1);
+      if (player !== playerId && mayWake?.(event.data, playerId, scored?.base ?? 0)) marks.set(player, seq);
     }
+  }
+  for (const [player, seq] of marks) {
+    const mark = await db
+      .query('newsMarks')
+      .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', player))
+      .first();
+    if (mark) await db.patch(mark._id, { seq });
+    else await db.insert('newsMarks', { worldId, player, seq });
   }
   for (const [player, next] of nextSeq) {
     const old = await db

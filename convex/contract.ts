@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.38.16';
+export const SERVER_VERSION = '0.39.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -168,7 +168,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `merchant`, `merchantPlays` and `treat`, all with `text`; `underText` on `ateFood` and `treat`; and the board's section `merchant`.
 // 0.4.32 adds news to subscribe to (town-v4u.7): the query `news:latest` and the mutation `news:keep`, in a module of their own, reached over the sync
 // connection. They change nothing a player is told: `listen` answers as before, and a CLI that never calls them plays as before.
-export const SERVED_CONTRACTS = ['0.4.32', '0.3.0', '0.2.1'];
+// 0.4.33 lets a CLI ask far less often (town-v4u.13): the query `news:taken`, whether the engine has taken in every command sent; `wake` in the answer of
+// `news:latest`, the last event that could wake the player; `after`, `afterWorld`, `done` and `timedOut` of `news:keep`, which answers whether the hold was the
+// listener's; and `once` of `listen`, which reads and lets go in one call. Nothing a player is told changes.
+export const SERVED_CONTRACTS = ['0.4.33', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -247,6 +250,8 @@ export const TERMS_CONTRACT = '0.4.29';
 export const MERCHANT_CONTRACT = '0.4.31';
 /** The contract that adds news a CLI subscribes to, in place of asking every second (town-v4u.7). */
 export const NEWS_CONTRACT = '0.4.32';
+/** The contract with which a CLI asks far less often (town-v4u.13). */
+export const FEWER_REQUESTS_CONTRACT = '0.4.33';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';
