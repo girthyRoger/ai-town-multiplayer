@@ -501,8 +501,8 @@ export type Approach = {
 
 /**
  * Where to walk to reach a target covering `cells` (town-03d). Being at a target means standing
- * on it or right next to it (8 neighbours). Walking distance is measured as the engine walks
- * (findRoute in movement.ts: steps of one cell east, west, north or south over walkable cells),
+ * on it or right next to it (8 neighbours). Walking distance is measured in steps as the engine
+ * takes them (one cell east, west, north or south over walkable cells), roads or not,
  * and only open cells (walkable, nobody standing there) are chosen. Already there: stay put.
  * Otherwise the spot on or right next to the target that is shortest to walk to, unless a spot 2
  * cells out saves more than FAR_SPOT_MIN_SAVING steps. If no spot on or next to it can be reached,

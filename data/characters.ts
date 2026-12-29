@@ -124,3 +124,5 @@ export const characters = [
 
 // Characters move at 0.75 tiles per second.
 export const movementSpeed = 0.75;
+/** How many times as fast on a road or a bridge (town-yw4). */
+export const ROAD_SPEED = 1.25;

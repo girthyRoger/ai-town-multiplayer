@@ -1,9 +1,10 @@
 import { jest } from '@jest/globals';
 import { Game } from './game';
 import { inMainArea } from './mapRefresh';
+import { findRoute } from './movement';
 import { oldTown } from './oldTown.forTests';
 import { defaultWorldMap } from '../map';
-import { tileProps, topTile } from './tileClasses';
+import { isRoadCell, tileProps, topTile } from './tileClasses';
 import { SerializedWorldMap } from './worldMap';
 
 // Walks to a spot another player is on, near or also heading for (town-hda), through the real
@@ -335,4 +336,74 @@ test('someone who comes in when every random cell tried is blocked is put on ope
   const [tess] = [...game.world.players.values()];
   expect(inMainArea(game.worldMap, { x: 0, y: 0 })).toBe(false);
   expect(inMainArea(game.worldMap, tess.position)).toBe(true);
+});
+
+describe('roads are quicker to walk on (town-yw4)', () => {
+  // A road two rows wide, rows 10 and 11, from one side of the map to the other.
+  const ROAD = (() => {
+    const town = defaultWorldMap();
+    const [x, y] = town.places!.find((p) => p.id === 'north-road')!.cells[0];
+    return topTile(town, x, y);
+  })();
+  const route = (from: At, to: At, others: At[] = []) => {
+    const game = makeGame([from, ...others]);
+    for (const column of game.worldMap.bgTiles[0]) column.fill(ROAD, 10, 12);
+    const { path, length } = findRoute(game, 0, [...game.world.players.values()][0], { x: to[0], y: to[1] })!;
+    return { corners: path.map(([x, y]) => `${x},${y}`), seconds: path[path.length - 1][4] / 1000, length };
+  };
+
+  test('a cell of road takes four fifths of the time of one of grass, and half a step is walked on each', () => {
+    expect(route([2, 3], [12, 3]).seconds).toBeCloseTo(10 / 0.75);
+    expect(route([2, 10], [12, 10]).seconds).toBeCloseTo(8 / 0.75);
+    // Off the road: one step on it, one half on it, one on grass.
+    expect(route([2, 10], [2, 13]).seconds).toBeCloseTo((0.8 + 0.9 + 1) / 0.75);
+  });
+
+  test('of ways as long as each other the one by the road is taken', () => {
+    const { corners, length } = route([2, 6], [16, 14]);
+    // 14 cells across, all on the road.
+    expect(length).toBeCloseTo(14 * 0.8 + 3 + 0.9 + 0.8 + 0.9 + 2);
+    expect(corners.some((c) => /^2,1[01]$/.test(c)) && corners.some((c) => /^16,1[01]$/.test(c))).toBe(true);
+  });
+
+  test('a short way off is walked to a road, and a long one is not', () => {
+    expect(route([1, 9], [18, 9]).corners).toContain('18,10');
+    expect(route([1, 5], [18, 5]).corners).toEqual(['1,5', '18,5']);
+    expect(route([8, 9], [9, 9]).corners).toEqual(['8,9', '9,9']);
+  });
+
+  test('from part of the way between two cells it takes what is left of that step', () => {
+    const whole = route([5, 9], [5, 10]).seconds;
+    for (const y of [9.2, 9.5, 9.8]) expect(route([5, y], [5, 10]).seconds).toBeCloseTo(whole * (10 - y));
+  });
+
+  test('on the town map every route is the quickest there is, and bridges are roads', () => {
+    const worldMap = defaultWorldMap();
+    const bridge = worldMap.places!.find((p) => p.classId === 'ground.bridge')!;
+    expect(bridge.cells.every(([x, y]) => isRoadCell(worldMap, x, y))).toBe(true);
+    const cost = ([x, y]: At) => (isRoadCell(worldMap, x, y) ? 0.8 : 1);
+    const from: At = [33, 22];
+    // Every cell's quickest time by going over all steps until none gets quicker.
+    const { width, height } = worldMap;
+    const best = new Map<string, number>([[`${from}`, 0]]);
+    for (let queue: At[] = [from]; queue.length; ) {
+      const cell = queue.shift()!;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const next: At = [cell[0] + dx, cell[1] + dy];
+        if (next[0] < 0 || next[1] < 0 || next[0] >= width || next[1] >= height || worldMap.objectTiles.some((l) => l[next[0]][next[1]] !== -1)) continue;
+        const to = best.get(`${cell}`)! + (cost(cell) + cost(next)) / 2;
+        if (to > (best.get(`${next}`) ?? Infinity) - 1e-9) continue;
+        best.set(`${next}`, to);
+        queue.push(next);
+      }
+    }
+    const game = makeGame([from], [], worldMap);
+    const [player] = game.world.players.values();
+    const ends = [...best.keys()].filter((_, i) => i % 9 === 1);
+    expect(ends.length).toBeGreaterThan(100);
+    for (const end of ends) {
+      const [x, y] = end.split(',').map(Number);
+      expect(findRoute(game, 0, player, { x, y })!.length).toBeCloseTo(best.get(end)!, 2);
+    }
+  });
 });

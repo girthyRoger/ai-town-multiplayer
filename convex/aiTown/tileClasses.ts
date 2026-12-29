@@ -106,6 +106,16 @@ export const FLOWERS = 'ground.flowers';
 /** What a road is of. */
 export const ROAD_CLASSES: readonly string[] = ['ground.path', 'ground.bridge'];
 
+// Of each cell, by its ground: 0 not looked at yet, 1 no road, 2 a road.
+const roads = new WeakMap<WorldMap['bgTiles'], Uint8Array>();
+/** Whether a cell is a road or a bridge. Each cell of a map is looked at once, when it is first asked for. */
+export function isRoadCell(map: Pick<WorldMap, 'bgTiles' | 'width' | 'height'>, x: number, y: number): boolean {
+  let known = roads.get(map.bgTiles);
+  if (!known) roads.set(map.bgTiles, (known = new Uint8Array(map.width * map.height)));
+  const i = x * map.height + y;
+  return (known[i] ||= ROAD_CLASSES.includes(TILE_CLASS[topTile(map, x, y)]) ? 2 : 1) === 2;
+}
+
 export const isFlowers = (tile: number) => TILE_CLASS[tile] === FLOWERS;
 
 /** The visible tile at a cell: the top background layer that is not empty, or -1. `without`: as if there were no tile of that class. */

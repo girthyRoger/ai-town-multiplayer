@@ -1,7 +1,7 @@
 // Where two players who agreed to talk meet (town-6wn). They meet on the shortest walk between
 // them, round the lake or any other obstacle, each walking about half of it: the inviter to the
-// middle of the walk, the invitee to the cell next to it. Walks are measured as the engine walks
-// (movement.ts: one cell east, west, north or south at a time over walkable cells); players who are
+// middle of the walk, the invitee to the cell next to it. Walks are measured in the engine's steps
+// (movement.ts: one cell east, west, north or south at a time over walkable cells), roads or not; players who are
 // walking are left out, as they move on. Used by the engine to walk the players, and by the player API to
 // say at once when two players can't reach each other at all.
 import { movementSpeed } from '../../data/characters';
