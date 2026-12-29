@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import clsx from 'clsx';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
@@ -12,14 +13,14 @@ import { isBed } from '../../convex/aiTown/furniture.ts';
 import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
 import { boardJobText, boardPostText } from '../../convex/aiTown/jobWords.ts';
-import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
+import { Field, cellsText, doneBy } from '../../convex/aiTown/fields.ts';
 import { MAX_LOGS, burnsLogs, fireView } from '../../convex/aiTown/fires.ts';
 import { tableFood } from '../../convex/aiTown/tableFood.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS, isByNight } from '../../convex/aiTown/rents.ts';
 import type { Order, Ware } from '../../convex/aiTown/shelves.ts';
-import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
+import { CROPS, Planted, growingOver, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
 import { STACK_KINDS, WOOD, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
 import { isShelter, strawOf } from '../../convex/aiTown/shelter.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
@@ -359,30 +360,53 @@ function Materials({ thing: { id }, game }: Props) {
   );
 }
 
-/** A whole field, in the parts and words that `look` tells it in (fields.ts). */
-export function FieldPanel({ field }: { field: Field }) {
-  // A page left open from before a crop was added does not know its stages.
-  const known = { ...field, plots: field.plots.filter(({ cell }) => isBare(cell) || cell.crop in CROPS) };
+/**
+ * A whole field (town-8lk.78): each crop once, with how many of its cells wait for water, and a picture of each of its stages, seed
+ * to ripe, over how many are at it, dark where none are; then the bare soil, and who watered what grows.
+ */
+export function FieldPanel({ field: { plots } }: { field: Field }) {
+  const cells = plots.map(({ cell }) => cell);
+  const bare = cells.filter(isBare);
+  const over = bare.filter(growingOver).length;
+  const by = [...new Set(cells.flatMap((cell) => ('by' in cell && cell.by ? doneBy(cell.by) : [])))];
   return (
-    <Inset className="flex flex-col gap-3">
-      {fieldParts(known).map(({ count, what, crop, plots }, i) => {
-        // Those that wait may have been watered by several, each cell by its last.
-        const by = [...new Set(plots.flatMap(({ cell }) => ('by' in cell && cell.by ? doneBy(cell.by) : [])))];
-        const [{ cell }] = plots;
-        const last = waits(cell) ? 'last watered' : 'watered';
-        const picture = crop ? CROP_PICTURES[crop] : undefined;
-        return (
-          <div key={i} className="flex gap-3 items-center">
-            <Frame name={picture?.name ?? 'soil-bare'} at={isBare(cell) ? 0 : picture?.shows[stageOf(cell)]} w={16} h={16} />
-            <div className="min-w-0">
-              <div className="text-lg">
-                {count} {what}
-              </div>
-              {crop && <p className="text-sm text-brown-200">{capital(crop) + (by.length ? `, ${last} by ${listNames(by)}` : '')}</p>}
+    <>
+      {/* By the crops this page knows: one left open from before a crop was added does not know its stages. */}
+      {Object.keys(CROPS).map((crop) => (
+        <CropCells key={crop} crop={crop} cells={cells.filter((cell): cell is Planted => !isBare(cell) && cell.crop === crop)} />
+      ))}
+      {(bare.length > 0 || by.length > 0) && (
+        <Inset className="text-sm text-brown-200">
+          {bare.length > 0 && <p>{`${bare.length} bare${over ? `, ${over} of them growing over` : ''}`}</p>}
+          {by.length > 0 && <p>Watered by {listNames(by)}</p>}
+        </Inset>
+      )}
+    </>
+  );
+}
+
+/** One crop of a field. */
+function CropCells({ crop, cells }: { crop: string; cells: Planted[] }) {
+  if (!cells.length) return null;
+  const waiting = cells.filter(waits).length;
+  const picture = CROP_PICTURES[crop];
+  return (
+    <Inset>
+      <div className="mb-2 flex justify-between items-baseline gap-2">
+        <span className="text-lg leading-tight">{capital(crop)}</span>
+        {waiting > 0 && <span className="text-sm text-[#8fc7ee]">{`${waiting} ${waiting === 1 ? 'waits' : 'wait'} for water`}</span>}
+      </div>
+      <div className="flex gap-1.5">
+        {CROPS[crop].stages.map(({ word }) => {
+          const count = cells.filter((cell) => stageOf(cell) === word).length;
+          return (
+            <div key={word} title={`${count} ${word}`} className={clsx('flex flex-col items-center gap-1', !count && 'brightness-[.4]')}>
+              <Frame name={picture?.name ?? 'soil-bare'} at={picture?.shows[word]} w={16} h={16} />
+              <b className={clsx('font-display text-xl leading-none font-normal', word === 'ripe' && 'text-[#f6cf4a]')}>{count}</b>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </Inset>
   );
 }

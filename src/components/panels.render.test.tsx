@@ -2,6 +2,7 @@
 import { jest } from '@jest/globals';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BUILDS } from '../../convex/aiTown/builds';
+import { reap, sow, tilled, water, plotOf, Cell } from '../../convex/aiTown/soil';
 import { FIRES } from '../../convex/aiTown/fires';
 import { FURNITURE } from '../../convex/aiTown/furniture';
 import { FITTINGS } from '../../convex/aiTown/fittings';
@@ -21,11 +22,11 @@ const answers: Record<string, unknown> = { counters: [], stored: [] };
 jest.unstable_mockModule('convex/react', () => ({ useQuery: (name: string, args: unknown) => (args === 'skip' ? undefined : answers[name]) }));
 jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', countersNow: 'counters', gameDescriptions: 'descriptions', storedIn: 'stored', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
 let Conversation = {} as typeof import('../../convex/aiTown/conversation').Conversation;
-let { CharacterGear, CharacterTab, ThingPanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
+let { CharacterGear, CharacterTab, FieldPanel, ThingPanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
 // They bring in the whole page, which takes long to compile the first time.
 beforeAll(async () => {
   ({ CharacterGear, CharacterTab } = await import('./PlayerDetails'));
-  ({ ThingPanel } = await import('./ThingPanels'));
+  ({ FieldPanel, ThingPanel } = await import('./ThingPanels'));
   ({ Conversation } = await import('../../convex/aiTown/conversation'));
 }, 600_000);
 
@@ -347,4 +348,15 @@ test('the visiting merchant and the horse both show what is for sale, its price,
   const game = gameOf([], { world: { merchant: { chapter: 5, been: [], prices: [], visit } } });
   const said = '|2|Rock candy|10|Lollipop|Sold out|2|Chocolate|10|2|Candy cane|10|1|Pot of tea|20|2|Wrapped gift|30|';
   for (const id of [MERCHANT_ID, HORSE_ID]) expect(read(panel(game, id))).toBe(said);
+});
+
+test('a field tells each crop once, however many stages it is at and whoever watered it', () => {
+  const by = (name: string) => ({ character: name, name });
+  const dry: Cell = { is: 'dry', crop: 'wheat', age: 3 * DAY_MS, left: DAY_MS, by: by('Clover') };
+  const cells: Cell[] = [reap(), { ...tilled(), left: 1 } as Cell, water(sow('wheat'), by('Rowan')), water(sow('wheat'), by('Clover')), dry, water(dry, by('Rowan')), { is: 'ripe', crop: 'wheat' }, { is: 'ripe', crop: 'wheat' }, sow('potato')];
+  const html = renderToStaticMarkup(<FieldPanel field={{ id: 'soil:0,0', plots: cells.map((cell, x) => plotOf(x, 0, cell)) }} />);
+  expect(read(html)).toBe('|Wheat|1 waits for water|2|0|2|0|0|2|Potato|1 waits for water|1|0|0|0|0|0|2 bare, 1 of them growing over|Watered by Rowan and Clover|');
+  // Dark: the stages that none are at.
+  expect(html.match(/title="[^"]+" class="[^"]*brightness/g)).toHaveLength(3 + 5);
+  expect(html).toContain('title="2 growing"');
 });
