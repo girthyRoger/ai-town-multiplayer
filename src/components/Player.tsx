@@ -98,7 +98,7 @@ export const Player = ({
   const isSpeaking = [...game.world.conversations.values()].some(
     (c) =>
       c.isTyping?.playerId === player.id ||
-      (c.lastMessage?.author === player.id && now < c.lastMessage.timestamp + SPEECH_BUBBLE_MS),
+      (c.lastMessage?.author === player.id && now >= c.lastMessage.timestamp && now < c.lastMessage.timestamp + SPEECH_BUBBLE_MS),
   );
   const isThinking =
     !isSpeaking &&
@@ -112,24 +112,29 @@ export const Player = ({
   // Someone eating, at a berry bush or a food, has no hunger cloud. That they eat is told on their sheet.
   const eating = !!player.eating;
   // Asleep (town-4rn.3): no cloud and no bubble; z's above the head (Character).
-  const asleep = !!player.sleep;
+  // They lie down, sit and work once their walk there has been played: `player` is as they are at the end of the step being played.
+  const { x, y } = player.position;
+  const arrived = historicalLocation.speed === 0 && Math.hypot(historicalLocation.x - x, historicalLocation.y - y) < 0.5;
+  const sleep = arrived ? player.sleep : undefined;
+  const seat = arrived ? player.seat : undefined;
+  const asleep = !!sleep;
   const showCloud = !asleep && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
   // Asleep in a bed (town-4rn.4): the pack's sleep pose, placed from the bed's top cell (its
   // pillow end), whatever cell of the bed the server keeps the sleeper on.
-  const bed = player.sleep?.thingId ? game.worldMap.things.find((t) => t.id === player.sleep!.thingId) : undefined;
+  const bed = sleep?.thingId ? game.worldMap.things.find((t) => t.id === sleep.thingId) : undefined;
   // On straw, in a lean-to or none (town-4rn.19): lying across it, over both of its cells.
   const straw = bed && isShelter(bed.kind) ? bed.cells[0] : undefined;
   const bedAt = bed
     ? { x: Math.min(...bed.cells.map(([x]) => x)), y: Math.min(...bed.cells.map(([, y]) => y)) }
     : undefined;
   // On a chair (town-7lw.1): placed and turned by the chair itself.
-  const table = player.seat && game.worldMap.things.find((t) => t.id === player.seat!.thingId);
-  const chair = table && chairAt(table, player.seat!.chair);
+  const table = seat && game.worldMap.things.find((t) => t.id === seat.thingId);
+  const chair = table && chairAt(table, seat.chair);
   const at = bedAt ?? chair?.position ?? historicalLocation;
-  // Where they are is replayed a little late, what they do is not: work shows once their walk has, and turned the way
-  // they stand now, or the first moments of it (a line thrown out, town-8lk.1) would face the wrong way.
-  const working = historicalLocation.speed > 0 ? undefined : workOf(player);
+  // Work is shown turned the way they stand at the end of the step, or the first moments of it (a line thrown out, town-8lk.1)
+  // would face the wrong way.
+  const working = arrived ? workOf(player) : undefined;
   const facing = straw ? { dx: 1, dy: 0 } : chair?.facing ?? (working ? player.facing : { dx: historicalLocation.dx, dy: historicalLocation.dy });
   return (
     <>

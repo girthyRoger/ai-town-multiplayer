@@ -6,8 +6,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { WORK_KINDS, goesOnTalking } from '../../convex/aiTown/works';
 
 let drawn: any;
+// Where the walk being played has them, if not where they are at the end of the step.
+let replayed: object | undefined;
+afterEach(() => void (replayed = undefined));
 jest.unstable_mockModule('./Character.tsx', () => ({ Character: (props: unknown) => ((drawn = props), null) }));
-jest.unstable_mockModule('../hooks/useHistoricalValue.ts', () => ({ useHistoricalValue: (_: unknown, __: unknown, value: unknown) => value }));
+jest.unstable_mockModule('../hooks/useHistoricalValue.ts', () => ({ useHistoricalValue: (_: unknown, __: unknown, value: object) => ({ ...value, ...replayed }) }));
 jest.unstable_mockModule('react-toastify', () => ({ toast: { error: () => undefined } }));
 let Player: typeof import('./Player').Player;
 beforeAll(async () => {
@@ -47,4 +50,26 @@ test('someone asleep in a lean-to is tapped on its straw, not on its roof, and a
   // Px from the lean-to's first cell: between its posts, below the roof.
   expect([x + tapOn.x - 5 * 16, y + tapOn.y - 5 * 16, tapOn.width, tapOn.height]).toEqual([2, 1, 28, 14]);
   expect(draw('straw bed').tapOn).toBeUndefined();
+});
+
+test('who walks to a bed, a chair or their work is drawn there only once the walk has been played', () => {
+  const things = [{ id: 'bed', kind: 'bed', cells: [[5, 5], [5, 6]] }, { id: 'table', kind: 'draughts table', cells: [[5, 5], [6, 5], [7, 5]] }];
+  const game: any = { playerDescriptions: new Map([['p:1', { character: 'f1' }]]), world: { conversations: new Map(), agents: new Map() }, worldMap: { tileDim: 16, things } };
+  const draw = (does: object, walk?: object) => {
+    replayed = walk;
+    const player: any = { id: 'p:1', position: { x: 5, y: 5 }, facing: { dx: 0, dy: 1 }, speed: 0, ...does };
+    renderToStaticMarkup(<Player game={game} player={player} onClick={() => undefined} />);
+    return [drawn.x, !!drawn.asleep, drawn.seated, !!drawn.working];
+  };
+  const [there, onTheWay] = [5.5 * 16, 2.5 * 16];
+  for (const [does, shown] of [
+    [{ sleep: { thingId: 'bed' } }, [there, true, false, false]],
+    [{ seat: { thingId: 'table', chair: 0 } }, [there, false, true, false]],
+    [{ crafting: { doing: 'milling' } }, [there, false, false, true]],
+  ] as const) {
+    expect(draw(does)).toEqual(shown);
+    expect(draw(does, { x: 2, speed: 1 })).toEqual([onTheWay, false, false, false]);
+    // Not yet set out.
+    expect(draw(does, { x: 2, speed: 0 })).toEqual([onTheWay, false, false, false]);
+  }
 });

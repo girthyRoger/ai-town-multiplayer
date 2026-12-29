@@ -1,5 +1,6 @@
 import { Doc } from '../../convex/_generated/dataModel';
 import { useEffect, useRef, useState } from 'react';
+import { MAX_SERVER_BUFFER_AGE } from './useReplay';
 
 export function useHistoricalTime(engineStatus?: Doc<'engines'>) {
   const timeManager = useRef(new HistoricalTimeManager());
@@ -68,8 +69,8 @@ export class HistoricalTimeManager {
     const prevServerTs = this.prevServerTs ?? this.intervals[0].startTs;
     const lastServerTs = this.intervals[this.intervals.length - 1].endTs;
 
-    // Simple rate adjustment: run time at 1.2 speed if we're more than 1s behind and
-    // 0.8 speed if we only have 100ms of buffer left. A more sophisticated approach
+    // Simple rate adjustment: run time at 1.2 speed if we have more than SOFT_MAX of buffer and
+    // 0.8 speed if we have less than SOFT_MIN left. A more sophisticated approach
     // would be to continuously adjust the rate based on the size of the buffer.
     const bufferDuration = lastServerTs - prevServerTs;
     let rate = 1;
@@ -138,6 +139,5 @@ export class HistoricalTimeManager {
   }
 }
 
-const MAX_SERVER_BUFFER_AGE = 1500;
-const SOFT_MAX_SERVER_BUFFER_AGE = 1250;
-const SOFT_MIN_SERVER_BUFFER_AGE = 250;
+const SOFT_MAX_SERVER_BUFFER_AGE = 5000;
+const SOFT_MIN_SERVER_BUFFER_AGE = 2500;
