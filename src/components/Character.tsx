@@ -124,6 +124,7 @@ export const Character = ({
   fainted = false,
   asleep,
   hidesZs = false,
+  tapOn,
   seated = false,
   carrying,
   working,
@@ -155,6 +156,8 @@ export const Character = ({
   asleep?: 'bed' | 'ground';
   // Asleep where the z's are drawn by what is over them (LeanTos.tsx).
   hidesZs?: boolean;
+  // What of them a tap is on, relative to (x, y), where it is not all that is drawn.
+  tapOn?: PIXI.Rectangle;
   // Sitting on a chair whose cell is (x, y) (town-7lw.1).
   seated?: boolean;
   // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
@@ -233,7 +236,7 @@ export const Character = ({
   const onGround = fishing && !(acting && act === 'land' && caught === 1 && frame < acting.landed);
 
   return (
-    <Container x={x} y={y} hitArea={fishing ? BODY : null} interactive={true} pointertap={onClick} cursor="pointer">
+    <Container x={x} y={y} hitArea={fishing ? BODY : tapOn ?? null} interactive={true} pointertap={onClick} cursor="pointer">
       {isViewer && <ViewerIndicator />}
       {!side && bucket(0)}
       {bucket(1)}
