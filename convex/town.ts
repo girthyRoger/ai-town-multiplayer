@@ -960,6 +960,8 @@ export const listen = mutation({
     timedOut: v.optional(v.boolean()),
     // Contract 0.4.1 (town-hld.1): a stream steps aside for a one-shot observe, which pauses it.
     pausable: v.optional(v.boolean()),
+    // Contract 0.4.33 (town-v4u.13): read what is waiting and let go, in the one call that used to be two.
+    once: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
@@ -1021,6 +1023,10 @@ export const listen = mutation({
       ...(args.timedOut ? { timedOut: true } : {}),
       ...(args.pausable ? { pausable: true } : {}),
     });
+    // Read and let go at once: as the `done` that used to follow, saying that all of it was shown.
+    if (args.once && result.status === 'ok') {
+      await listenForEvents(ctx.db, { worldId: world._id, player: tokenDoc._id, listener: args.listener, follow: !!args.follow, after: result.upTo, done: true });
+    }
     // Where I am, beside events that tell where something is by its cell (town-zy8.8).
     const you = me && knowsGround(args.contract) ? { you: { where: cellText(me.position) } } : {};
     if (result.status === 'ok' && result.wake && me && doing) {

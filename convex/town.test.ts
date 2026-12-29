@@ -6455,3 +6455,20 @@ describe('the bookshelf (town-0jt.2)', () => {
     expect((await t.heard('Theo', HEALTH_CONTRACT)).events).toEqual([]);
   });
 });
+
+test('listen once reads what waits and lets go in the one call, as a read and a done did (town-v4u.13)', async () => {
+  const t = await town([]);
+  await t.joinAs('Ada');
+  await t.engineStep();
+  const ada = t.rows('characters')[0]._id;
+  const tell = () => appendEvents(t.db as any, t.worldId, [makeEvent({ kind: 'removed', playerId: t.idOf('Ada') } as any, [t.idOf('Ada')])], () => ada);
+  await tell();
+  const first = await t.as('Ada', listen, { listener: 'a', follow: false, once: true });
+  expect(first.events.map((e: any) => e.kind)).toContain('removed');
+  // Let go, with all of it shown: nothing holds the listening, and nothing is told twice.
+  const lease = t.rows('listeners')[0];
+  expect([lease.expires, lease.delivered]).toEqual([0, first.upTo]);
+  expect((await t.as('Ada', listen, { listener: 'b', follow: false, once: true })).events).toEqual([]);
+  await tell();
+  expect((await t.as('Ada', listen, { listener: 'c', follow: false, once: true })).events.map((e: any) => e.kind)).toEqual(['removed']);
+});

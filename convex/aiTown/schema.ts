@@ -201,6 +201,9 @@ export const aiTownTables = {
     // How many times in a row the engine has started again.
     failures: v.optional(v.number()),
   }).index('worldId', ['worldId', 'at']),
+  // The number of each CLI player's last event that could wake them as they then were (town-v4u.13): what a subscribed
+  // CLI's check for news follows (news.ts), so that an event held below their shield causes no check.
+  newsMarks: defineTable({ worldId: v.id('worlds'), player: v.string(), seq: v.number() }).index('player', ['worldId', 'player']),
   // What each CLI player was doing, when it changed (town-a4x.11: idle fraction).
   activityLog: defineTable({
     worldId: v.id('worlds'),
