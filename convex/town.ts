@@ -19,7 +19,7 @@ import {
 } from './_generated/server';
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
-import { characters, Descriptions } from '../data/characters';
+import { characters, Descriptions } from '../data/characterList';
 // The town's own size: the grid is wider, for the rooms inside buildings (areas.ts).
 import { mapheight, townwidth as mapwidth } from '../data/town-map';
 import { areaAt, areaName, buildingOf, floorOf, insideText, isUpstairs } from './aiTown/areas';

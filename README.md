@@ -371,10 +371,10 @@ Convex on the initial load. However, beware that `npx convex run testing:wipeAll
 all of your data.
 
 1. Create your own characters and stories: All characters and stories, as well as their spritesheet
-   references are stored in [characters.ts](./data/characters.ts). You can start by changing
+   references are stored in [characterList.ts](./data/characterList.ts). You can start by changing
    character descriptions.
 
-2. Character looks: each entry in `data/characters.ts` points at an image
+2. Character looks: each entry in `data/characterList.ts` points at an image
    (`/ai-town/assets/tiny/characters/f1.png`) and its frames (`data/spritesheets/f1.ts`). Both are
    written by `npm run art` from the pack's characters, as the `characters` section of
    `data/art/manifest.json` describes (walk and idle in four directions, left mirrored from right).

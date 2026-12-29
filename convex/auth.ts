@@ -32,7 +32,7 @@ import {
 } from './_generated/server';
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
-import { characters as looks, Descriptions } from '../data/characters';
+import { characters as looks, Descriptions } from '../data/characterList';
 import { newCharacter } from './newCharacter';
 import { forgetCharacter, inTown, takeOutOfTown } from './town';
 import { sameName, validatePlayerName } from './util/playerToken';

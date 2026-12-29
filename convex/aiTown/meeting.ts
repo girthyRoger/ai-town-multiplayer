@@ -4,7 +4,7 @@
 // (movement.ts: one cell east, west, north or south at a time over walkable cells), roads or not; players who are
 // walking are left out, as they move on. Used by the engine to walk the players, and by the player API to
 // say at once when two players can't reach each other at all.
-import { movementSpeed } from '../../data/characters';
+import { movementSpeed } from '../../data/characterList';
 import { COLLISION_THRESHOLD, CONVERSATION_DISTANCE, INVITE_TIMEOUT } from '../constants';
 import { distance } from '../util/geometry';
 import { Point } from '../util/types';
