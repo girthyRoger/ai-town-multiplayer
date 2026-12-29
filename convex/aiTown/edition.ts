@@ -63,6 +63,7 @@ export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
   listeners: 'cleared',
   wakeLog: 'cleared',
   activityLog: 'cleared',
+  newsMarks: 'cleared',
   engineLog: 'cleared',
   // What characters remember, whom they know, what is no longer news to them, and their time in the town.
   playerMemories: 'cleared',

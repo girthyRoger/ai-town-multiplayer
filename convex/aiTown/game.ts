@@ -6,7 +6,8 @@ import { lapse } from './raising';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
-import { activityIn } from './commitment';
+import { SHIELDS, activityIn } from './commitment';
+import { couldWake } from './wake';
 import { ConvexError, Infer, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import {
@@ -737,6 +738,12 @@ export class Game extends AbstractGame {
       [...events, ...(await noticesEnding(ctx.db, worldId, existingWorld, newWorld)), ...visionEvents(existingWorld, newWorld)],
       (playerId) => keys.get(playerId),
       scorer(ctx.db, worldId, newWorld, Date.now()),
+      // By what each is doing as this step leaves them. A command of theirs still on its way may lower that: then what
+      // they do changes within a step, and their CLI asks again for that.
+      (data, playerId, base) => {
+        const p = newWorld.players.find((q) => q.id === playerId);
+        return !p || couldWake(data, base, SHIELDS[activityIn(newWorld, p, () => '').kind]);
+      },
     );
     await logActivities(ctx.db, worldId, existingWorld, newWorld, Date.now());
 

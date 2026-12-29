@@ -54,6 +54,15 @@ export function decideWake(opts: {
   return [...reasons];
 }
 
+/**
+ * Whether an event could wake a player behind `shield`, whenever it is looked at: by the rules of `decideWake` with
+ * the novelty at its most, 1 (it only ever takes away), and an invite taken as waking. What is not marked so can wake
+ * nobody until their shield is lower, and that is a change of what they do, which is news of its own (news.ts).
+ */
+export function couldWake(data: EventData, base: number, shield: number) {
+  return endsActivity(data) || guaranteed(data) || data.kind === 'invited' || base > shield;
+}
+
 const HEARD = new Set(['overheard', 'talkingNearby']);
 const ENDS = (e: EventData) => endsActivity(e);
 
