@@ -2,7 +2,7 @@
 // them. A book says a thing only once its number is here, so none tells one that is made up. Each lane adds its line below,
 // out of its own table, and takes its name out of `STILL_TO_COME` in books.test.ts; the books need no other change.
 import { LAPSES_AFTER, PIECE_ENERGY, PIECE_MS, piecesOf } from './building';
-import { ROCKS } from './mining';
+import { ROCKS } from './rocks';
 import type { Tier } from './tools';
 import { WEARS, repairs, unusedMs } from './upkeep';
 

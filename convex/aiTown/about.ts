@@ -8,9 +8,11 @@ import type { GroundLook } from './groundView';
 import { capital } from './names';
 import { Property, placedName, propertyOf, propertyWhere } from './property';
 import { TREE } from './reach';
-import { WATER, some } from './stacks';
+import { Carrying, WATER, some } from './stacks';
 import { kindName } from './telling';
 import { CAN_BE_MINED } from './mining';
+import { toolGot } from './toolWords';
+import { wearWord } from './wear';
 import { SOIL, STAIRS, ThingInView, kindsOf } from './things';
 import { placeAbout } from './townMap';
 import { PlayerInView, matchName } from './vision';
@@ -51,6 +53,8 @@ function standsText(t: ThingInView): string {
 }
 
 export type Asked = GroundLook & {
+  /** What they have with them of tools, on the belt or in the arms: they can ask about those too. */
+  tools?: Array<{ tool: Carrying; at: 'belt' | 'arms' }>;
   things: ThingInView[];
   players: PlayerInView[];
   /** The places in view, and on the roads in view: a name is of one of these before it is of any other in the town. */
@@ -66,7 +70,7 @@ export type Asked = GroundLook & {
 
 /** One's own come first, and then what is nearest. */
 function subjects(asked: Asked): Subject[] {
-  const { me, map, soil, placed, things, players, known, water, trees, withered, effect } = asked;
+  const { me, tools = [], map, soil, placed, things, players, known, water, trees, withered, effect } = asked;
   const places = map.places ?? [];
   const thing = (t: ThingInView): Subject => {
     const where = whereText(t.cells);
@@ -89,7 +93,9 @@ function subjects(asked: Asked): Subject[] {
   const inView = new Set(things.map((t) => t.id));
   const property = propertyOf(asked, me, places).filter((p) => !inView.has(p.id));
   const [mine, others] = [things.filter((t) => t.mine), things.filter((t) => !t.mine && t.kind !== TREE)];
+  const wears = (tool: Carrying) => wearWord(tool.wear);
   return [
+    ...tools.map(({ tool, at }) => ({ names: [`your ${tool.kind}`, tool.kind], kind: tool.kind, where: cellText(me.position), text: sentences(`it is ${at === 'belt' ? 'on your belt' : 'in your arms'}${wears(tool) ? `, and ${wears(tool)}` : ''}`, toolGot(tool.kind, at)) })),
     ...mine.map(thing),
     ...property.map(own),
     ...others.map(thing),

@@ -105,7 +105,7 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
 };
 const mapOf = <T, U>(table: Record<string, T>, facts: (row: [string, T]) => U): Record<string, U> => Object.fromEntries(Object.entries(table).map((row) => [row[0], facts(row)]));
 const noTreats = <T,>(table: Record<string, T>) => Object.fromEntries(Object.entries(table).filter(([kind]) => !isTreat(kind)));
-const toolFacts = (kind: string) => [kind, `${TIERS[TOOLS[kind].tier].speed} times as fast`, `${100 / TOOLS[kind].wears} ${JOBS[TOOLS[kind].job].uses}`];
+const toolFacts = (kind: string) => [kind, `${100 / TOOLS[kind].wears} ${JOBS[TOOLS[kind].job].uses}`];
 
 /** Every row that no book has, or whose book does not say what there is to say of it. */
 function untold(): string[] {
@@ -124,11 +124,10 @@ test('no book tells of the visiting merchant\'s goods', () => {
   for (const book of ALL) for (const { line } of linesOf(book)) for (const kind of TREAT_KINDS) expect(line.toLowerCase()).not.toContain(kind);
 });
 
-test('every row of the game\'s tables is in one book, with its amounts, times, speeds, wear and sizes', () => {
+test('every row of the game\'s tables is in one book, with its amounts, times, wear and sizes', () => {
   expect(untold()).toEqual([]);
-  // A bucket in a can, and what is left of a tool of metal.
-  for (const [kind, { holds, scrap }] of Object.entries(TOOLS)) {
-    if (holds) expect(wholeText('farming')).toContain(`${holds} with ${aThing(kind)}`);
+  // What is left of a tool of metal.
+  for (const { scrap } of Object.values(TOOLS)) {
     if (scrap) expect(wholeText('smithing')).toContain(told(scrap));
   }
 });
@@ -154,7 +153,7 @@ test('a row that is added without a book fails it by its name, and a new one wit
   }
 });
 
-test('nor is any row told in two, but for how a tool works and how long a cooked fish keeps', () => {
+test('nor is any row told in two, but for how long a tool lasts and how long a cooked fish keeps', () => {
   const books = Object.fromEntries(ALL.map((book) => [book, linesOf(book)]));
   const twice = (['recipes', 'builds', 'crops', 'foods', 'fires', 'containers', 'goods', 'stores'] as const).flatMap((table) =>
     Object.entries(ROWS[table]()).flatMap(([row, facts]) =>
@@ -169,7 +168,7 @@ test('nor is any row told in two, but for how a tool works and how long a cooked
   expect(twice).toEqual(['goods: cooked fish: fishing, cooking']);
 });
 
-test('what a thing is made of is in one book alone; how a tool works, in the one of all tools and in that of its trade', () => {
+test('what a thing is made of is in one book alone; how long a tool lasts, in the one of all tools and in that of its trade', () => {
   const costs = [...Object.entries(RECIPES), ...Object.entries(BUILDS), ...Object.entries(FITTINGS)].flatMap(([kind, { takes }]) => (takes ? [{ kind, takes }] : []));
   for (const { kind, takes } of costs) {
     // What a line is about stands before its colon.

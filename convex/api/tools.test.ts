@@ -21,12 +21,12 @@ test("one's own belt is told with a word for the wear and never a number; anothe
   const { tell, change, on } = await tess({ belt: [axe(80), hoe(12)] });
   await change('Theo', { belt: [axe(80)] });
   const seen = await tell(look);
-  expect(seen.me.belt).toEqual([
+  expect(seen.me.belt).toMatchObject([
     { kind: 'wooden axe', told: '1 wooden axe', wear: 'nearly worn out' },
     { kind: 'wooden hoe', told: '1 wooden hoe' },
   ]);
   expect(seen.players.filter((p: object) => 'belt' in p)).toMatchObject([{ name: 'Theo', belt: ['wooden axe'] }]);
-  expect((await tell(character)).belt).toEqual(seen.me.belt);
+  expect(seen.me.belt).toMatchObject((await tell(character)).belt);
   // Theo sees what Tess has on hers, and Rosa has none to be seen.
   expect(JSON.stringify(await on(TOOLS_CONTRACT)('Theo', look))).toContain('"belt":["wooden axe","wooden hoe"]');
   expect(JSON.stringify(seen)).not.toMatch(/"wear":\d/);
@@ -55,9 +55,9 @@ test('look offers to hang the tool in the arms on the belt, and to take one off 
 
 test('equip and unequip say where the tool is now', async () => {
   const { tell, sent } = await tess({ carrying: axe(20) });
-  expect(await tell(equip, { tool: 'Wooden Axe' })).toEqual({ did: 'equipped', tool: 'wooden axe', belt: [{ kind: 'wooden axe', told: '1 wooden axe' }], holding: null, text: 'The wooden axe is on your belt.' });
+  expect(await tell(equip, { tool: 'Wooden Axe' })).toEqual({ did: 'equipped', tool: 'wooden axe', belt: [{ kind: 'wooden axe', told: '1 wooden axe' }], holding: null, text: 'The wooden axe is on your belt. With it you cut down trees 25% faster than with bare hands. It wears with use.' });
   // Sent, and not applied yet by the engine: the next goes by what it leaves.
-  expect(await tell(unequip, { tool: 'wooden axe' })).toMatchObject({ did: 'unequipped', belt: [], holding: { kind: 'wooden axe', count: 1 }, text: 'The wooden axe is off your belt, and in your arms.' });
+  expect(await tell(unequip, { tool: 'wooden axe' })).toMatchObject({ did: 'unequipped', belt: [], holding: { kind: 'wooden axe', count: 1 }, text: 'The wooden axe is off your belt, and in your arms. It does nothing there.' });
   expect((await sent()).map(({ name }: { name: string }) => name)).toEqual(['equip', 'unequip']);
 });
 
@@ -108,7 +108,7 @@ test('drop puts down the tool that is named, off the belt, and what is in the ar
 test('a tool picked up hangs on the belt, and the answer says so', async () => {
   const { tell, setWorld } = await tess({ belt: [hoe()] });
   await setWorld({ stacks: [{ id: 'stack:39,21', x: 39, y: 21, ...axe(80) }] });
-  expect(await tell(grab, { kind: 'wooden axe' })).toMatchObject({ kind: 'wooden axe', taken: 1, holding: { kind: 'wheat' }, belt: [{ kind: 'wooden hoe' }, { kind: 'wooden axe', wear: 'nearly worn out' }], text: 'The wooden axe is on your belt.' });
+  expect(await tell(grab, { kind: 'wooden axe' })).toMatchObject({ kind: 'wooden axe', taken: 1, holding: { kind: 'wheat' }, belt: [{ kind: 'wooden hoe' }, { kind: 'wooden axe', wear: 'nearly worn out' }], text: 'The wooden axe is on your belt. With it you cut down trees 25% faster than with bare hands. It wears with use.' });
 });
 
 test('a store lists tools with how many are nearly worn out, and gives the least worn', async () => {
@@ -119,14 +119,14 @@ test('a store lists tools with how many are nearly worn out, and gives the least
   const put = await tell(deposit, {});
   expect(JSON.stringify(put)).toContain('3 wooden axes (1 nearly worn out)');
   const out = await tell(withdraw, { kind: 'wooden axe' });
-  expect(out).toMatchObject({ kind: 'wooden axe', withdrawn: 1, holding: null, belt: [{ kind: 'wooden axe' }], text: 'The wooden axe is on your belt.' });
+  expect(out).toMatchObject({ kind: 'wooden axe', withdrawn: 1, holding: null, belt: [{ kind: 'wooden axe' }], text: 'The wooden axe is on your belt. With it you cut down trees 25% faster than with bare hands. It wears with use.' });
 });
 
 test('what is kept for someone is collected onto the belt', async () => {
   const { tell, setWorld, characterOf, standAt } = await tess({});
   await setWorld({ kept: [{ character: characterOf('Tess'), items: [axe(80)] }] });
   await standAt('Tess', { x: 19, y: 26 });
-  expect(await tell(collect)).toMatchObject({ kind: 'wooden axe', belt: [{ kind: 'wooden axe', wear: 'nearly worn out' }], holding: { kind: 'wheat' }, text: 'You collected 1 wooden axe. The wooden axe is on your belt.' });
+  expect(await tell(collect)).toMatchObject({ kind: 'wooden axe', belt: [{ kind: 'wooden axe', wear: 'nearly worn out' }], holding: { kind: 'wheat' }, text: 'You collected 1 wooden axe. The wooden axe is on your belt. With it you cut down trees 25% faster than with bare hands. It wears with use.' });
 });
 
 test('who comes back into the town has the belt that was saved with their character', async () => {
@@ -166,4 +166,15 @@ describe('a trade says what is nearly worn out', () => {
     const { tell } = await both({});
     await expect(tell(trade, { ...forAxe, name: 'Finn' })).rejects.toMatchObject(refused('You have no wooden axes, in your arms, on your belt or in your store.'));
   });
+});
+
+test('what a tool does is told of one on the ground, in the arms and on the belt, and of any of them that is asked about', async () => {
+  const { tell, setWorld } = await tess({ carrying: axe(), belt: [hoe(80)] });
+  const { me } = await tell(look);
+  expect([me.carrying, ...me.belt]).toMatchObject([{ kind: 'wooden axe', does: 'cuts down trees 25% faster than bare hands' }, { kind: 'wooden hoe', does: 'tills soil 25% faster than bare hands' }]);
+  expect((await tell(look, { about: 'wooden hoe' })).about).toMatchObject({ name: 'your wooden hoe', text: 'It is on your belt, and nearly worn out. With it you till soil 25% faster than with bare hands. It wears with use.' });
+  expect((await tell(look, { about: 'my wooden axe' })).about.text).toMatch(/^It is in your arms\. It does nothing there\. On your belt it cuts down trees /);
+  await setWorld({ stacks: [{ id: 'stack:39,21', x: 39, y: 21, ...axe(), kind: 'copper pickaxe' }] });
+  expect((await tell(look)).things).toContainEqual(expect.objectContaining({ kind: 'copper pickaxe', text: 'mines copper rocks and iron rocks, 20% faster than a wooden pickaxe' }));
+  expect((await tell(look, { about: 'copper pickaxe' })).about.text).toMatch(/^A copper pickaxe mines copper rocks and iron rocks, 20% faster than a wooden pickaxe\. It does so only on your belt/);
 });

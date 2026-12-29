@@ -26,6 +26,8 @@ export type Tool = {
 
 /** How much one use wears a tool, in percent: a tree or a rock, a cell or a catch or a fish, a piece hammered. Trial numbers. */
 const WEARS: Record<Job, number> = { felling: 2, mining: 2, tilling: 1, fishing: 1, watering: 1, gutting: 1, hammering: 0.5 };
+/** How many cells a bucket waters by hand. A placeholder for the playtest to tune (town-ryd.9). */
+export const BUCKET_WATERS = 5;
 /** How many cells a watering can waters with one bucket. Trial numbers. */
 const COPPER_CAN = 10;
 const IRON_CAN = 15;

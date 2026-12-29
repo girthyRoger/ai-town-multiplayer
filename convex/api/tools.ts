@@ -12,6 +12,7 @@ import { RECIPES, outOfArms } from '../aiTown/recipeTable';
 import { equipRefusal, toolmakingRefusal, unequipRefusal } from '../aiTown/refusals';
 import { feesDue } from '../aiTown/rents';
 import { knowsStack, shown, stackKindOf, told } from '../aiTown/stacks';
+import { toolGot } from '../aiTown/toolWords';
 import { isTool } from '../aiTown/tools';
 import { spiritsOf } from '../aiTown/workSpeed';
 import { keepWorldAlive } from '../world';
@@ -50,7 +51,7 @@ export const equip = {
     if (!plan.ok) throw new ConvexError(equipRefusal(plan, tool));
     await send();
     applyEquip(mine, plan);
-    return { did: 'equipped' as const, tool, belt: beltTold(mine), holding: null, text: `The ${tool} is on your belt.` };
+    return { did: 'equipped' as const, tool, belt: beltTold(mine), holding: null, text: `The ${tool} is on your belt. ${toolGot(tool, 'belt')}` };
   },
 };
 
@@ -63,7 +64,7 @@ export const unequip = {
     if (!plan.ok) throw new ConvexError(unequipRefusal(plan, tool));
     await send();
     applyUnequip(mine, plan);
-    return { did: 'unequipped' as const, tool, belt: beltTold(mine), holding: shown(plan.tool, args.contract), text: `The ${tool} is off your belt, and in your arms.` };
+    return { did: 'unequipped' as const, tool, belt: beltTold(mine), holding: shown(plan.tool, args.contract), text: `The ${tool} is off your belt, and in your arms. It does nothing there.` };
   },
 };
 

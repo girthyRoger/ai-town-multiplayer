@@ -10,7 +10,7 @@ import { knowsKind, tellEvent } from './eventLog';
 import { TILL_MS } from './farming';
 import { PRACTICE, Practice, TRADES, handSpeed, newPractice, newTradeText, nextMorning, practiceValidator, practised, tradeTold } from './practice';
 import { RECIPES, paceOf } from './recipes';
-import { ROCKS } from './mining';
+import { ROCKS } from './rocks';
 import { BRAM, LOTS, person, placedTown } from './placedTown.forTests';
 import { wrongFields } from './validated.forTests';
 import { WORKS, WORK_KINDS, WorkKind } from './works';

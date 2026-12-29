@@ -1,7 +1,8 @@
 // Ore comes out of a rock, in the engine (town-beo.6). The rules on plain data are in mining.ts.
 import { CraftEndReason, Crafting, workerAt } from './crafting';
 import type { Game } from './game';
-import { ROCKS, isMined, isRock, mineOut, pickaxeProblem, planMine, rocksInReach } from './mining';
+import { isMined, isRock, mineOut, pickaxeProblem, planMine, rocksInReach } from './mining';
+import { ROCKS } from './rocks';
 import type { Player } from './player';
 import { handSpeed } from './practice';
 import { nearestCell } from './vision';

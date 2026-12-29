@@ -117,7 +117,7 @@ describe('at the anvil', () => {
     const axe = { kind: 'copper axe', count: 1 };
     expect([t.me().belt![1], t.me().carrying]).toEqual([axe, axe]);
     expect([...t.game.world.stacks.values()]).toMatchObject([axe]);
-    expect(t.ended()[0].text).toBe('You made 3 copper axes. Where they are: 1 on your belt, 1 in your arms and 1 on the ground beside you.');
+    expect(t.ended()[0].text).toBe('You made 3 copper axes. Where they are: 1 on your belt, 1 in your arms and 1 on the ground beside you. On your belt a copper axe cuts down trees 50% faster than bare hands. It wears with use.');
   });
 
   test('a hammer that breaks ends it: what was made is kept, and so is the metal not used', () => {

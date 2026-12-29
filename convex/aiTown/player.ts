@@ -74,7 +74,7 @@ import { Job, isTool } from './tools';
 import { isFurniture } from './furniture';
 import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, MILL_MS, Fishing, Making, craftingValidator, forgedText, furnitureMadeText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk, Work } from './crafting';
 import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
-import { ROCKS } from './mining';
+import { ROCKS } from './rocks';
 import { tickMining } from './quarry';
 import { CHOP_MS, workChop } from './chopping';
 import { Practice, handSpeed, newPractice, nextMorning, practiceValidator, practised } from './practice';

@@ -1,6 +1,7 @@
 // Tools at work (town-p59.8): made at a workbench, making their job faster, wearing with use and breaking. How a tool goes
 // from one place to another is in toolPaths.test.ts, and which tool does a job in belt.test.ts.
-import { BUCKET_WATERS, WATER_MS } from './fieldWork';
+import { WATER_MS } from './fieldWork';
+import { BUCKET_WATERS } from './tools';
 import { CHOP_MS } from './chopping';
 import { feesPaid, coinsTown } from './coinsTown.forTests';
 import { TILL_MS } from './farming';
@@ -10,7 +11,8 @@ import { ROSA, placedTown, person, standing, LOTS } from './placedTown.forTests'
 import { plotIn } from './soil.forTests';
 import { Carrying } from './stacks';
 import { TIERS, TOOLS, Tier } from './tools';
-import { ROCKS } from './mining';
+import { toolGot } from './toolWords';
+import { ROCKS } from './rocks';
 import { RECIPES } from './recipes';
 import { wearTool } from './belt';
 import { WORN_OUT } from './wear';
@@ -159,7 +161,7 @@ describe('at a workbench', () => {
     expect(t.p('p:1').belt).toBeUndefined();
     t.pass(2);
     expect([t.p('p:1').belt, t.p('p:1').carrying, t.p('p:1').coins]).toEqual([[tool(kind)], wood(2), 0]);
-    expect(ended(t)).toEqual([{ kind: 'worked', playerId: 'p:1', doing: 'toolmaking', thing: 'workbench', count: 1, reason: 'done', text: `You made 1 ${kind}. It is on your belt.` }]);
+    expect(ended(t)).toEqual([{ kind: 'worked', playerId: 'p:1', doing: 'toolmaking', thing: 'workbench', count: 1, reason: 'done', text: `You made 1 ${kind}. It is on your belt. ${toolGot(kind, 'belt')}` }]);
   });
 
   test('several go on the belt, then into empty arms, then on the ground beside, each by itself', () => {
@@ -170,12 +172,12 @@ describe('at a workbench', () => {
     t.pass((4 * MINUTE) / 1000 + 1);
     expect([t.p('p:1').belt, t.p('p:1').carrying]).toEqual([[tool('wooden axe'), tool('wooden axe')], wood(1)]);
     expect([...t.game.world.stacks.values()].map(({ kind, count }) => ({ kind, count }))).toEqual([tool('wooden axe'), tool('wooden axe')]);
-    expect(ended(t)[0].text).toBe('You made 4 wooden axes. Where they are: 2 on your belt and 2 on the ground beside you.');
+    expect(ended(t)[0].text).toBe('You made 4 wooden axes. Where they are: 2 on your belt and 2 on the ground beside you. On your belt a wooden axe cuts down trees 25% faster than bare hands. It wears with use.');
     const empty = bench({ carrying: wood(2), belt: [tool('wooden hoe', 5), tool('wooden rod', 6)] });
     make(empty, 'wooden axe');
     empty.pass(MINUTE / 1000 + 1);
     expect(empty.p('p:1').carrying).toEqual(tool('wooden axe'));
-    expect(ended(empty)[0].text).toBe('You made 1 wooden axe. It is in your arms.');
+    expect(ended(empty)[0].text).toBe(`You made 1 wooden axe. It is in your arms. ${toolGot('wooden axe', 'arms')}`);
   });
 
   test('cut short, the wood that was not used is theirs again', () => {

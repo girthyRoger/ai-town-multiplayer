@@ -40,6 +40,8 @@ import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { tellUpkeep } from './buildTellers';
 import { TELLERS } from './tellers';
+import { toolDoes } from './toolWords';
+import { isTool } from './tools';
 import { kindName, whereTold } from './telling';
 import { classProps } from './tileClasses';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP, kindFor } from './toldKinds';
@@ -492,6 +494,7 @@ export function thingsInView(opts: {
         count: stack.count,
         ...toldTo(opts.contract, stack),
         ...(looks ? { freshness: looks } : {}),
+        ...(isTool(stack.kind) ? { text: toolDoes(stack.kind) } : {}),
         actions: [...(canGrab ? ['grab'] : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
       };
     } else if (thing.kind === WATER) {

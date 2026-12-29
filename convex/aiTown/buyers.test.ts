@@ -13,7 +13,7 @@ import { DAY_MS } from './clock';
 import { RECIPES } from './recipes';
 import { withinReach } from './reach';
 import { BUILDS } from './builds';
-import { ROCKS } from './mining';
+import { ROCKS } from './rocks';
 import { townOf } from './command';
 import { LOTS, placedTown, standing } from './placedTown.forTests';
 import { takeDown } from './takeDown';

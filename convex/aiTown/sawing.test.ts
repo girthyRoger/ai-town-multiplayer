@@ -4,7 +4,7 @@
 import { jest } from '@jest/globals';
 import { BUYERS, STAND } from './buyers';
 import { MILL_MS } from './crafting';
-import { ROCKS } from './mining';
+import { ROCKS } from './rocks';
 import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { RECIPES } from './recipeTable';

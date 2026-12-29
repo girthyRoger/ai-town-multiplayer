@@ -23,7 +23,8 @@ import { DAY_MS } from './clock';
 import { CONTAINERS, HOLDS_IN_ALL } from './containers';
 import { MILL_MS } from './crafting';
 import { TILL_ENERGY, TILL_MS } from './farming';
-import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
+import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
+import { BUCKET_WATERS } from './tools';
 import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, burnsLogs } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS, MILLSTONE } from './fittings';
@@ -54,14 +55,14 @@ export type BookSection = { kind: 'book'; text: string; lines: string[] };
 export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null; evenPaced?: boolean };
 
 /** Of the tools for each job: the book of the trade, which tells of them too, beside the one that tells of all; and what they are used on. */
-export const JOBS: Record<Job, { book: BookId; work: string; uses: string; byHand: boolean }> = {
-  felling: { book: 'tools', work: 'Cutting trees', uses: 'trees', byHand: true },
-  tilling: { book: 'farming', work: 'Tilling', uses: 'cells', byHand: true },
-  watering: { book: 'farming', work: 'Watering', uses: 'cells', byHand: true },
-  fishing: { book: 'fishing', work: 'Fishing', uses: 'casts', byHand: true },
-  gutting: { book: 'fishing', work: 'Gutting', uses: 'fish', byHand: false },
-  mining: { book: 'mining', work: 'Mining', uses: 'rocks', byHand: false },
-  hammering: { book: 'tools', work: 'Hammering', uses: 'pieces', byHand: false },
+export const JOBS: Record<Job, { book: BookId; work: string; uses: string }> = {
+  felling: { book: 'tools', work: 'Cutting trees', uses: 'trees' },
+  tilling: { book: 'farming', work: 'Tilling', uses: 'cells' },
+  watering: { book: 'farming', work: 'Watering', uses: 'cells' },
+  fishing: { book: 'fishing', work: 'Fishing', uses: 'casts' },
+  gutting: { book: 'fishing', work: 'Gutting', uses: 'fish' },
+  mining: { book: 'mining', work: 'Mining', uses: 'rocks' },
+  hammering: { book: 'tools', work: 'Hammering', uses: 'pieces' },
 };
 
 // ---------------------------------------------------------------------------
@@ -118,11 +119,10 @@ const buyerLines = (book: BookId) =>
   });
 
 const toolsFor = (job: Job) => Object.entries(TOOLS).filter(([, tool]) => tool.job === job);
-/** What the tools of a job do for it, and how long each lasts. */
+/** How long each tool of a job lasts. What it does is told of the tool itself (toolWords.ts). */
 function toolLine(job: Job): string {
-  const { work, uses, byHand } = JOBS[job];
-  const each = toolsFor(job).map(([kind, { tier, wears }]) => `${aThing(kind)} is ${TIERS[tier].speed} times as fast and lasts ${WORN_OUT / wears} ${uses}`);
-  return `${work} ${byHand ? 'can be done with bare hands, and goes faster' : 'can only be done'} with a tool on your belt. Reckoned against bare hands, ${each.join('; ')}.`;
+  const { work, uses } = JOBS[job];
+  return `${work}: ${toolsFor(job).map(([kind, { wears }]) => `${aThing(kind)} lasts ${WORN_OUT / wears} ${uses}`).join('; ')}.`;
 }
 
 /** "1 flour and 1 water"; with what does as well: "1 copper ore (or copper scrap) and 1 wood" */
@@ -227,7 +227,7 @@ const farming = (on: Reading): BookSection[] => [
   ...section('Hoe and watering can', [
     toolLine('tilling'),
     toolLine('watering'),
-    `Buckets are filled at open water. One waters ${some(BUCKET_WATERS, 'cell')} by hand, and ${toolsFor('watering').map(([kind, { holds }]) => `${holds} with ${aThing(kind)}`).join(', ')}.`,
+    `Buckets are filled at open water. One waters ${some(BUCKET_WATERS, 'cell')} by hand, and more with a watering can on your belt.`,
   ]),
   ...section('Milling', [`Flour is ground from wheat, one for one, out of your arms at ${placeText(on, MILLSTONE)}: ${timeText(MILL_MS)} each. Whoever has no mill pays the miller for the use of it, or sells them the wheat.`]),
   ...section('Carrying and selling', [armsLine('farming'), ...buyerLines('farming'), usually(on)]),
@@ -292,7 +292,7 @@ const tools = (on: Reading): BookSection[] => [
     ...upkeepLines('tools'),
   ]),
   ...section(`Made at ${readyPlace(on, WORKBENCH)}, out of your arms`, [...madeLines(recipesOf('tools')), `Tools of metal are forged: "${TITLES.smithing}" tells what of.`]),
-  ...section('What each does', (Object.keys(JOBS) as Job[]).map(toolLine)),
+  ...section('How long each lasts', (Object.keys(JOBS) as Job[]).map(toolLine)),
   ...section('The belt', [
     `Your belt holds ${BELT} tools, and a tool does its job only there: in your arms it does nothing. Of two for one job the faster is used.`,
     'A tool wears with each use, and works as well as new until it breaks. You are told when it is nearly worn out. It cannot be repaired, so have the next one ready.',
@@ -393,7 +393,7 @@ function smithing(on: Reading): BookSection[] {
       ]);
     }),
     ...section('What metal is good for', [
-      `Against bare hands, ${metals.map(({ tier }) => `a tool of ${tier} is ${TIERS[tier].speed} times as fast`).join(', and ')}. "${TITLES.tools}" tells what each is for, and how long it lasts.`,
+      `Tools: "${TITLES.tools}" tells how long each lasts.`,
       'Builders want nails, and a copper blade for a sawmill.',
     ]),
     ...section('Scrap', [`Of a tool that breaks there is left, at the feet of whoever used it, ${metals.map(({ tier, scrap }) => `${told(scrap)} if it was of ${tier}`).join(', and ')}. Scrap goes into the furnace in place of ore, one for one.`]),
