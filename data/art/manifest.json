@@ -1073,7 +1073,8 @@
       "axe: cutting a tree (town-8lk.2), drawn from the same layers as the sickle.",
       "cast, reel, catch: throwing the line out, winding it in, and the fish coming up on it (town-8lk.1), 64x64 as fish.",
       "water: tipping out a watering can (town-8lk.17), 8 frames, the can among them. The premade looks' can is green; the modular set has no green one, so theirs is the grey one.",
-      "pickaxe: breaking a rock (town-beo.6), drawn from the same layers as the hoe."
+      "pickaxe: breaking a rock (town-beo.6), drawn from the same layers as the hoe.",
+      "hammer: hammering (town-beo): the axe's swing with a hammer of our own in the hands (held) in place of the axe."
     ],
     "size": 32,
     "walkFrames": 6,
@@ -1093,7 +1094,9 @@
     "catchFrames": 4,
     "waterFrames": 8,
     "pickaxeFrames": 6,
+    "hammerFrames": 6,
     "big": { "fish": 64, "cast": 64, "reel": 64, "catch": 64 },
+    "held": { "hammer": "own/hammer-swing-576x32.png" },
     "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "sleep": "Character/Character/Pre-made/{name}/Sleep.png",
       "carry": "Character/Character/Pre-made/{name}/Pick Up Itens/Idle.png",
       "carrywalk": "Character/Character/Pre-made/{name}/Pick Up Itens/Walk.png",
@@ -1104,6 +1107,7 @@
       "sit": "Character/Character/Pre-made/{name}/Sitting.png",
       "fish": "Character/Character/Pre-made/{name}/Fishing/Wait Idle.png",
       "axe": "Character/Character/Pre-made/{name}/Axe.png",
+      "hammer": "Character/Character/Pre-made/{name}/Axe.png",
       "cast": "Character/Character/Pre-made/{name}/Fishing/Casting.png",
       "reel": "Character/Character/Pre-made/{name}/Fishing/Roll.png",
       "catch": "Character/Character/Pre-made/{name}/Fishing/Captured Fish.png",
@@ -1124,6 +1128,7 @@
       "sit": "Character/Character/Spritesheet/18. Setting/{layer}",
       "fish": "Character/Character/Spritesheet/12.1. Fishing - Wait/{layer}",
       "axe": "Character/Character/Spritesheet/5. Axe and Sickle/{layer}",
+      "hammer": "Character/Character/Spritesheet/5. Axe and Sickle/{layer}",
       "cast": "Character/Character/Spritesheet/12. Fishing - Cast/{layer}",
       "reel": "Character/Character/Spritesheet/12.3. Fishing - Reel/{layer}",
       "catch": "Character/Character/Spritesheet/12.4. Fishing - Catch/{layer}",
@@ -1133,6 +1138,7 @@
       "renames": {
         "fish": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "axe": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
+        "hammer": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "cast": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "reel": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png", "Eyes/Male/Blue.png": "Eyes/Male/Green.png", "Eyes/Male/Black.png": "Eyes/Male/Green.png", "Eyes/Male/Brown.png": "Eyes/Male/Green.png", "Eyes/Female/Blue.png": "Eyes/Female/Green.png", "Eyes/Female/Black.png": "Eyes/Female/Green.png", "Eyes/Female/Brown.png": "Eyes/Female/Green.png" },
         "catch": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
