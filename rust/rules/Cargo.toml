@@ -1,0 +1,9 @@
+[package]
+name = "rules"
+version = "0.1.0"
+edition = "2024"
+description = "The town's rules: no networking, no database and no clock of their own"
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

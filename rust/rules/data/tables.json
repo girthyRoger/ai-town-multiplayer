@@ -1,0 +1,2711 @@
+{
+ "contract": "0.4.32",
+ "kinds": {
+  "berry bush": {
+   "height": 1,
+   "name": "berry bush",
+   "seen": "berry bush",
+   "notable": true,
+   "ahead": true
+  },
+  "draughts table": {
+   "height": 1,
+   "name": "draughts table",
+   "seen": "draughts table",
+   "notable": true,
+   "ahead": true
+  },
+  "door": {
+   "height": 1,
+   "name": "door",
+   "seen": "door",
+   "notable": true,
+   "ahead": true
+  },
+  "stairs": {
+   "height": 1,
+   "name": "stairs",
+   "seen": "door",
+   "notable": false,
+   "ahead": false
+  },
+  "barrel": {
+   "height": 1,
+   "name": "barrel",
+   "seen": "barrel",
+   "notable": true,
+   "ahead": false
+  },
+  "stand": {
+   "height": 2,
+   "name": "stand",
+   "seen": "stand",
+   "notable": true,
+   "ahead": false
+  },
+  "board": {
+   "height": 2,
+   "name": "board",
+   "seen": "board",
+   "notable": true,
+   "ahead": false
+  },
+  "bookshelf": {
+   "height": 2,
+   "name": "bookshelf",
+   "seen": "bookshelf",
+   "notable": true,
+   "ahead": false
+  },
+  "windmill": {
+   "height": 4,
+   "name": "windmill",
+   "seen": "windmill",
+   "notable": true,
+   "ahead": false
+  },
+  "fishing spot": {
+   "height": 1,
+   "name": "fishing spot",
+   "seen": "fishing spot",
+   "notable": true,
+   "ahead": false
+  },
+  "fire pit": {
+   "height": 1,
+   "name": "campfire",
+   "seen": "campfire",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "campfire"
+  },
+  "workbench": {
+   "height": 1,
+   "name": "workbench",
+   "seen": "workbench",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "workbench"
+  },
+  "straw bed": {
+   "height": 1,
+   "name": "straw bed",
+   "seen": "bed",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    2,
+    1
+   ],
+   "called": "straw bed"
+  },
+  "lean-to": {
+   "height": 1,
+   "name": "lean-to",
+   "seen": "bed",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    2,
+    1
+   ],
+   "called": "lean-to"
+  },
+  "smithy": {
+   "height": 2,
+   "name": "smithy",
+   "seen": "smithy",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    5,
+    6
+   ],
+   "called": "smithy"
+  },
+  "sawmill": {
+   "height": 2,
+   "name": "sawmill",
+   "seen": "sawmill",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    4,
+    4
+   ],
+   "called": "sawmill"
+  },
+  "mill": {
+   "height": 4,
+   "name": "mill",
+   "seen": "mill",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    5,
+    7
+   ],
+   "called": "mill"
+  },
+  "bakery": {
+   "height": 2,
+   "name": "bakery",
+   "seen": "bakery",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    5,
+    6
+   ],
+   "called": "bakery"
+  },
+  "house": {
+   "height": 2,
+   "name": "house",
+   "seen": "house",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    5,
+    7
+   ],
+   "called": "house"
+  },
+  "counter": {
+   "height": 1,
+   "name": "counter",
+   "seen": "counter",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "counter"
+  },
+  "furnace": {
+   "height": 1,
+   "name": "furnace",
+   "seen": "furnace",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "furnace"
+  },
+  "anvil": {
+   "height": 1,
+   "name": "anvil",
+   "seen": "anvil",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "anvil"
+  },
+  "saw bench": {
+   "height": 1,
+   "name": "saw bench",
+   "seen": "saw bench",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "saw bench"
+  },
+  "millstone": {
+   "height": 1,
+   "name": "millstone",
+   "seen": "millstone",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "millstone"
+  },
+  "oven": {
+   "height": 1,
+   "name": "oven",
+   "seen": "oven",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "oven"
+  },
+  "fireplace": {
+   "height": 1,
+   "name": "fireplace",
+   "seen": "fireplace",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    2,
+    1
+   ],
+   "called": "fireplace"
+  },
+  "bed": {
+   "height": 1,
+   "name": "bed",
+   "seen": "bed",
+   "notable": true,
+   "ahead": true,
+   "size": [
+    1,
+    2
+   ],
+   "called": "bed"
+  },
+  "chest": {
+   "height": 1,
+   "name": "chest",
+   "seen": "chest",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "chest"
+  },
+  "table": {
+   "height": 1,
+   "name": "table",
+   "seen": "table",
+   "notable": false,
+   "ahead": false,
+   "size": [
+    2,
+    1
+   ],
+   "called": "table"
+  },
+  "chair": {
+   "height": 1,
+   "name": "chair",
+   "seen": "chair",
+   "notable": false,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "chair"
+  },
+  "candlestick": {
+   "height": 1,
+   "name": "candlestick",
+   "seen": "candlestick",
+   "notable": false,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "candlestick"
+  },
+  "potted plant": {
+   "height": 1,
+   "name": "potted plant",
+   "seen": "potted plant",
+   "notable": false,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "potted plant"
+  },
+  "iron bed": {
+   "height": 1,
+   "name": "iron bed",
+   "seen": "bed",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    2
+   ],
+   "called": "iron bed"
+  },
+  "iron chest": {
+   "height": 1,
+   "name": "iron chest",
+   "seen": "chest",
+   "notable": true,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "iron chest"
+  },
+  "iron lantern": {
+   "height": 1,
+   "name": "iron lantern",
+   "seen": "iron lantern",
+   "notable": false,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "iron lantern"
+  },
+  "copper hen": {
+   "height": 1,
+   "name": "copper hen",
+   "seen": "copper hen",
+   "notable": false,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "copper hen"
+  },
+  "cushioned chair": {
+   "height": 1,
+   "name": "cushioned chair",
+   "seen": "cushioned chair",
+   "notable": false,
+   "ahead": false,
+   "size": [
+    1,
+    1
+   ],
+   "called": "cushioned chair"
+  },
+  "building site": {
+   "height": 1,
+   "name": "building site",
+   "seen": "building site",
+   "notable": true,
+   "ahead": false
+  },
+  "stove": {
+   "height": 1,
+   "name": "stove",
+   "seen": "stove",
+   "notable": true,
+   "ahead": false
+  },
+  "town map": {
+   "height": 2,
+   "name": "town map",
+   "seen": "town map",
+   "notable": true,
+   "ahead": false
+  },
+  "copper rock": {
+   "height": 1,
+   "name": "copper rock",
+   "seen": "copper rock",
+   "notable": true,
+   "ahead": false
+  },
+  "iron rock": {
+   "height": 1,
+   "name": "iron rock",
+   "seen": "iron rock",
+   "notable": true,
+   "ahead": false
+  },
+  "rubble": {
+   "height": 1,
+   "name": "rubble",
+   "seen": "rubble",
+   "notable": true,
+   "ahead": false
+  },
+  "tree": {
+   "height": 2,
+   "name": "tree",
+   "seen": "tree",
+   "notable": false,
+   "ahead": false
+  },
+  "stump": {
+   "height": 0,
+   "name": "stump",
+   "seen": "stump",
+   "notable": false,
+   "ahead": false
+  },
+  "wheat": {
+   "height": 0,
+   "name": "wheat",
+   "seen": "wheat",
+   "notable": false,
+   "ahead": true
+  },
+  "flour": {
+   "height": 0,
+   "name": "flour",
+   "seen": "flour",
+   "notable": false,
+   "ahead": true
+  },
+  "bread": {
+   "height": 0,
+   "name": "bread",
+   "seen": "bread",
+   "notable": false,
+   "ahead": true
+  },
+  "raw fish": {
+   "height": 0,
+   "name": "raw fish",
+   "seen": "raw fish",
+   "notable": false,
+   "ahead": true
+  },
+  "cooked fish": {
+   "height": 0,
+   "name": "cooked fish",
+   "seen": "cooked fish",
+   "notable": false,
+   "ahead": true
+  },
+  "wood": {
+   "height": 0,
+   "name": "wood",
+   "seen": "wood",
+   "notable": false,
+   "ahead": true
+  },
+  "potato": {
+   "height": 0,
+   "name": "potato",
+   "seen": "potato",
+   "notable": false,
+   "ahead": true
+  },
+  "pumpkin": {
+   "height": 0,
+   "name": "pumpkin",
+   "seen": "pumpkin",
+   "notable": false,
+   "ahead": true
+  },
+  "berries": {
+   "height": 0,
+   "name": "berries",
+   "seen": "berries",
+   "notable": false,
+   "ahead": true
+  },
+  "baked potato": {
+   "height": 0,
+   "name": "baked potato",
+   "seen": "baked potato",
+   "notable": false,
+   "ahead": true
+  },
+  "pumpkin soup": {
+   "height": 0,
+   "name": "pumpkin soup",
+   "seen": "pumpkin soup",
+   "notable": false,
+   "ahead": true
+  },
+  "fish stew": {
+   "height": 0,
+   "name": "fish stew",
+   "seen": "fish stew",
+   "notable": false,
+   "ahead": true
+  },
+  "fish tacos": {
+   "height": 0,
+   "name": "fish tacos",
+   "seen": "fish tacos",
+   "notable": false,
+   "ahead": true
+  },
+  "blueberry muffin": {
+   "height": 0,
+   "name": "blueberry muffin",
+   "seen": "blueberry muffin",
+   "notable": false,
+   "ahead": true
+  },
+  "pumpkin pie": {
+   "height": 0,
+   "name": "pumpkin pie",
+   "seen": "pumpkin pie",
+   "notable": false,
+   "ahead": true
+  },
+  "gutted fish": {
+   "height": 0,
+   "name": "gutted fish",
+   "seen": "gutted fish",
+   "notable": false,
+   "ahead": true
+  },
+  "copper ore": {
+   "height": 0,
+   "name": "copper ore",
+   "seen": "copper ore",
+   "notable": false,
+   "ahead": true
+  },
+  "copper": {
+   "height": 0,
+   "name": "copper",
+   "seen": "copper",
+   "notable": false,
+   "ahead": true
+  },
+  "copper scrap": {
+   "height": 0,
+   "name": "copper scrap",
+   "seen": "copper scrap",
+   "notable": false,
+   "ahead": true
+  },
+  "copper blade": {
+   "height": 0,
+   "name": "copper blade",
+   "seen": "copper blade",
+   "notable": false,
+   "ahead": true
+  },
+  "nails": {
+   "height": 0,
+   "name": "nails",
+   "seen": "nails",
+   "notable": false,
+   "ahead": true
+  },
+  "plank": {
+   "height": 0,
+   "name": "plank",
+   "seen": "plank",
+   "notable": false,
+   "ahead": true
+  },
+  "iron ore": {
+   "height": 0,
+   "name": "iron ore",
+   "seen": "iron ore",
+   "notable": false,
+   "ahead": true
+  },
+  "iron": {
+   "height": 0,
+   "name": "iron",
+   "seen": "iron",
+   "notable": false,
+   "ahead": true
+  },
+  "iron scrap": {
+   "height": 0,
+   "name": "iron scrap",
+   "seen": "iron scrap",
+   "notable": false,
+   "ahead": true
+  },
+  "wooden axe": {
+   "height": 0,
+   "name": "wooden axe",
+   "seen": "wooden axe",
+   "notable": false,
+   "ahead": true
+  },
+  "wooden hoe": {
+   "height": 0,
+   "name": "wooden hoe",
+   "seen": "wooden hoe",
+   "notable": false,
+   "ahead": true
+  },
+  "wooden rod": {
+   "height": 0,
+   "name": "wooden rod",
+   "seen": "wooden rod",
+   "notable": false,
+   "ahead": true
+  },
+  "mallet": {
+   "height": 0,
+   "name": "mallet",
+   "seen": "mallet",
+   "notable": false,
+   "ahead": true
+  },
+  "wooden pickaxe": {
+   "height": 0,
+   "name": "wooden pickaxe",
+   "seen": "wooden pickaxe",
+   "notable": false,
+   "ahead": true
+  },
+  "copper axe": {
+   "height": 0,
+   "name": "copper axe",
+   "seen": "copper axe",
+   "notable": false,
+   "ahead": true
+  },
+  "copper hoe": {
+   "height": 0,
+   "name": "copper hoe",
+   "seen": "copper hoe",
+   "notable": false,
+   "ahead": true
+  },
+  "copper rod": {
+   "height": 0,
+   "name": "copper rod",
+   "seen": "copper rod",
+   "notable": false,
+   "ahead": true
+  },
+  "copper pickaxe": {
+   "height": 0,
+   "name": "copper pickaxe",
+   "seen": "copper pickaxe",
+   "notable": false,
+   "ahead": true
+  },
+  "copper hammer": {
+   "height": 0,
+   "name": "copper hammer",
+   "seen": "copper hammer",
+   "notable": false,
+   "ahead": true
+  },
+  "copper watering can": {
+   "height": 0,
+   "name": "copper watering can",
+   "seen": "copper watering can",
+   "notable": false,
+   "ahead": true
+  },
+  "copper knife": {
+   "height": 0,
+   "name": "copper knife",
+   "seen": "copper knife",
+   "notable": false,
+   "ahead": true
+  },
+  "iron axe": {
+   "height": 0,
+   "name": "iron axe",
+   "seen": "iron axe",
+   "notable": false,
+   "ahead": true
+  },
+  "iron hoe": {
+   "height": 0,
+   "name": "iron hoe",
+   "seen": "iron hoe",
+   "notable": false,
+   "ahead": true
+  },
+  "iron rod": {
+   "height": 0,
+   "name": "iron rod",
+   "seen": "iron rod",
+   "notable": false,
+   "ahead": true
+  },
+  "iron pickaxe": {
+   "height": 0,
+   "name": "iron pickaxe",
+   "seen": "iron pickaxe",
+   "notable": false,
+   "ahead": true
+  },
+  "iron hammer": {
+   "height": 0,
+   "name": "iron hammer",
+   "seen": "iron hammer",
+   "notable": false,
+   "ahead": true
+  },
+  "iron watering can": {
+   "height": 0,
+   "name": "iron watering can",
+   "seen": "iron watering can",
+   "notable": false,
+   "ahead": true
+  },
+  "iron knife": {
+   "height": 0,
+   "name": "iron knife",
+   "seen": "iron knife",
+   "notable": false,
+   "ahead": true
+  },
+  "rock candy": {
+   "height": 0,
+   "name": "rock candy",
+   "seen": "rock candy",
+   "notable": false,
+   "ahead": true
+  },
+  "lollipop": {
+   "height": 0,
+   "name": "lollipop",
+   "seen": "lollipop",
+   "notable": false,
+   "ahead": true
+  },
+  "chocolate": {
+   "height": 0,
+   "name": "chocolate",
+   "seen": "chocolate",
+   "notable": false,
+   "ahead": true
+  },
+  "candy cane": {
+   "height": 0,
+   "name": "candy cane",
+   "seen": "candy cane",
+   "notable": false,
+   "ahead": true
+  },
+  "pot of tea": {
+   "height": 0,
+   "name": "pot of tea",
+   "seen": "pot of tea",
+   "notable": false,
+   "ahead": true
+  },
+  "wrapped gift": {
+   "height": 0,
+   "name": "wrapped gift",
+   "seen": "wrapped gift",
+   "notable": false,
+   "ahead": true
+  },
+  "water": {
+   "height": 0,
+   "name": "water",
+   "seen": "water",
+   "notable": false,
+   "ahead": true
+  },
+  "merchant": {
+   "height": 2,
+   "name": "merchant",
+   "seen": "merchant",
+   "notable": true,
+   "ahead": false
+  },
+  "merchant's horse": {
+   "height": 2,
+   "name": "merchant's horse",
+   "seen": "merchant's horse",
+   "notable": false,
+   "ahead": false
+  },
+  "tilled soil": {
+   "height": 0,
+   "name": "tilled soil",
+   "seen": "tilled soil",
+   "notable": false,
+   "ahead": true
+  }
+ },
+ "stacks": {
+  "wheat": {
+   "limit": 25,
+   "food": false,
+   "told": [
+    "1 wheat",
+    "2 wheat",
+    "3 wheat",
+    "4 wheat",
+    "5 wheat",
+    "6 wheat",
+    "7 wheat",
+    "8 wheat",
+    "9 wheat",
+    "10 wheat",
+    "11 wheat",
+    "12 wheat",
+    "13 wheat",
+    "14 wheat",
+    "15 wheat",
+    "16 wheat",
+    "17 wheat",
+    "18 wheat",
+    "19 wheat",
+    "20 wheat",
+    "21 wheat",
+    "22 wheat",
+    "23 wheat",
+    "24 wheat",
+    "25 wheat",
+    "26 wheat",
+    "27 wheat",
+    "28 wheat",
+    "29 wheat",
+    "30 wheat",
+    "31 wheat",
+    "32 wheat",
+    "33 wheat",
+    "34 wheat",
+    "35 wheat",
+    "36 wheat",
+    "37 wheat",
+    "38 wheat",
+    "39 wheat",
+    "40 wheat",
+    "41 wheat",
+    "42 wheat",
+    "43 wheat",
+    "44 wheat",
+    "45 wheat",
+    "46 wheat",
+    "47 wheat",
+    "48 wheat",
+    "49 wheat",
+    "50 wheat"
+   ]
+  },
+  "flour": {
+   "limit": 25,
+   "food": false,
+   "told": [
+    "1 flour",
+    "2 flour",
+    "3 flour",
+    "4 flour",
+    "5 flour",
+    "6 flour",
+    "7 flour",
+    "8 flour",
+    "9 flour",
+    "10 flour",
+    "11 flour",
+    "12 flour",
+    "13 flour",
+    "14 flour",
+    "15 flour",
+    "16 flour",
+    "17 flour",
+    "18 flour",
+    "19 flour",
+    "20 flour",
+    "21 flour",
+    "22 flour",
+    "23 flour",
+    "24 flour",
+    "25 flour",
+    "26 flour",
+    "27 flour",
+    "28 flour",
+    "29 flour",
+    "30 flour",
+    "31 flour",
+    "32 flour",
+    "33 flour",
+    "34 flour",
+    "35 flour",
+    "36 flour",
+    "37 flour",
+    "38 flour",
+    "39 flour",
+    "40 flour",
+    "41 flour",
+    "42 flour",
+    "43 flour",
+    "44 flour",
+    "45 flour",
+    "46 flour",
+    "47 flour",
+    "48 flour",
+    "49 flour",
+    "50 flour"
+   ]
+  },
+  "bread": {
+   "limit": 5,
+   "keepsMs": 25200000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 bread",
+    "2 bread",
+    "3 bread",
+    "4 bread",
+    "5 bread",
+    "6 bread",
+    "7 bread",
+    "8 bread",
+    "9 bread",
+    "10 bread"
+   ]
+  },
+  "raw fish": {
+   "limit": 5,
+   "keepsMs": 7200000,
+   "keepsOutdoorsMs": 7200000,
+   "food": false,
+   "told": [
+    "1 raw fish",
+    "2 raw fish",
+    "3 raw fish",
+    "4 raw fish",
+    "5 raw fish",
+    "6 raw fish",
+    "7 raw fish",
+    "8 raw fish",
+    "9 raw fish",
+    "10 raw fish"
+   ]
+  },
+  "cooked fish": {
+   "limit": 5,
+   "keepsMs": 14400000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 cooked fish",
+    "2 cooked fish",
+    "3 cooked fish",
+    "4 cooked fish",
+    "5 cooked fish",
+    "6 cooked fish",
+    "7 cooked fish",
+    "8 cooked fish",
+    "9 cooked fish",
+    "10 cooked fish"
+   ]
+  },
+  "wood": {
+   "limit": 15,
+   "food": false,
+   "told": [
+    "1 wood",
+    "2 wood",
+    "3 wood",
+    "4 wood",
+    "5 wood",
+    "6 wood",
+    "7 wood",
+    "8 wood",
+    "9 wood",
+    "10 wood",
+    "11 wood",
+    "12 wood",
+    "13 wood",
+    "14 wood",
+    "15 wood",
+    "16 wood",
+    "17 wood",
+    "18 wood",
+    "19 wood",
+    "20 wood",
+    "21 wood",
+    "22 wood",
+    "23 wood",
+    "24 wood",
+    "25 wood",
+    "26 wood",
+    "27 wood",
+    "28 wood",
+    "29 wood",
+    "30 wood"
+   ]
+  },
+  "potato": {
+   "limit": 25,
+   "food": false,
+   "told": [
+    "1 potato",
+    "2 potatoes",
+    "3 potatoes",
+    "4 potatoes",
+    "5 potatoes",
+    "6 potatoes",
+    "7 potatoes",
+    "8 potatoes",
+    "9 potatoes",
+    "10 potatoes",
+    "11 potatoes",
+    "12 potatoes",
+    "13 potatoes",
+    "14 potatoes",
+    "15 potatoes",
+    "16 potatoes",
+    "17 potatoes",
+    "18 potatoes",
+    "19 potatoes",
+    "20 potatoes",
+    "21 potatoes",
+    "22 potatoes",
+    "23 potatoes",
+    "24 potatoes",
+    "25 potatoes",
+    "26 potatoes",
+    "27 potatoes",
+    "28 potatoes",
+    "29 potatoes",
+    "30 potatoes",
+    "31 potatoes",
+    "32 potatoes",
+    "33 potatoes",
+    "34 potatoes",
+    "35 potatoes",
+    "36 potatoes",
+    "37 potatoes",
+    "38 potatoes",
+    "39 potatoes",
+    "40 potatoes",
+    "41 potatoes",
+    "42 potatoes",
+    "43 potatoes",
+    "44 potatoes",
+    "45 potatoes",
+    "46 potatoes",
+    "47 potatoes",
+    "48 potatoes",
+    "49 potatoes",
+    "50 potatoes"
+   ]
+  },
+  "pumpkin": {
+   "limit": 10,
+   "food": false,
+   "told": [
+    "1 pumpkin",
+    "2 pumpkins",
+    "3 pumpkins",
+    "4 pumpkins",
+    "5 pumpkins",
+    "6 pumpkins",
+    "7 pumpkins",
+    "8 pumpkins",
+    "9 pumpkins",
+    "10 pumpkins",
+    "11 pumpkins",
+    "12 pumpkins",
+    "13 pumpkins",
+    "14 pumpkins",
+    "15 pumpkins",
+    "16 pumpkins",
+    "17 pumpkins",
+    "18 pumpkins",
+    "19 pumpkins",
+    "20 pumpkins"
+   ]
+  },
+  "berries": {
+   "limit": 10,
+   "keepsMs": 10800000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 berry",
+    "2 berries",
+    "3 berries",
+    "4 berries",
+    "5 berries",
+    "6 berries",
+    "7 berries",
+    "8 berries",
+    "9 berries",
+    "10 berries",
+    "11 berries",
+    "12 berries",
+    "13 berries",
+    "14 berries",
+    "15 berries",
+    "16 berries",
+    "17 berries",
+    "18 berries",
+    "19 berries",
+    "20 berries"
+   ]
+  },
+  "baked potato": {
+   "limit": 5,
+   "keepsMs": 14400000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 baked potato",
+    "2 baked potatoes",
+    "3 baked potatoes",
+    "4 baked potatoes",
+    "5 baked potatoes",
+    "6 baked potatoes",
+    "7 baked potatoes",
+    "8 baked potatoes",
+    "9 baked potatoes",
+    "10 baked potatoes"
+   ]
+  },
+  "pumpkin soup": {
+   "limit": 5,
+   "keepsMs": 10800000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 pumpkin soup",
+    "2 pumpkin soups",
+    "3 pumpkin soups",
+    "4 pumpkin soups",
+    "5 pumpkin soups",
+    "6 pumpkin soups",
+    "7 pumpkin soups",
+    "8 pumpkin soups",
+    "9 pumpkin soups",
+    "10 pumpkin soups"
+   ]
+  },
+  "fish stew": {
+   "limit": 5,
+   "keepsMs": 18000000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 fish stew",
+    "2 fish stews",
+    "3 fish stews",
+    "4 fish stews",
+    "5 fish stews",
+    "6 fish stews",
+    "7 fish stews",
+    "8 fish stews",
+    "9 fish stews",
+    "10 fish stews"
+   ]
+  },
+  "fish tacos": {
+   "limit": 5,
+   "keepsMs": 10800000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 fish taco",
+    "2 fish tacos",
+    "3 fish tacos",
+    "4 fish tacos",
+    "5 fish tacos",
+    "6 fish tacos",
+    "7 fish tacos",
+    "8 fish tacos",
+    "9 fish tacos",
+    "10 fish tacos"
+   ]
+  },
+  "blueberry muffin": {
+   "limit": 5,
+   "keepsMs": 25200000,
+   "keepsOutdoorsMs": 7200000,
+   "food": true,
+   "told": [
+    "1 blueberry muffin",
+    "2 blueberry muffins",
+    "3 blueberry muffins",
+    "4 blueberry muffins",
+    "5 blueberry muffins",
+    "6 blueberry muffins",
+    "7 blueberry muffins",
+    "8 blueberry muffins",
+    "9 blueberry muffins",
+    "10 blueberry muffins"
+   ]
+  },
+  "pumpkin pie": {
+   "limit": 5,
+   "keepsMs": 36000000,
+   "keepsOutdoorsMs": 10800000,
+   "food": true,
+   "told": [
+    "1 pumpkin pie",
+    "2 pumpkin pies",
+    "3 pumpkin pies",
+    "4 pumpkin pies",
+    "5 pumpkin pies",
+    "6 pumpkin pies",
+    "7 pumpkin pies",
+    "8 pumpkin pies",
+    "9 pumpkin pies",
+    "10 pumpkin pies"
+   ]
+  },
+  "gutted fish": {
+   "limit": 5,
+   "keepsMs": 21600000,
+   "keepsOutdoorsMs": 21600000,
+   "food": false,
+   "told": [
+    "1 gutted fish",
+    "2 gutted fish",
+    "3 gutted fish",
+    "4 gutted fish",
+    "5 gutted fish",
+    "6 gutted fish",
+    "7 gutted fish",
+    "8 gutted fish",
+    "9 gutted fish",
+    "10 gutted fish"
+   ]
+  },
+  "copper ore": {
+   "limit": 10,
+   "food": false,
+   "told": [
+    "1 copper ore",
+    "2 copper ore",
+    "3 copper ore",
+    "4 copper ore",
+    "5 copper ore",
+    "6 copper ore",
+    "7 copper ore",
+    "8 copper ore",
+    "9 copper ore",
+    "10 copper ore",
+    "11 copper ore",
+    "12 copper ore",
+    "13 copper ore",
+    "14 copper ore",
+    "15 copper ore",
+    "16 copper ore",
+    "17 copper ore",
+    "18 copper ore",
+    "19 copper ore",
+    "20 copper ore"
+   ]
+  },
+  "copper": {
+   "limit": 10,
+   "food": false,
+   "told": [
+    "1 copper",
+    "2 copper",
+    "3 copper",
+    "4 copper",
+    "5 copper",
+    "6 copper",
+    "7 copper",
+    "8 copper",
+    "9 copper",
+    "10 copper",
+    "11 copper",
+    "12 copper",
+    "13 copper",
+    "14 copper",
+    "15 copper",
+    "16 copper",
+    "17 copper",
+    "18 copper",
+    "19 copper",
+    "20 copper"
+   ]
+  },
+  "copper scrap": {
+   "limit": 10,
+   "food": false,
+   "told": [
+    "1 copper scrap",
+    "2 copper scrap",
+    "3 copper scrap",
+    "4 copper scrap",
+    "5 copper scrap",
+    "6 copper scrap",
+    "7 copper scrap",
+    "8 copper scrap",
+    "9 copper scrap",
+    "10 copper scrap",
+    "11 copper scrap",
+    "12 copper scrap",
+    "13 copper scrap",
+    "14 copper scrap",
+    "15 copper scrap",
+    "16 copper scrap",
+    "17 copper scrap",
+    "18 copper scrap",
+    "19 copper scrap",
+    "20 copper scrap"
+   ]
+  },
+  "copper blade": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper blade",
+    "2 copper blades"
+   ]
+  },
+  "nails": {
+   "limit": 50,
+   "food": false,
+   "told": [
+    "1 nail",
+    "2 nails",
+    "3 nails",
+    "4 nails",
+    "5 nails",
+    "6 nails",
+    "7 nails",
+    "8 nails",
+    "9 nails",
+    "10 nails",
+    "11 nails",
+    "12 nails",
+    "13 nails",
+    "14 nails",
+    "15 nails",
+    "16 nails",
+    "17 nails",
+    "18 nails",
+    "19 nails",
+    "20 nails",
+    "21 nails",
+    "22 nails",
+    "23 nails",
+    "24 nails",
+    "25 nails",
+    "26 nails",
+    "27 nails",
+    "28 nails",
+    "29 nails",
+    "30 nails",
+    "31 nails",
+    "32 nails",
+    "33 nails",
+    "34 nails",
+    "35 nails",
+    "36 nails",
+    "37 nails",
+    "38 nails",
+    "39 nails",
+    "40 nails",
+    "41 nails",
+    "42 nails",
+    "43 nails",
+    "44 nails",
+    "45 nails",
+    "46 nails",
+    "47 nails",
+    "48 nails",
+    "49 nails",
+    "50 nails",
+    "51 nails",
+    "52 nails",
+    "53 nails",
+    "54 nails",
+    "55 nails",
+    "56 nails",
+    "57 nails",
+    "58 nails",
+    "59 nails",
+    "60 nails"
+   ]
+  },
+  "plank": {
+   "limit": 15,
+   "food": false,
+   "told": [
+    "1 plank",
+    "2 planks",
+    "3 planks",
+    "4 planks",
+    "5 planks",
+    "6 planks",
+    "7 planks",
+    "8 planks",
+    "9 planks",
+    "10 planks",
+    "11 planks",
+    "12 planks",
+    "13 planks",
+    "14 planks",
+    "15 planks",
+    "16 planks",
+    "17 planks",
+    "18 planks",
+    "19 planks",
+    "20 planks",
+    "21 planks",
+    "22 planks",
+    "23 planks",
+    "24 planks",
+    "25 planks",
+    "26 planks",
+    "27 planks",
+    "28 planks",
+    "29 planks",
+    "30 planks"
+   ]
+  },
+  "iron ore": {
+   "limit": 10,
+   "food": false,
+   "told": [
+    "1 iron ore",
+    "2 iron ore",
+    "3 iron ore",
+    "4 iron ore",
+    "5 iron ore",
+    "6 iron ore",
+    "7 iron ore",
+    "8 iron ore",
+    "9 iron ore",
+    "10 iron ore",
+    "11 iron ore",
+    "12 iron ore",
+    "13 iron ore",
+    "14 iron ore",
+    "15 iron ore",
+    "16 iron ore",
+    "17 iron ore",
+    "18 iron ore",
+    "19 iron ore",
+    "20 iron ore"
+   ]
+  },
+  "iron": {
+   "limit": 10,
+   "food": false,
+   "told": [
+    "1 iron",
+    "2 iron",
+    "3 iron",
+    "4 iron",
+    "5 iron",
+    "6 iron",
+    "7 iron",
+    "8 iron",
+    "9 iron",
+    "10 iron",
+    "11 iron",
+    "12 iron",
+    "13 iron",
+    "14 iron",
+    "15 iron",
+    "16 iron",
+    "17 iron",
+    "18 iron",
+    "19 iron",
+    "20 iron"
+   ]
+  },
+  "iron scrap": {
+   "limit": 10,
+   "food": false,
+   "told": [
+    "1 iron scrap",
+    "2 iron scrap",
+    "3 iron scrap",
+    "4 iron scrap",
+    "5 iron scrap",
+    "6 iron scrap",
+    "7 iron scrap",
+    "8 iron scrap",
+    "9 iron scrap",
+    "10 iron scrap",
+    "11 iron scrap",
+    "12 iron scrap",
+    "13 iron scrap",
+    "14 iron scrap",
+    "15 iron scrap",
+    "16 iron scrap",
+    "17 iron scrap",
+    "18 iron scrap",
+    "19 iron scrap",
+    "20 iron scrap"
+   ]
+  },
+  "wooden axe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 wooden axe",
+    "2 wooden axes"
+   ]
+  },
+  "wooden hoe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 wooden hoe",
+    "2 wooden hoes"
+   ]
+  },
+  "wooden rod": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 wooden rod",
+    "2 wooden rods"
+   ]
+  },
+  "mallet": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 mallet",
+    "2 mallets"
+   ]
+  },
+  "wooden pickaxe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 wooden pickaxe",
+    "2 wooden pickaxes"
+   ]
+  },
+  "copper axe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper axe",
+    "2 copper axes"
+   ]
+  },
+  "copper hoe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper hoe",
+    "2 copper hoes"
+   ]
+  },
+  "copper rod": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper rod",
+    "2 copper rods"
+   ]
+  },
+  "copper pickaxe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper pickaxe",
+    "2 copper pickaxes"
+   ]
+  },
+  "copper hammer": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper hammer",
+    "2 copper hammers"
+   ]
+  },
+  "copper watering can": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper watering can",
+    "2 copper watering cans"
+   ]
+  },
+  "copper knife": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper knife",
+    "2 copper knives"
+   ]
+  },
+  "iron axe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron axe",
+    "2 iron axes"
+   ]
+  },
+  "iron hoe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron hoe",
+    "2 iron hoes"
+   ]
+  },
+  "iron rod": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron rod",
+    "2 iron rods"
+   ]
+  },
+  "iron pickaxe": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron pickaxe",
+    "2 iron pickaxes"
+   ]
+  },
+  "iron hammer": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron hammer",
+    "2 iron hammers"
+   ]
+  },
+  "iron watering can": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron watering can",
+    "2 iron watering cans"
+   ]
+  },
+  "iron knife": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron knife",
+    "2 iron knives"
+   ]
+  },
+  "bed": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 bed",
+    "2 beds"
+   ]
+  },
+  "chest": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 chest",
+    "2 chests"
+   ]
+  },
+  "table": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 table",
+    "2 tables"
+   ]
+  },
+  "chair": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 chair",
+    "2 chairs"
+   ]
+  },
+  "candlestick": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 candlestick",
+    "2 candlesticks"
+   ]
+  },
+  "potted plant": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 potted plant",
+    "2 potted plants"
+   ]
+  },
+  "iron bed": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron bed",
+    "2 iron beds"
+   ]
+  },
+  "iron chest": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron chest",
+    "2 iron chests"
+   ]
+  },
+  "iron lantern": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 iron lantern",
+    "2 iron lanterns"
+   ]
+  },
+  "copper hen": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 copper hen",
+    "2 copper hens"
+   ]
+  },
+  "cushioned chair": {
+   "limit": 1,
+   "food": false,
+   "told": [
+    "1 cushioned chair",
+    "2 cushioned chairs"
+   ]
+  },
+  "rock candy": {
+   "limit": 10,
+   "food": true,
+   "told": [
+    "1 rock candy",
+    "2 rock candies",
+    "3 rock candies",
+    "4 rock candies",
+    "5 rock candies",
+    "6 rock candies",
+    "7 rock candies",
+    "8 rock candies",
+    "9 rock candies",
+    "10 rock candies",
+    "11 rock candies",
+    "12 rock candies",
+    "13 rock candies",
+    "14 rock candies",
+    "15 rock candies",
+    "16 rock candies",
+    "17 rock candies",
+    "18 rock candies",
+    "19 rock candies",
+    "20 rock candies"
+   ]
+  },
+  "lollipop": {
+   "limit": 10,
+   "food": true,
+   "told": [
+    "1 lollipop",
+    "2 lollipops",
+    "3 lollipops",
+    "4 lollipops",
+    "5 lollipops",
+    "6 lollipops",
+    "7 lollipops",
+    "8 lollipops",
+    "9 lollipops",
+    "10 lollipops",
+    "11 lollipops",
+    "12 lollipops",
+    "13 lollipops",
+    "14 lollipops",
+    "15 lollipops",
+    "16 lollipops",
+    "17 lollipops",
+    "18 lollipops",
+    "19 lollipops",
+    "20 lollipops"
+   ]
+  },
+  "chocolate": {
+   "limit": 10,
+   "food": true,
+   "told": [
+    "1 chocolate",
+    "2 chocolates",
+    "3 chocolates",
+    "4 chocolates",
+    "5 chocolates",
+    "6 chocolates",
+    "7 chocolates",
+    "8 chocolates",
+    "9 chocolates",
+    "10 chocolates",
+    "11 chocolates",
+    "12 chocolates",
+    "13 chocolates",
+    "14 chocolates",
+    "15 chocolates",
+    "16 chocolates",
+    "17 chocolates",
+    "18 chocolates",
+    "19 chocolates",
+    "20 chocolates"
+   ]
+  },
+  "candy cane": {
+   "limit": 10,
+   "food": true,
+   "told": [
+    "1 candy cane",
+    "2 candy canes",
+    "3 candy canes",
+    "4 candy canes",
+    "5 candy canes",
+    "6 candy canes",
+    "7 candy canes",
+    "8 candy canes",
+    "9 candy canes",
+    "10 candy canes",
+    "11 candy canes",
+    "12 candy canes",
+    "13 candy canes",
+    "14 candy canes",
+    "15 candy canes",
+    "16 candy canes",
+    "17 candy canes",
+    "18 candy canes",
+    "19 candy canes",
+    "20 candy canes"
+   ]
+  },
+  "pot of tea": {
+   "limit": 2,
+   "food": false,
+   "told": [
+    "1 pot of tea",
+    "2 pots of tea",
+    "3 pots of tea",
+    "4 pots of tea"
+   ]
+  },
+  "wrapped gift": {
+   "limit": 5,
+   "food": false,
+   "told": [
+    "1 wrapped gift",
+    "2 wrapped gifts",
+    "3 wrapped gifts",
+    "4 wrapped gifts",
+    "5 wrapped gifts",
+    "6 wrapped gifts",
+    "7 wrapped gifts",
+    "8 wrapped gifts",
+    "9 wrapped gifts",
+    "10 wrapped gifts"
+   ]
+  },
+  "water": {
+   "limit": 2,
+   "food": false,
+   "told": [
+    "1 water",
+    "2 water",
+    "3 water",
+    "4 water"
+   ]
+  }
+ },
+ "buys": [
+  {
+   "kind": "wheat",
+   "price": 1,
+   "wants": 20,
+   "told": "20 wheat"
+  },
+  {
+   "kind": "flour",
+   "price": 2,
+   "wants": 15,
+   "told": "15 flour"
+  },
+  {
+   "kind": "bread",
+   "price": 5,
+   "wants": 10,
+   "told": "10 bread"
+  },
+  {
+   "kind": "potato",
+   "price": 1,
+   "wants": 15,
+   "told": "15 potatoes"
+  },
+  {
+   "kind": "pumpkin",
+   "price": 3,
+   "wants": 5,
+   "told": "5 pumpkins"
+  },
+  {
+   "kind": "cooked fish",
+   "price": 2,
+   "wants": 10,
+   "told": "10 cooked fish"
+  },
+  {
+   "kind": "baked potato",
+   "price": 2,
+   "wants": 10,
+   "told": "10 baked potatoes"
+  },
+  {
+   "kind": "pumpkin soup",
+   "price": 5,
+   "wants": 5,
+   "told": "5 pumpkin soups"
+  },
+  {
+   "kind": "fish tacos",
+   "price": 8,
+   "wants": 3,
+   "told": "3 fish tacos"
+  },
+  {
+   "kind": "fish stew",
+   "price": 9,
+   "wants": 5,
+   "told": "5 fish stews"
+  },
+  {
+   "kind": "blueberry muffin",
+   "price": 9,
+   "wants": 3,
+   "told": "3 blueberry muffins"
+  },
+  {
+   "kind": "pumpkin pie",
+   "price": 12,
+   "wants": 3,
+   "told": "3 pumpkin pies"
+  },
+  {
+   "kind": "wood",
+   "price": 1,
+   "wants": 20,
+   "told": "20 wood"
+  },
+  {
+   "kind": "copper ore",
+   "price": 1,
+   "wants": 15,
+   "told": "15 copper ore"
+  },
+  {
+   "kind": "iron ore",
+   "price": 1,
+   "wants": 15,
+   "told": "15 iron ore"
+  }
+ ],
+ "bought": [
+  "wheat",
+  "flour",
+  "bread",
+  "potato",
+  "pumpkin",
+  "cooked fish",
+  "baked potato",
+  "pumpkin soup",
+  "fish tacos",
+  "fish stew",
+  "blueberry muffin",
+  "pumpkin pie",
+  "wood",
+  "copper ore",
+  "iron ore"
+ ],
+ "workbench": [
+  {
+   "makes": "wooden axe",
+   "takes": [
+    "wood"
+   ],
+   "count": 2
+  },
+  {
+   "makes": "wooden hoe",
+   "takes": [
+    "wood"
+   ],
+   "count": 2
+  },
+  {
+   "makes": "wooden rod",
+   "takes": [
+    "wood"
+   ],
+   "count": 2
+  },
+  {
+   "makes": "mallet",
+   "takes": [
+    "wood"
+   ],
+   "count": 2
+  },
+  {
+   "makes": "wooden pickaxe",
+   "takes": [
+    "wood"
+   ],
+   "count": 2
+  },
+  {
+   "makes": "bed",
+   "takes": [
+    "plank"
+   ],
+   "count": 6,
+   "needs": "hammering"
+  },
+  {
+   "makes": "chest",
+   "takes": [
+    "plank"
+   ],
+   "count": 4,
+   "needs": "hammering"
+  },
+  {
+   "makes": "table",
+   "takes": [
+    "plank"
+   ],
+   "count": 4,
+   "needs": "hammering"
+  },
+  {
+   "makes": "chair",
+   "takes": [
+    "plank"
+   ],
+   "count": 2,
+   "needs": "hammering"
+  },
+  {
+   "makes": "potted plant",
+   "takes": [
+    "plank"
+   ],
+   "count": 1,
+   "needs": "hammering"
+  },
+  {
+   "makes": "cushioned chair",
+   "takes": [
+    "plank"
+   ],
+   "count": 2,
+   "needs": "hammering"
+  }
+ ],
+ "feelings": [
+  {
+   "kind": "sleptOnGround",
+   "cause": "slept on the ground",
+   "starts": "You slept on the ground",
+   "strength": -20,
+   "living": true,
+   "lastsMs": 3600000,
+   "told": "Sleeping on the ground has lowered your spirits."
+  },
+  {
+   "kind": "malnourished",
+   "cause": "malnourished",
+   "starts": "You are malnourished",
+   "strength": -25,
+   "living": true,
+   "while": "starving"
+  },
+  {
+   "kind": "veryLonely",
+   "cause": "very lonely",
+   "starts": "You are very lonely",
+   "strength": -25,
+   "while": "very lonely"
+  },
+  {
+   "kind": "lonely",
+   "cause": "lonely",
+   "starts": "You are lonely",
+   "strength": -15,
+   "while": "lonely"
+  },
+  {
+   "kind": "goodTalk",
+   "cause": "had a good talk",
+   "starts": "You had a good talk",
+   "strength": 5,
+   "lastsMs": 900000
+  },
+  {
+   "kind": "sleptInBed",
+   "cause": "slept in a bed",
+   "starts": "You slept in a bed",
+   "strength": 10,
+   "living": true,
+   "lastsMs": 3600000,
+   "told": "Sleeping in a bed has lifted your spirits."
+  },
+  {
+   "kind": "sleptByFire",
+   "cause": "slept by a fire",
+   "starts": "You slept by a fire",
+   "strength": 10,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "plainHome",
+   "cause": "woke in a plain home",
+   "starts": "You woke in a plain home",
+   "strength": 5,
+   "living": true,
+   "oneOf": "home",
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "comfortableHome",
+   "cause": "woke in a comfortable home",
+   "starts": "You woke in a comfortable home",
+   "strength": 10,
+   "living": true,
+   "oneOf": "home",
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "fineHome",
+   "cause": "woke in a fine home",
+   "starts": "You woke in a fine home",
+   "strength": 15,
+   "living": true,
+   "oneOf": "home",
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateBread",
+   "cause": "ate a bread",
+   "starts": "You ate a bread",
+   "strength": 10,
+   "living": true,
+   "lastsMs": 3600000,
+   "told": "The bread lifted your spirits."
+  },
+  {
+   "kind": "ateCookedFish",
+   "cause": "ate a cooked fish",
+   "starts": "You ate a cooked fish",
+   "strength": 5,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateBakedPotato",
+   "cause": "ate a baked potato",
+   "starts": "You ate a baked potato",
+   "strength": 5,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "atePumpkinSoup",
+   "cause": "ate a pumpkin soup",
+   "starts": "You ate a pumpkin soup",
+   "strength": 10,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateFishTacos",
+   "cause": "ate some fish tacos",
+   "starts": "You ate some fish tacos",
+   "strength": 10,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateFishStew",
+   "cause": "ate a fish stew",
+   "starts": "You ate a fish stew",
+   "strength": 15,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateBlueberryMuffin",
+   "cause": "ate a blueberry muffin",
+   "starts": "You ate a blueberry muffin",
+   "strength": 15,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "atePumpkinPie",
+   "cause": "ate a pumpkin pie",
+   "starts": "You ate a pumpkin pie",
+   "strength": 20,
+   "living": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "wonAtDraughts",
+   "cause": "beat {who} at draughts",
+   "starts": "You beat {who} at draughts",
+   "strength": 5,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "lostAtDraughts",
+   "cause": "lost to {who} at draughts",
+   "starts": "You lost to {who} at draughts",
+   "strength": -5,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "sharedMeal",
+   "cause": "shared a meal with {with}",
+   "starts": "You shared a meal with {with}",
+   "strength": 5,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateRockCandy",
+   "cause": "ate a rock candy",
+   "starts": "You ate a rock candy",
+   "strength": 5,
+   "treat": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateLollipop",
+   "cause": "ate a lollipop",
+   "starts": "You ate a lollipop",
+   "strength": 5,
+   "treat": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateChocolate",
+   "cause": "ate a chocolate",
+   "starts": "You ate a chocolate",
+   "strength": 5,
+   "treat": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "ateCandyCane",
+   "cause": "ate a candy cane",
+   "starts": "You ate a candy cane",
+   "strength": 5,
+   "treat": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "sharedTea",
+   "cause": "shared a pot of tea with {with}",
+   "starts": "You shared a pot of tea with {with}",
+   "strength": 10,
+   "treat": true,
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "gaveGift",
+   "cause": "gave {with} a gift",
+   "starts": "You gave {with} a gift",
+   "strength": 10,
+   "treat": true,
+   "oneOf": "gift",
+   "lastsMs": 3600000
+  },
+  {
+   "kind": "gotGift",
+   "cause": "got a gift from {with}",
+   "starts": "You got a gift from {with}",
+   "strength": 10,
+   "treat": true,
+   "oneOf": "gift",
+   "lastsMs": 3600000
+  }
+ ],
+ "effects": [
+  {
+   "kind": "person",
+   "text": "People in view can be talked with: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going."
+  },
+  {
+   "kind": "berry bush",
+   "text": "A full berry bush is half a meal: next to one with berries, town eat berries eats from it, and town pick picks berries into your arms; a bush with none left has no berries for a while."
+  },
+  {
+   "kind": "bed",
+   "text": "A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it. A bed in somebody's home is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it. Lying on the ground it is anyone's, and does nothing: next to it, town grab bed picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab bed takes it up again. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "door",
+   "text": "A door leads into a building, or back out: next to one, town door goes through it."
+  },
+  {
+   "kind": "stairs",
+   "text": "Stairs lead to the other floor of a building: next to them, town stairs takes you up or down."
+  },
+  {
+   "kind": "draughts table",
+   "text": "The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down."
+  },
+  {
+   "kind": "table",
+   "text": "A table in a house is for company: anyone may sit on a free chair there with town sit, set out the food they carry with town put table, up to 10 pieces in all, and eat or take what is on it. Who stands beside it can do so too, and talk with those who sit. Lying on the ground it is anyone's, and does nothing: next to it, town grab table picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab table takes it up again once nobody sits there and nothing is on it. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "wheat",
+   "text": "Wheat lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "flour",
+   "text": "Flour lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "bread",
+   "text": "Bread lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat bread eats one."
+  },
+  {
+   "kind": "raw fish",
+   "text": "Raw fish lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. It can't be eaten. With a knife on your belt, town gut guts what you carry, and it keeps longer."
+  },
+  {
+   "kind": "cooked fish",
+   "text": "Cooked fish lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat cooked fish eats one."
+  },
+  {
+   "kind": "wood",
+   "text": "Wood lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. It never spoils."
+  },
+  {
+   "kind": "potato",
+   "text": "Potatoes lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil, and can't be eaten raw."
+  },
+  {
+   "kind": "pumpkin",
+   "text": "Pumpkins lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil, and can't be eaten raw."
+  },
+  {
+   "kind": "berries",
+   "text": "Berries lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying them or next to them, town eat berries eats some."
+  },
+  {
+   "kind": "baked potato",
+   "text": "Baked potato lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat baked potato eats one."
+  },
+  {
+   "kind": "pumpkin soup",
+   "text": "Pumpkin soup lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat pumpkin soup eats one."
+  },
+  {
+   "kind": "fish stew",
+   "text": "Fish stew lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat fish stew eats one."
+  },
+  {
+   "kind": "fish tacos",
+   "text": "Fish tacos lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat fish tacos eats one."
+  },
+  {
+   "kind": "blueberry muffin",
+   "text": "Blueberry muffin lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat blueberry muffin eats one."
+  },
+  {
+   "kind": "pumpkin pie",
+   "text": "Pumpkin pie lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. Carrying it or next to it, town eat pumpkin pie eats one."
+  },
+  {
+   "kind": "gutted fish",
+   "text": "Gutted fish lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. It keeps longer than raw fish does, cooks as raw fish does, and can't be eaten as it is."
+  },
+  {
+   "kind": "copper ore",
+   "text": "Copper ore lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "copper",
+   "text": "Copper lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "copper scrap",
+   "text": "Copper scrap lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. It can be smelted again."
+  },
+  {
+   "kind": "copper blade",
+   "text": "A copper blade lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "nails",
+   "text": "Nails lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "plank",
+   "text": null
+  },
+  {
+   "kind": "iron ore",
+   "text": "Iron ore lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "iron",
+   "text": "Iron lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down."
+  },
+  {
+   "kind": "iron scrap",
+   "text": "Iron scrap lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. It can be smelted again."
+  },
+  {
+   "kind": "wooden axe",
+   "text": "A wooden axe is a tool for cutting down a tree, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "wooden hoe",
+   "text": "A wooden hoe is a tool for tilling, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "wooden rod",
+   "text": "A wooden rod is a tool for fishing, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "mallet",
+   "text": "A mallet is a tool for building and forging, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "wooden pickaxe",
+   "text": "A wooden pickaxe is a tool for mining, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "copper axe",
+   "text": "A copper axe is a tool for cutting down a tree, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "copper hoe",
+   "text": "A copper hoe is a tool for tilling, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "copper rod",
+   "text": "A copper rod is a tool for fishing, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "copper pickaxe",
+   "text": "A copper pickaxe is a tool for mining, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "copper hammer",
+   "text": "A copper hammer is a tool for building and forging, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "copper watering can",
+   "text": "A copper watering can is a tool for watering a field, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "copper knife",
+   "text": "A copper knife is a tool for gutting fish, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "iron axe",
+   "text": "An iron axe is a tool for cutting down a tree, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "iron hoe",
+   "text": "An iron hoe is a tool for tilling, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "iron rod",
+   "text": "An iron rod is a tool for fishing, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "iron pickaxe",
+   "text": "An iron pickaxe is a tool for mining, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "iron hammer",
+   "text": "An iron hammer is a tool for building and forging, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "iron watering can",
+   "text": "An iron watering can is a tool for watering a field, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "iron knife",
+   "text": "An iron knife is a tool for gutting fish, and does its job on your belt, which holds 2: next to one, town grab hangs it there. A tool wears with use."
+  },
+  {
+   "kind": "chest",
+   "text": "A chest: you have a store of your own in it, for up to 75 wheat, 75 flour, 15 bread, 15 raw fish, 15 cooked fish, 45 wood, 75 potatoes, 30 pumpkins, 30 berries, 15 baked potatoes, 15 pumpkin soups, 15 fish stews, 15 fish tacos, 15 blueberry muffins, 15 pumpkin pies, 15 gutted fish, 30 copper ore, 30 copper, 30 copper scrap, 3 copper blades, 150 nails, 45 planks, 30 iron ore, 30 iron, 30 iron scrap, 3 wooden axes, 3 wooden hoes, 3 wooden rods, 3 mallets, 3 wooden pickaxes, 3 copper axes, 3 copper hoes, 3 copper rods, 3 copper pickaxes, 3 copper hammers, 3 copper watering cans, 3 copper knives, 3 iron axes, 3 iron hoes, 3 iron rods, 3 iron pickaxes, 3 iron hammers, 3 iron watering cans, 3 iron knives, 3 beds, 3 chests, 3 tables, 3 chairs, 3 candlesticks, 3 potted plants, 3 iron beds, 3 iron chests, 3 iron lanterns, 3 copper hens, 3 cushioned chairs, 30 rock candies, 30 lollipops, 30 chocolates, 30 candy canes, 6 pots of tea and 15 wrapped gifts. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out. A chest in a house holds as much as you like, and is for the owner of the house alone. Lying on the ground it is anyone's, and does nothing: next to it, town grab chest picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab chest takes it up again once it is empty. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "chair",
+   "text": "A chair is furniture: it is sat on once it stands at a table. Lying on the ground it is anyone's, and does nothing: next to it, town grab chair picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab chair takes it up again while nobody sits on it. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "candlestick",
+   "text": "A candlestick is furniture, and its candle is lit where it is placed. Lying on the ground it is anyone's, and does nothing: next to it, town grab candlestick picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab candlestick takes it up again. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "potted plant",
+   "text": "A potted plant is furniture. Lying on the ground it is anyone's, and does nothing: next to it, town grab potted plant picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab potted plant takes it up again. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "iron bed",
+   "text": "An iron bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it. A bed in somebody's home is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it. Lying on the ground it is anyone's, and does nothing: next to it, town grab iron bed picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab iron bed takes it up again. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "iron chest",
+   "text": "An iron chest is a chest that lasts longer. Lying on the ground it is anyone's, and does nothing: next to it, town grab iron chest picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab iron chest takes it up again once it is empty. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "iron lantern",
+   "text": "An iron lantern is furniture, and is lit where it is placed. Lying on the ground it is anyone's, and does nothing: next to it, town grab iron lantern picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab iron lantern takes it up again. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "copper hen",
+   "text": "A copper hen is furniture. Lying on the ground it is anyone's, and does nothing: next to it, town grab copper hen picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab copper hen takes it up again. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "cushioned chair",
+   "text": "A cushioned chair is furniture: it is sat on once it stands at a table. Lying on the ground it is anyone's, and does nothing: next to it, town grab cushioned chair picks it up, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts what you carry in its place. Next to one of yours that is placed, town grab cushioned chair takes it up again while nobody sits on it. It wears with the nights that someone sleeps in that home, and town repair mends it."
+  },
+  {
+   "kind": "rock candy",
+   "text": "Rock candies lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil. town eat rock candy eats it."
+  },
+  {
+   "kind": "lollipop",
+   "text": "Lollipops lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil. town eat lollipop eats it."
+  },
+  {
+   "kind": "chocolate",
+   "text": "Chocolates lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil. town eat chocolate eats it."
+  },
+  {
+   "kind": "candy cane",
+   "text": "Candy canes lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil. town eat candy cane eats it."
+  },
+  {
+   "kind": "pot of tea",
+   "text": "Pots of tea lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil. In a conversation, town pour tea pours it for all of you."
+  },
+  {
+   "kind": "wrapped gift",
+   "text": "Wrapped gifts lie in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down. They never spoil. You can't open it yourself: next to somebody, town give <name> gives it to them."
+  },
+  {
+   "kind": "water",
+   "text": "Open water fills your buckets, one in each hand: next to it, town grab water fills both. Water can't lie on the ground: town drop tips it out."
+  },
+  {
+   "kind": "tilled soil",
+   "text": "Tilled soil is ground where crops grow, and a field belongs to who tilled it: town till makes plain grass into soil of yours, and next to your field town plant <crop> sows its bare cells and town harvest reaps the ripe ones into your arms. A crop grows only while it is watered: next to any field, with water in your buckets, town water waters it. Soil with nothing planted in it turns back to grass after a while."
+  },
+  {
+   "kind": "barrel",
+   "text": "A barrel holds water, for anyone to use: next to one, town put pours in what you carry, and town grab water fills your buckets from it."
+  },
+  {
+   "kind": "windmill",
+   "text": "A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry."
+  },
+  {
+   "kind": "oven",
+   "text": "An oven bakes bread and other foods while it is lit, and it is lit while there is wood in it: next to one, town put loads what they are made of, or the wood you carry, and town bake <food> bakes."
+  },
+  {
+   "kind": "stand",
+   "text": "A stand: the town buys wheat, flour, bread, potatoes, pumpkins, cooked fish, baked potatoes, pumpkin soups, fish tacos, fish stews, blueberry muffins, pumpkin pies, wood, copper ore and iron ore here. In front of one, on its south side, town sell sells what you carry."
+  },
+  {
+   "kind": "board",
+   "text": "A board: the town writes up here how many good days each character has had, and characters put up notices, and jobs for anyone to take. Next to one, town read reads it, town notice \"<title>\" \"<description>\" puts up a notice of yours, and town hire anyone puts up a job."
+  },
+  {
+   "kind": "bookshelf",
+   "text": "A bookshelf has books for sale, one a trade: fishing (5 coins), farming (10 coins), cooking (10 coins), tools (10 coins), building (10 coins), mining (10 coins) and smithing (25 coins). Next to it, town buy <book> buys one, and town read <book> reads one you have bought, as often as you like."
+  },
+  {
+   "kind": "town map",
+   "text": "A map of the town: next to it, town read map tells where everything in the town is, by its cells."
+  },
+  {
+   "kind": "fishing spot",
+   "text": "A fishing spot: standing on one, with nothing in your arms but raw fish, town fish catches raw fish into your arms, one after another, until you stop or can carry no more. One character fishes at a spot at a time."
+  },
+  {
+   "kind": "tree",
+   "text": "A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again, but not while something is built on its ground or in the gap round it. A building may stand where trees were cut down."
+  },
+  {
+   "kind": "fire pit",
+   "text": "A campfire burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry, and town cook <food> makes a food of what is in the campfire."
+  },
+  {
+   "kind": "stove",
+   "text": "A stove burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook <food> makes a food of what is in the stove."
+  },
+  {
+   "kind": "fireplace",
+   "text": "A fireplace burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry, and town cook <food> makes a food of what is in the fireplace."
+  },
+  {
+   "kind": "workbench",
+   "text": "A workbench is where tools are made, for anyone to use: next to one, town make <tool> makes one of what you carry. Furniture is made there too, with a hammer on your belt: town put workbench puts in what you carry, and town make <piece> makes one of what is in it. The book \"From Logs to Lodgings\" (building), at the bookshelf in the public house, tells what goes into a workbench."
+  },
+  {
+   "kind": "straw bed",
+   "text": "A straw bed is slept on out in the town, by whoever made it: next to one of yours, town sleep sleeps on it. A straw bed is built of 5 wheat, with bare hands. town build straw bed makes one of the wheat you carry. It wears out after some nights."
+  },
+  {
+   "kind": "lean-to",
+   "text": "A lean-to is a roof over a straw bed, for one to sleep in: its builder, or whoever pays the price that they ask for a night, with town rent next to it. A lean-to is built of 20 wood, with bare hands. Next to a straw bed of yours, town build lean-to puts one over it. It stays when the straw wears out, and new straw can be laid in it."
+  },
+  {
+   "kind": "copper rock",
+   "text": "A copper rock has ore in it: next to one, with a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again."
+  },
+  {
+   "kind": "iron rock",
+   "text": "An iron rock has ore in it, and wants a harder pickaxe than copper ore does: next to one, with such a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again."
+  },
+  {
+   "kind": "rubble",
+   "text": "Rubble is what is left of a rock that was mined. In time it has ore again."
+  },
+  {
+   "kind": "furnace",
+   "text": "A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. The book \"Hammer and Tongs\" (smithing), at the bookshelf in the public house, tells what goes into a furnace. It is its owner's, and others use it only at the owner's price."
+  },
+  {
+   "kind": "anvil",
+   "text": "An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. The book \"Hammer and Tongs\" (smithing), at the bookshelf in the public house, tells what goes into an anvil. It is its owner's, and others use it only at the owner's price."
+  },
+  {
+   "kind": "millstone",
+   "text": "A millstone grinds wheat into flour: next to one, town mill grinds all the wheat you carry. It is its owner's, and others use it only at the owner's price."
+  },
+  {
+   "kind": "saw bench",
+   "text": "A saw bench is where logs are sawn into planks: next to one, town saw saws the logs you carry. It is its owner's, and others use it only at the owner's price."
+  },
+  {
+   "kind": "counter",
+   "text": "A counter is where characters sell goods and ask for goods, there or away. Next to one, town buy <what> [<count>] buys, and town sell brings what is wanted, for coins at once. At one in a building of yours, or for one kind of each in the public house, town stock <count> <price> puts up for sale what you carry, town want <count> <what> <price> sets coins aside for what others bring, and town collect takes what waits there for you."
+  },
+  {
+   "kind": "merchant",
+   "text": "The visiting merchant sells what nobody in the town can make, for coins: next to them, town look merchant tells what there is and for how much, and town buy <what> buys one."
+  }
+ ]
+}

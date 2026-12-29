@@ -1,0 +1,14 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2024"
+description = "Keeps a town in memory, answers its players over HTTP and saves it as it goes"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+rules = { path = "../rules" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = "1"
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros", "signal"] }
