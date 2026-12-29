@@ -1,5 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { artUrl } from '../art.ts';
+import { cut } from '../cut.ts';
 
 // Sprite sheets are parsed once per image and shared by everything that draws from them (the map's
 // animated sprites, every character with the same look, every bubble). Parsing adds each frame's
@@ -20,7 +21,12 @@ export function loadSpritesheet(url: string, data: PIXI.ISpritesheetData): Promi
       PIXI.BaseTexture.from(artUrl(url), { scaleMode: PIXI.SCALE_MODES.NEAREST }),
       { ...data, frames, animations },
     );
-    sheet = s.parse().then(() => s);
+    sheet = s.parse().then(() => {
+      for (const list of Object.values(s.animations)) {
+        list.forEach(({ baseTexture, frame }, i) => (list[i] = cut(baseTexture, frame.x, frame.y, frame.width, frame.height)));
+      }
+      return s;
+    });
     sheets.set(url, sheet);
   }
   return sheet;
