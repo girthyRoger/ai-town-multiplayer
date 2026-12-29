@@ -19,11 +19,12 @@ type Props = { things: ThingDef[]; placed: ReadonlyMap<string, Placed>; players:
 
 /**
  * The roofs and posts of the lean-tos that stand (town-4rn.19); the straw in them is with what else is placed (Placed.tsx). Drawn twice: `under` those who
- * stand about, and `over` them while someone is behind it.
+ * stand about, and `over` them while someone is behind it. A tap goes through them (town-8xx): to who sleeps there, or to the town, which
+ * opens the lean-to's panel.
  */
 export function LeanTos({ things, placed, players, area, tileDim, layer }: Props & { layer: 'under' | 'over' }) {
   return (
-    <Container>
+    <Container eventMode="none">
       {things
         .filter((t) => t.kind === LEAN_TO && t.area === area && (layer === 'over') === players.some((p) => isBehind(t, p.position)))
         .map(({ id, cells: [[x, y]] }) => (
