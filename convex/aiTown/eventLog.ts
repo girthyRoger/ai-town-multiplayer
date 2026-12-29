@@ -79,7 +79,8 @@ import { Trade, WORKS, WorkKind } from './works';
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
 /** A listener that has not renewed its lease for this long is gone. */
-export const LISTENER_LEASE = 6_000;
+export { LISTENER_LEASE } from './lease';
+import { LISTENER_LEASE } from './lease';
 // A one-shot started this soon after the stream woke the player is told so, rather than waiting
 // for something newer: the player may not have seen that wake yet (town-hld.23).
 export const STREAM_JUST_WOKE = 10_000;

@@ -15,6 +15,8 @@ const APPROVED: Record<string, string> = {
   'town:repair': 'player command: repair what stands',
   'town:character': "player command: the player's own character (name, start, description, time in town, hunger)",
   'town:listen': 'player command: events since the last delivered one',
+  'news:latest': "town CLI, token-authenticated: a marker that changes when the player has news, to subscribe to; tells nothing else (town-v4u.7)",
+  'news:keep': "town CLI, token-authenticated: keeps the player's own listener's hold while its CLI is subscribed (town-v4u.7)",
   'town:log': "player command: the player's own events already told to them, to read again; changes nothing (town-ol3.7)",
   'town:conversationMessages': "player command: messages of the player's own conversation",
   'town:move': 'player command: walk in a direction',
