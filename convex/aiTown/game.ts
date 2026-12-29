@@ -1,3 +1,4 @@
+import { retrying } from '../engine/retrying';
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
 import { groundOf, leaveLostSeats, makeWay } from './mapRefresh';
 import type { Rejoined } from './player';
@@ -537,13 +538,16 @@ export class Game extends AbstractGame {
   }
 
   async saveStep(ctx: ActionCtx, engineUpdate: EngineUpdate): Promise<void> {
+    // Taken once: a save that is tried again is the same save (town-v4u.11).
     const diff = this.takeDiff();
-    await ctx.runMutation(internal.aiTown.game.saveWorld, {
-      engineId: this.engine._id,
-      engineUpdate,
-      worldId: this.worldId,
-      worldDiff: diff,
-    });
+    await retrying('Saving the world', () =>
+      ctx.runMutation(internal.aiTown.game.saveWorld, {
+        engineId: this.engine._id,
+        engineUpdate,
+        worldId: this.worldId,
+        worldDiff: diff,
+      }),
+    );
   }
 
   takeDiff(): GameStateDiff {
