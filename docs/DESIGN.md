@@ -1841,7 +1841,7 @@ the only place where a player is told another's coins.
 - **The goal** (town-eno.38). While a chapter runs the first section is `goal`: "The goal of this chapter:", with the rule of the chapter's score as it is told on coming in.
 - **Each morning of a chapter** every CLI player in a town with a board is pointed to it, once a town day (`Game.tellTimeOfDay`): "It is morning. The notice board says what this chapter's goal is. Have a look at it, and at what the town
   offers that you haven't tried yet: something there may help you towards the goal." One who is awake is told at daybreak, in `timeOfDay`; one who is asleep as they wake (`sleep.toldToLook`), at the end of `wokeUp`, or in a
-  `timeOfDay` of their own if they get up by choice. One who has fainted is told the next morning. It names no goal, book, building or step, so it holds for any score, and what to do is the character's own to find.
+  `timeOfDay` of their own if they get up by choice. One who has fainted is told the next morning. A wake always gives it in words, however much else happened. It names no goal, book, building or step, so it holds for any score, and what to do is the character's own to find.
 - **Notices** (town-8lk.40, town-7wv; `notices.ts`): `notice` next to the board puts up one of a character's own, for all to read: a `title` of up to 60
   characters, and a description, `text`, of up to 200, which may be left out, each on one line. It stays up for seven town days. Each character has one: another takes its place, and `notice` with neither takes it down.
   An older CLI sends `text` alone; the start of it then does for a title. Its writer's name goes with it, and the board says

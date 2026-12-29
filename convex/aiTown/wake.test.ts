@@ -32,4 +32,11 @@ describe('a wake with more than it names (town-a4x.9)', () => {
     expect(why.map((e) => e.seq)).toEqual([1, 2, 3, 5]);
     expect(more).toEqual([{ kind: 'seen', names: ['berry bush'], others: 0 }]);
   });
+
+  test("so is the morning's pointer to the board, and no other time of day (town-eno.38)", () => {
+    const named = [1, 2, 3].map((n) => scored(n, { kind: 'arrived', playerId: 'p:1' }));
+    const { why, more } = summarise(['salient'], [...named, scored(4, { kind: 'timeOfDay', phase: 'morning', look: true }), scored(5, { kind: 'timeOfDay', phase: 'afternoon' })]);
+    expect(why.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+    expect(more).toEqual([{ kind: 'timeOfDay', names: [], others: 0 }]);
+  });
 });
