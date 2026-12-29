@@ -675,7 +675,7 @@ export class Player {
     if (reason === 'rested' && homely) this.feel(homely);
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
-    const look = this.sleep.toldToLook && { look: this.sleep.toldToLook };
+    const look = this.sleep.toldToLook && { look: this.sleep.toldToLook, ...game.winterTold() };
     if (reason === 'rested') guestHasSlept(game.world.placed, this.sleep.thingId, this.human);
     this.leaveBed(game);
     delete this.sleep;

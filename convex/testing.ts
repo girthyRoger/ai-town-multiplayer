@@ -907,3 +907,28 @@ export const setChapterDay = internalMutation({
     await insertInput(ctx, worldId, 'setChapterDay', { day });
   },
 });
+
+// For a host: announces a hard winter on the board, for a day of the chapter running that is still to come, and says what `people`
+// will need to get through it and what the town has (aiTown/winter.ts): `npx convex run testing:announceWinter
+// '{"day":45,"people":6}'`. No town has one otherwise. Again, with other numbers, it takes the place of the one before. It is words
+// alone: no winter comes.
+export const announceWinter = internalMutation({
+  args: { day: v.number(), people: v.number() },
+  handler: async (ctx, { day, people }) => {
+    const { worldId, chapter, clock } = await chapterNow(ctx);
+    if (chapter.state !== 'running') throw new Error('No chapter is running');
+    const today = dayOf(chapter, clock);
+    if (!Number.isInteger(day) || day <= today.day || day > today.days) throw new Error(`Today is day ${today.day}: a winter can come on day ${today.day + 1} to ${today.days}`);
+    if (!Number.isInteger(people) || people < 1) throw new Error('people is how many the town is to see through it, 1 or more');
+    await insertInput(ctx, worldId, 'announceWinter', { day, people });
+  },
+});
+
+// For a host: the board says no more of a winter: `npx convex run testing:callOffWinter`. Nobody is told that it was called off.
+export const callOffWinter = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldId } = await chapterNow(ctx);
+    await insertInput(ctx, worldId, 'callOffWinter', {});
+  },
+});
