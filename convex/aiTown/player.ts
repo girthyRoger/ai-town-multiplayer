@@ -675,15 +675,18 @@ export class Player {
     if (reason === 'rested' && homely) this.feel(homely);
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
+    const look = this.sleep.toldToLook && { look: this.sleep.toldToLook };
     if (reason === 'rested') guestHasSlept(game.world.placed, this.sleep.thingId, this.human);
     this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
     if (reason) {
       game.recordEvent(
-        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...poor, ...(spirits ? { spirits } : {}), ...(felt ? this.tellsOf(feeling) : {}) },
+        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...poor, ...(spirits ? { spirits } : {}), ...(felt ? this.tellsOf(feeling) : {}), ...look },
         [this.id],
       );
+    } else if (look) {
+      game.recordEvent({ kind: 'timeOfDay', phase: timeOfDay(game.world.clock).phase, ...look }, [this.id]);
     }
   }
 

@@ -163,7 +163,7 @@ export type ChapterTold =
   | { what: 'ended'; coins: number; goodDays?: number; onEntering?: boolean; missed?: boolean };
 
 /** The rule. What makes a day good is not told. */
-const countsText = ({ score }: Counts) =>
+export const countsText = ({ score }: Counts) =>
   `What counts is ${score === 'goodDays' ? 'the good days you have by its end: a day content is one, a day happy is two' : 'the coins you hold when it ends'}.`;
 
 export function chapterText(told: ChapterTold): string {

@@ -307,7 +307,8 @@ describe('a chapter won by good days (town-3fb.17)', () => {
     const held = [{ character: 'Ann', coins: 90, goodTime: 3.9 * DAY_MS }];
     const rows = standings([saved('Ann', 0), saved('Bo', 3.2 * DAY_MS), saved('Cy', 9 * DAY_MS), saved('Old', 99 * DAY_MS, 1)], held, chapterNow);
     expect(rows).toEqual([{ place: 1, name: 'Cy', goodDays: 9 }, { place: 2, name: 'Ann', goodDays: 3 }, { place: 2, name: 'Bo', goodDays: 3 }]);
-    const [section] = boardSections({ board: { asOf: 'morning', standings: rows }, chapter: chapterNow, clock: t.game.world.clock, notices: [], posts: [], counters: [] }, '0.4.10');
+    const [goal, section] = boardSections({ board: { asOf: 'morning', standings: rows }, chapter: chapterNow, clock: t.game.world.clock, notices: [], posts: [], counters: [] }, '0.4.10');
+    expect([goal.text, ...goal.lines]).toEqual(['The goal of this chapter:', 'What counts is the good days you have by its end: a day content is one, a day happy is two.']);
     expect([section.text, ...section.lines]).toEqual(['Day 1 of 168. Good days as of this morning:', '1. Cy: 9 good days', '2. Ann: 3 good days', '2. Bo: 3 good days']);
     // What was paid in this chapter to one who left in an earlier one brings no good days of that one with it.
     expect(withWaiting([saved('Old', 99 * DAY_MS, 1)], [{ character: 'Old', chapter: (chapterNow as any).id, coins: 2 }])[0]).toMatchObject({ coins: 2, goodTime: undefined });

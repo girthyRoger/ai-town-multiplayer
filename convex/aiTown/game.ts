@@ -55,7 +55,7 @@ import {
 import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
 import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
-import { AsOf, BoardWriting, Waiting, boardWritingValidator, everyonesCoins, heldNow, saveBoard, withWaiting } from './board';
+import { AsOf, BOARD, BoardWriting, Waiting, boardWritingValidator, everyonesCoins, heldNow, saveBoard, withWaiting } from './board';
 import { noticesEnding, tellOnBoard } from './boardSaved';
 import { debtsUp } from './debts';
 import { jobsUp } from './jobs';
@@ -71,7 +71,7 @@ import { standsAt } from './merchant';
 import { tickMerchant } from './merchantVisit';
 import { Practice, practiceValidator } from './practice';
 import { newDay } from './morning';
-import { timeOfDay } from './clock';
+import { PhaseId, timeOfDay } from './clock';
 import { moodValidator } from './mood';
 import { COUNTERS, ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
 import { loadRows, loadStored, saveRows } from './rows';
@@ -356,6 +356,16 @@ export class Game extends AbstractGame {
     this.events.push(logged(data, timeOfDay(this.world.clock).day));
   }
 
+  // The time of day changing is told to every CLI player who can notice it (town-4rn.1). On a new day of a chapter each is
+  // also pointed to the board, once: those asleep, as they wake (town-eno.38).
+  tellTimeOfDay(phase: PhaseId, newDay: boolean) {
+    const players = [...this.world.players.values()].filter((p) => p.human);
+    const awake = players.filter((p) => !p.outCold).map((p) => p.id);
+    const look = newDay && this.world.chapterNow.state === 'running' && [...this.worldMap.things.values()].some((t) => t.kind === BOARD);
+    if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase, ...(look ? { look } : {}) }, awake);
+    if (look) for (const { sleep } of players) if (sleep) sleep.toldToLook = true;
+  }
+
   // Record an event for the players told (`to`); a player's own actions aren't news to them.
   recordEvent(data: EventData, to: string[]) {
     this.events.push(makeEvent(data, to));
@@ -474,12 +484,8 @@ export class Game extends AbstractGame {
       player.tickCarried(this, dt);
       player.tickWork(this, now, dt);
     }
-    // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
     const { phase, newDay: day } = this.world.moveClock(dt);
-    if (phase) {
-      const awake = [...this.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
-      if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase }, awake);
-    }
+    if (phase) this.tellTimeOfDay(phase, !!day);
     if (day) newDay(this, day, now);
     this.happened(tickMerchant(townOf(this, now), dt));
     for (const player of this.world.players.values()) {

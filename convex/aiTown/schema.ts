@@ -188,6 +188,19 @@ export const aiTownTables = {
     events: v.number(),
     size: v.number(),
   }).index('player', ['worldId', 'player', 'kind', 'at']),
+  // What went wrong for the engine and what it did about it (town-v4u.11): a call it had to make again, one it gave up,
+  // its own restart after failing, and the once-a-minute check finding it dead. The backend keeps only minutes of its own log.
+  engineLog: defineTable({
+    worldId: v.id('worlds'),
+    at: v.number(),
+    kind: v.union(v.literal('retried'), v.literal('gaveUp'), v.literal('restarted'), v.literal('foundDead')),
+    // Which call, the first line of the error, and how many tries it took or was given.
+    what: v.optional(v.string()),
+    error: v.optional(v.string()),
+    tries: v.optional(v.number()),
+    // How many times in a row the engine has started again.
+    failures: v.optional(v.number()),
+  }).index('worldId', ['worldId', 'at']),
   // What each CLI player was doing, when it changed (town-a4x.11: idle fraction).
   activityLog: defineTable({
     worldId: v.id('worlds'),

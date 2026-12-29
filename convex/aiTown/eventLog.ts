@@ -251,8 +251,9 @@ export type EventData =
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
   // where to sleep instead. Only the ground rests a sleeper less than fully. `spirits`: the mood they fell
   // asleep in, which changed how fast they rested (workSpeed.ts).
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind }
-  | { kind: 'timeOfDay'; phase: PhaseId }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind; look?: true }
+  // `look`, here and on waking: the first they are told of a morning of a chapter, so they are pointed to the board (town-eno.38).
+  | { kind: 'timeOfDay'; phase: PhaseId; look?: true }
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
@@ -702,6 +703,11 @@ type Named = { playerId: string; name: string };
  * an older CLI would show each as "Something happened" (town-a4x.10). Withheld events still count
  * as delivered.
  */
+/** Names no book, building or step: what to do is theirs to find. */
+const LOOK_AROUND =
+  "The notice board says what this chapter's goal is. Have a look at it, and at what the town offers that you haven't tried yet: something there may help you towards the goal.";
+const lookAround = ({ look }: { look?: true }, contract: string | undefined) => (look && knows(contract, COINS_CONTRACT) ? [LOOK_AROUND] : []);
+
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
@@ -1175,13 +1181,14 @@ export function tellEvent(
                 : 'You wake up rested.',
             ...(speed ? [speed] : []),
             time,
+            ...lookAround(data, tell.contract),
           ].join(' '),
           data.mood,
         ),
       };
     }
     case 'timeOfDay':
-      return { ...base, phase: data.phase, text: phaseDef(data.phase)?.starts ?? `It is ${data.phase}.` };
+      return { ...base, phase: data.phase, text: [phaseDef(data.phase)?.starts ?? `It is ${data.phase}.`, ...lookAround(data, tell.contract)].join(' ') };
     case 'waitEnded':
       return {
         ...base,

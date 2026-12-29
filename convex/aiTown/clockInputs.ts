@@ -46,10 +46,7 @@ export const clockInputs = {
       }
       const rested = [...game.world.players.values()].filter((p) => p.energy);
       for (const p of rested) p.energy = freshEnergy();
-      if (before.phase !== morning) {
-        const awake = [...game.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
-        if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
-      }
+      if (before.phase !== morning) game.tellTimeOfDay(morning, !!newDayCome);
       if (newDayCome) newDay(game, newDayCome, now);
       return { day: timeOfDay(game.world.clock).day, rested: rested.length };
     },
@@ -68,13 +65,7 @@ export const clockInputs = {
       let time = day + phaseStart(args.phase as PhaseId);
       if (time <= clock.time) time += DAY_MS;
       const { phase, newDay: dayCome } = game.world.moveClock(time - clock.time);
-      if (phase) {
-        const awake = [...game.world.players.values()]
-          .filter((p) => p.human && !p.outCold)
-          .map((p) => p.id);
-        if (awake.length)
-          game.recordEvent({ kind: 'timeOfDay', phase }, awake);
-      }
+      if (phase) game.tellTimeOfDay(phase, !!dayCome);
       if (dayCome) newDay(game, dayCome, now);
       return null;
     },

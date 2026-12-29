@@ -65,7 +65,7 @@ function nameIn(e: PlayerEvent): string | undefined {
 
 export type WakeSummary = {
   reasons: WakeReason[];
-  // Up to 3 events, the board when something is on it, and any invite that wakes (town-a4x.18), highest final salience first (the guaranteed ones first of all).
+  // Up to 3 events, the board when something is on it, the morning's pointer to it, and any invite that wakes (town-a4x.18), highest final salience first (the guaranteed ones first of all).
   why: PlayerEvent[];
   // The rest, by kind: up to 3 names of whom or what they are about, then a count. Neither, of what is the player's own.
   more: Array<{ kind: string; names: string[]; others: number }>;
@@ -88,8 +88,8 @@ export function summarise(reasons: WakeReason[], items: Scored[], invites = fals
   });
   const rank = (i: Scored) => (guaranteed(i.data) ? 2 : i.base * i.novelty);
   const ranked = [...latest.values()].sort((a, b) => rank(b) - rank(a) || a.told.seq - b.told.seq);
-  // What is on the board is always told in words (town-7wv): by kind alone it would only have "come into view".
-  const named = (i: Scored, n: number) => n < WHY_LIMIT || (invites && i.data.kind === 'invited') || (i.data.kind === 'seen' && !!i.data.board);
+  // What is on the board is always told in words (town-7wv): by kind alone it would only have "come into view". So is the morning's pointer to the board (town-eno.38).
+  const named = (i: Scored, n: number) => n < WHY_LIMIT || (invites && i.data.kind === 'invited') || (i.data.kind === 'seen' && !!i.data.board) || (i.data.kind === 'timeOfDay' && !!i.data.look);
   const why = ranked.filter(named).sort((a, b) => a.told.seq - b.told.seq);
   const byKind = new Map<string, { names: string[]; others: number }>();
   const counted = new Set<string>();
