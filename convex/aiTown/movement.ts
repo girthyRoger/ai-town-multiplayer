@@ -1,4 +1,4 @@
-import { movementSpeed } from '../../data/characters';
+import { ROAD_SPEED, movementSpeed } from '../../data/characters';
 import { COLLISION_THRESHOLD, NARROW_WAY } from '../constants';
 import { EPSILON, compressPath, distance, manhattanDistance, pathPosition, pointsEqual } from '../util/geometry';
 import { MinHeap } from '../util/minheap';
@@ -6,6 +6,7 @@ import { Path, Point, Vector } from '../util/types';
 import { Game } from './game';
 import { GameId } from './ids';
 import { Player, SerializedPlayer } from './player';
+import { isRoadCell } from './tileClasses';
 import { standStill } from './work';
 import { WorldMap } from './worldMap';
 
@@ -89,6 +90,18 @@ function meets(route: Path, spot: Point): number | null {
   return null;
 }
 
+// The point so many cells along a route, however fast each part of it is walked.
+function pointAlong(route: Path, cells: number): Point {
+  for (let i = 0; i + 1 < route.length; i++) {
+    const [[x0, y0], [x1, y1]] = [route[i], route[i + 1]];
+    const length = distance({ x: x0, y: y0 }, { x: x1, y: y1 });
+    if (cells < length) return { x: x0 + (cells / length) * (x1 - x0), y: y0 + (cells / length) * (y1 - y0) };
+    cells -= length;
+  }
+  const [x, y] = route[route.length - 1];
+  return { x, y };
+}
+
 // The way round everyone else to where `player` is walking. Someone who is walking and still on that spot
 // is not in the way from further off: they will have left it.
 export function routeRound(game: Game, now: number, player: Player) {
@@ -140,8 +153,7 @@ export function passWalkers(
     // Whoever comes along the way to be walked is let out of it first; whoever goes the same way is followed.
     const coming = ahead.some(({ at, theirs }) => {
       for (let cells = 1; theirs && cells + 1 <= at; cells++) {
-        const { position } = pathPosition(straight.path, now + (cells / movementSpeed) * 1000);
-        if (meets(theirs, position) !== null) return true;
+        if (meets(theirs, pointAlong(straight.path, cells)) !== null) return true;
       }
       return false;
     });
@@ -221,7 +233,17 @@ export function movePlayer(
   return;
 }
 
-// `length`: in cells. `newDestination`: as near as it gets, when it does not get there.
+// What a cell of road costs, where one of other ground costs 1: the time it takes to walk (town-yw4).
+const ROAD_COST = 1 / ROAD_SPEED;
+const cellCost = (map: WorldMap, x: number, y: number) => (isRoadCell(map, x, y) ? ROAD_COST : 1);
+// What it costs to go from one point to the next, no more than a cell on and in one line: half of a cell's step is on each cell.
+function stepCost(map: WorldMap, a: Point, b: Point) {
+  const from = cellCost(map, Math.floor(Math.min(a.x, b.x)), Math.floor(Math.min(a.y, b.y)));
+  const to = cellCost(map, Math.ceil(Math.max(a.x, b.x)), Math.ceil(Math.max(a.y, b.y)));
+  return (distance(a, b) * (from + to)) / 2;
+}
+
+// The quickest way. `length`: how long it takes, as the cells of plain ground walked in that time. `newDestination`: as near as it gets, when it does not get there.
 export type Route = { path: Path; length: number; newDestination: Point | null };
 
 export function findRoute(
@@ -266,23 +288,24 @@ export function findRoute(
     }
     const next = [];
     for (const { position, facing } of neighbors) {
-      const segmentLength = distance(current.position, position);
-      const length = current.length + segmentLength;
       if (blockedWithPositions(position, otherPositions, game.worldMap)) {
         continue;
       }
-      const remaining = manhattanDistance(position, destination);
+      const step = stepCost(game.worldMap, current.position, position);
+      const length = current.length + step;
+      // At least: as if it were road all the way.
+      const remaining = manhattanDistance(position, destination) * ROAD_COST;
       const path = {
         position,
         facing,
-        // Movement speed is in tiles per second.
-        t: current.t + (segmentLength / movementSpeed) * 1000,
+        // Movement speed is in tiles per second, on plain ground.
+        t: current.t + (step / movementSpeed) * 1000,
         length,
         cost: length + remaining,
         prev: current,
       };
       const existingMin = minDistances[position.y]?.[position.x];
-      if (existingMin && existingMin.cost <= path.cost) {
+      if (existingMin && existingMin.cost <= path.cost + EPSILON) {
         continue;
       }
       minDistances[position.y] ??= [];
@@ -299,7 +322,7 @@ export function findRoute(
     facing: player.facing,
     t: now,
     length: 0,
-    cost: manhattanDistance(startingPosition, destination),
+    cost: manhattanDistance(startingPosition, destination) * ROAD_COST,
     prev: undefined,
   };
   let bestCandidate = current;

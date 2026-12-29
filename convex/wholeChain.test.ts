@@ -332,6 +332,8 @@ test('from bare hands to a night in their own bed by a lit hearth: a smithy, a s
   const planks = async () => {
     await wood(15, sawyer);
     await live(60);
+    // Whoever slept has put down what they carried.
+    if (!self().carrying) await wood(15, sawyer);
     await to('saw bench');
     await act(saw);
     expect(self().carrying).toMatchObject({ kind: 'plank', count: 15 });
