@@ -48,17 +48,17 @@ fn main() {
         let mut town = Town::load(&town, lines[0]["at"].as_f64().expect("a time"), Dice::new(7)).expect("a town that loads");
         let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
         let mut kinds: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
-        let mut spent = std::time::Duration::ZERO;
+        let mut spent: BTreeMap<String, std::time::Duration> = BTreeMap::new();
         for line in &lines[1..] {
             let (at, name) = (line["at"].as_f64().expect("a time"), line["fn"].as_str().expect("a name"));
             let start = std::time::Instant::now();
             let (ours, theirs) = if name == "step" {
                 town.step(at);
-                spent += start.elapsed();
+                *spent.entry(name.into()).or_default() += start.elapsed();
                 (serde_json::to_value(&town.saved.world).expect("JSON"), &line["world"])
             } else {
                 let answer = town.call(line["who"].as_str().unwrap_or(""), name, &line["args"], at).expect("a command of the slice");
-                spent += start.elapsed();
+                *spent.entry(name.into()).or_default() += start.elapsed();
                 match answer {
                     Ok(v) => (v, line.get("ok").unwrap_or(&line["error"])),
                     Err(e) => (Value::String(e), line.get("error").unwrap_or(&Value::Null)),
@@ -80,10 +80,10 @@ fn main() {
                 }
             }
         }
-        println!("{file}: {:.0} ms of our time", spent.as_secs_f64() * 1000.0);
+        println!("{file}: {:.0} ms of our time", spent.values().sum::<std::time::Duration>().as_secs_f64() * 1000.0);
         for (name, (all, bad)) in counts {
             failed |= bad > 0;
-            println!("  {name}: {all} compared, {bad} differ");
+            println!("  {name}: {all} compared, {bad} differ, {:.3} ms each", spent[&name].as_secs_f64() * 1000.0 / all as f64);
         }
         for (path, (n, examples)) in kinds {
             println!("  {path}: {n}");

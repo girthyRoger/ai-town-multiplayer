@@ -63,7 +63,7 @@ impl Town {
         })
     }
     fn me(&self, character: &str) -> Result<&Player, String> {
-        self.player_of(character).ok_or_else(|| "You are not in the town. Join it first: town join".to_string())
+        self.player_of(character).ok_or_else(|| "You are not in the town; join first".to_string())
     }
     fn send(&mut self, player: String, what: Asked, now: f64) {
         self.inputs.push(Input { received: now, player, what });

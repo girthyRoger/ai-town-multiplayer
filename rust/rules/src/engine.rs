@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 const TICK: f64 = 16.0;
 const MAX_TICKS: usize = 600;
+/// Commands taken in one step; the rest wait for the next.
+const MAX_INPUTS: usize = 32;
 const MAX_PATHFINDS: usize = 16;
 const NO_PROGRESS_MS: f64 = 20_000.0;
 const LOOK_AGAIN_MS: f64 = 1_000.0;
@@ -75,7 +77,7 @@ impl Engine {
         self.pathfinds = 0;
         let (mut now, mut taken) = (self.now + TICK, 0);
         for _ in 0..MAX_TICKS {
-            while let Some(input) = inputs.get(taken).filter(|i| i.received <= now) {
+            while let Some(input) = inputs.get(taken).filter(|i| taken < MAX_INPUTS && i.received <= now) {
                 self.take(input, now);
                 taken += 1;
             }
