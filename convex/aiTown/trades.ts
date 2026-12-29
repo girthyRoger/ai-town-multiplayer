@@ -20,6 +20,8 @@ import { Job, jobTermsValidator } from './job';
 import { accessText, jobOfferText } from './jobWords';
 import { JobHappened, writeJob } from './jobs';
 import type { Debt } from './debt';
+import { toolIs } from './toolWords';
+import { isTool } from './tools';
 import { amountText, fromNow } from './debtWords';
 import { conversationId } from './ids';
 import { outCold } from './rest';
@@ -184,12 +186,15 @@ export function offerText(from: string, terms: Terms, inPlaceOf?: { mine: boolea
  */
 export function tradedText(other: string, gave: Side, got: Side, coins: number, stored?: { kind: string; count: number }): string {
   const store = stored ? [`${told(stored)} went into your store.`] : [];
-  if (!owesLater({ give: gave, want: got })) return [`You gave ${other} ${sideText(gave)} and got ${sideText(got)}.`, ...store, `You hold ${amountText(COINS, coins)}.`].join(' ');
   const [given, gotten] = [givenNow(gave), givenNow(got)];
+  // What each tool that they got does (toolWords.ts).
+  const tools = gotten.flatMap(({ what }) => (isTool(what) ? [toolIs(what)] : []));
+  if (!owesLater({ give: gave, want: got })) return [`You gave ${other} ${sideText(gave)} and got ${sideText(got)}.`, ...store, `You hold ${amountText(COINS, coins)}.`, ...tools].join(' ');
   return [
     ...(given.length ? [`You gave ${other} ${sideText(given)}.`] : []),
     ...(gotten.length ? [`You got ${sideText(gotten)} from ${other}.`] : []),
     ...store,
+    ...tools,
     ...(daysOf(got).length ? [`${other} owes you ${sideText(got)}.`] : []),
     ...(daysOf(gave).length ? [`You owe ${other} ${sideText(gave)}.`] : []),
   ].join(' ');

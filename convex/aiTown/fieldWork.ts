@@ -11,16 +11,15 @@ import { Field, Soil, isOwn, nearestTo, soilInReach, yieldOf } from './fields';
 import { Cell, Owner, Plot, Who, cropOf, isBare, plotId, reap, sow, thirst, water } from './soil';
 import { Carrying, WATER, stackLimit } from './stacks';
 import type { MayWork } from './permissions';
-import { TOOLS, Job as ToolJob } from './tools';
+import { BUCKET_WATERS, TOOLS, Job as ToolJob } from './tools';
 import { timed } from './workSpeed';
 
 // Placeholders for the playtest to tune (town-ryd.9).
 /** Game time to sow, and to reap, one cell. */
 export const SOW_MS = 5_000;
 export const REAP_MS = 2_000;
-/** Game time to water one cell, and how many cells a bucket waters. */
+/** Game time to water one cell. */
 export const WATER_MS = 60_000;
-export const BUCKET_WATERS = 5;
 
 /** How many cells someone waters with one: a watering can on their belt makes it go further (tools.ts). */
 export const bucketWaters = (who: Actor) => TOOLS[toolFor(who, 'watering')?.kind ?? '']?.holds ?? BUCKET_WATERS;

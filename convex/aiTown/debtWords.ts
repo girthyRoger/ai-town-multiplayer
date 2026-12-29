@@ -7,6 +7,8 @@ import { coinsText } from './chapter';
 import type { BoardDebt, CantPay, Debt, DebtChange, DebtNews, DebtTerms, Payment } from './debt';
 import { HANDS, outColdText } from './rest';
 import { areSeveral, told, tooWorn, wordFor } from './stacks';
+import { toolIs } from './toolWords';
+import { isTool } from './tools';
 
 /** "5 flour", "10 coins", "3 fresh bread" */
 export const amountText = (what: string, count: number, looks?: string) => (what === 'coins' ? coinsText(count) : told({ kind: what, count }, looks));
@@ -115,9 +117,9 @@ export function debtToldText(news: DebtNews): string {
       const { with: other, what, count, owed, by, day, through, kept, coins } = news;
       if (through) {
         const then = coins !== undefined ? ` You hold ${coinsText(coins)}.` : kept ? ' It is kept for you at the board.' : '';
-        return `${other} paid you ${amountText(what, count)} through the town.${then}`;
+        return `${other} paid you ${amountText(what, count)} through the town.${then}${isTool(what) && !kept ? ` ${toolIs(what)}` : ''}`;
       }
-      return `${other} paid you ${amountText(what, count)} of the ${owed} owed${by === undefined ? forJob(news.number) : day > by ? `, due day ${by}` : ` by day ${by}`}.`;
+      return `${other} paid you ${amountText(what, count)} of the ${owed} owed${by === undefined ? forJob(news.number) : day > by ? `, due day ${by}` : ` by day ${by}`}.${isTool(what) ? ` ${toolIs(what)}` : ''}`;
     }
     case 'overdue': {
       const { with: other, mine, what, count, by } = news;

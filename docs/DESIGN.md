@@ -1277,11 +1277,13 @@ Tools make some work faster, and some possible (town-p59; `convex/aiTown/tools.t
   | `hammering` (a piece of a building, a thing forged) | mallet | hammer | 0.5 | no |
   | `gutting` (a fish) | | knife | 1 | no |
 
-- **How fast** (`TIERS`): wooden 1.25 times as fast as bare hands, copper 1.5, iron 2, besides what mood does. A watering can does not make watering faster but a bucket go further: 10 cells with a copper one and 15
+- **How fast** (`TIERS`): wooden 1.25 times as fast as bare hands, copper 1.5, iron 2, besides what mood does. A watering can makes a bucket go further too: 10 cells with a copper one and 15
   with an iron one, instead of 5. What can't be done with bare hands is refused without its tool ("Rock is mined with a pickaxe, and there is none on your belt.").
 - **The belt** holds two tools (`BELT`), beside what is in the arms. A tool works only from the belt: the fastest there for the job is used, by itself, and one in the arms does nothing. `grab`, `withdraw`, `collect`, `buy`, `make` and a
   trade hang a tool on the belt if there is room, and else put it into empty arms.
   `equip <tool>` hangs the one in the arms on the belt; `unequip <tool>` takes one off it into empty arms, of several alike the most worn, to be stored or sold. The reply has `tool`, `belt`, `holding` and `text`. `look` offers both where they can be done now: `equip <tool>` among the `actions` of `me.carrying`, `unequip <tool>` among those of each tool of `me.belt`.
+- **What a tool does is told for nothing** (`toolWords.ts`, town-p59.20), every number out of the tables: `does`, in a few words, on `me.carrying` and on each tool of `me.belt` in `look`, and the same as the `text` of one on the ground; in a sentence, with where the tool is now, in the `text` of every reply and event
+  by which someone gets one; and by `look <tool>`, of one they have too. The books tell what a tool is made of and how long it lasts, and not what it does (the user, 29 Dec 2026).
 - **Tools are goods**: they are put down, stored, traded, sold at a counter and owed. But each has its own wear, so they do not stack: one in the arms, one on a cell, and in a store or on a counter each is an entry of its own (`tally.ts`), of which the
   least worn comes out first.
 - **Wear** runs from 0 to 100 and is never told as a number: nothing, `nearly worn out` from 75, and at 100 the tool breaks and is gone. A broken tool of metal leaves one scrap of its metal (`copper scrap`, `iron scrap`) at their feet, to be smelted again. A tool is as good
@@ -1915,7 +1917,7 @@ The bookshelf, in the public house, has books that tell how the town works, in n
   | `farming` | The Tiller's Almanac | 10 | crops, the soil, and the work on it |
   | `cooking` | The Hearth and Oven Cookbook | 10 | recipes, how long food keeps, what eating it does, and fires |
   | `fishing` | Still Waters: An Angler's Notes | 5 | fishing, and gutting |
-  | `tools` | A Toolmaker's Primer | 10 | every tool, the workbench, and wear |
+  | `tools` | A Toolmaker's Primer | 10 | what every tool is made of and how long it lasts, and the workbench |
   | `building` | From Logs to Lodgings | 10 | what each building takes, its size, upkeep, planks and stores |
   | `mining` | Veins and Seams: A Prospector's Guide | 10 | the rocks |
   | `smithing` | Hammer and Tongs | 25 | metal, and all that is forged |

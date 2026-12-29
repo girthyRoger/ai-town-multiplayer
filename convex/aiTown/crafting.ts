@@ -18,6 +18,7 @@ import { BERRIES, BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told
 import { IN_YOUR_HOME } from './builds';
 import { aThing, capital, listNames } from './names';
 import { MILLSTONE } from './fittings';
+import { toolGot, toolIs } from './toolWords';
 import { handSpeed } from './practice';
 import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef, ThingState } from './things';
@@ -242,7 +243,7 @@ const WENT = { belt: 'on your belt', arms: 'in your arms', ground: 'on the groun
 /** The end of making tools (town-p59.8). `went`: where each of them went. `held`, `lies`: of the wood not used, how much they carry again, and how much lies where they were. */
 export function toolmadeText(tool: string, count: number, reason: CraftEndReason, { went = [], ...left }: { went?: Array<keyof typeof WENT>; held?: number; lies?: number }): string {
   const last = went.at(-1);
-  const where = !last ? [] : count === 1 ? [`It is ${WENT[last]}.`] : [`Where they are: ${listNames((['belt', 'arms', 'ground'] as const).flatMap((w) => (went.includes(w) ? [`${went.filter((x) => x === w).length} ${WENT[w]}`] : [])))}.`];
+  const where = !last ? [] : count === 1 ? [`It is ${WENT[last]}.`, toolGot(tool, last)] : [`Where they are: ${listNames((['belt', 'arms', 'ground'] as const).flatMap((w) => (went.includes(w) ? [`${went.filter((x) => x === w).length} ${WENT[w]}`] : [])))}.`, toolIs(tool)];
   return [
     count ? `You made ${told({ kind: tool, count })}.` : `You didn't finish making ${aThing(tool)}.`,
     ...where,

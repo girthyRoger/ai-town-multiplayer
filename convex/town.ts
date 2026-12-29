@@ -233,7 +233,8 @@ import {
   traded,
 } from './aiTown/trades';
 import { Keeping, countHeld } from './aiTown/belongings';
-import { beltTold, planEquip, planUnequip, toolEffect } from './aiTown/belt';
+import { beltTold, planEquip, planUnequip } from './aiTown/belt';
+import { toolDoes, toolEffect, toolGot } from './aiTown/toolWords';
 import type { Taking } from './aiTown/belt';
 import { shelterTold } from './aiTown/bookOf';
 import { IN_YOUR_HOME, LEAN_TO, STRAW_BED, WORKBENCH } from './aiTown/builds';
@@ -615,7 +616,7 @@ export const look = query({
     const withered = ground && waitingWithered(carry!.town.world.kept.get(me!.human!)?.news);
 
     const around = ground && surroundings(ground);
-    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, ...(withered ? { withered } : {}), things: thingsSeen(true), players: view.players }, loadChapter(world.chapter));
+    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, ...(withered ? { withered } : {}), tools: toolsOf(carry!.carrierOf(me!.id) ?? {}), things: thingsSeen(true), players: view.players }, loadChapter(world.chapter));
 
     const lookFading =
       me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
@@ -2988,7 +2989,7 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const canGut = knows(contract, SMITHY_CONTRACT) && !outCold(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
   const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world, carry!.carrierOf(me.id)!).ok;
   const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : []), ...(carry && planPour(carry.town, me.id).ok ? ['pour tea'] : [])];
-  return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
+  return { carrying: { ...shown(carrying, contract), ...(isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) ? { does: toolDoes(carrying.kind) } : {}), ...(actions.length ? { actions } : {}) } };
 }
 
 /** The word for the home I am in (town-eno.27), if it is one, and not the workshop under it: never what it lacks. A CLI may ignore it. */
@@ -2997,13 +2998,19 @@ function homeNow(inside: string, carry: CarryState | undefined) {
   return home ? { home } : {};
 }
 
+/** Every tool that I have with me, for whoever asks about one. */
+const toolsOf = ({ belt = [], carrying }: Pick<WorldPlayer, 'belt' | 'carrying'>) => [
+  ...belt.map((tool) => ({ tool, at: 'belt' as const })),
+  ...(carrying && isTool(carrying.kind) ? [{ tool: carrying, at: 'arms' as const }] : []),
+];
 /** The tools on my belt, to a CLI that is told of tools, and what can be done with each now; absent: none. */
 const myBelt = (me: WorldPlayer | undefined, contract: string | undefined) =>
   me?.belt?.length && knows(contract, TOOLS_CONTRACT)
-    ? { belt: beltTold(me).map((tool) => ({ ...tool, ...(!outCold(me) && planUnequip(me, tool.kind).ok ? { actions: [`unequip ${tool.kind}`] } : {}) })) }
+    ? { belt: beltTold(me).map((tool) => ({ ...tool, does: toolDoes(tool.kind), ...(!outCold(me) && planUnequip(me, tool.kind).ok ? { actions: [`unequip ${tool.kind}`] } : {}) })) }
     : {};
-/** With `onto`, what I took is a tool, and hangs on my belt now (town-p59.6): so my arms are as they were. */
-const nowOnBelt = ({ gets, onto }: Taking, me: WorldPlayer) => (onto ? { belt: beltTold({ belt: [...(me.belt ?? []), gets] }), text: `The ${gets.kind} is on your belt.` } : {});
+/** Where a tool that I took is now, and what it does. With `onto` it hangs on my belt (town-p59.6): so my arms are as they were. */
+const nowOnBelt = ({ gets, onto }: Taking, me: WorldPlayer): { belt?: ReturnType<typeof beltTold>; text?: string } =>
+  isTool(gets.kind) ? { ...(onto ? { belt: beltTold({ belt: [...(me.belt ?? []), gets] }) } : {}), text: `The ${gets.kind} is ${onto ? 'on your belt' : 'in your arms'}. ${toolGot(gets.kind, onto ?? 'arms')}` } : {};
 
 /** What I owe and am owed, as the commands sent leave it (contract 0.4.11, town-g8u.1); absent: nothing. */
 function myDebts(me: WorldPlayer, { town }: CarryState) {

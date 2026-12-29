@@ -6,7 +6,6 @@ import { leastWorn } from './tally';
 import { Carrying, stackLimit, told, together } from './stacks';
 import { Job, TIERS, TOOLS, isTool } from './tools';
 import { NEARLY_WORN_OUT, WORN_OUT, wearWord } from './wear';
-import { aThing, capital } from './names';
 
 /** How many tools hang on it. */
 export const BELT = 2;
@@ -136,11 +135,6 @@ export const beltTold = ({ belt = [] }: Belted) =>
     const word = wearWord(wear);
     return { kind, told: told({ kind, count }), ...(word ? { wear: word } : {}) };
   });
-
-// What each makes faster, or is needed for.
-const DOES: Record<Job, string> = { felling: 'cutting down a tree', tilling: 'tilling', fishing: 'fishing', watering: 'watering a field', mining: 'mining', hammering: 'building and forging', gutting: 'gutting fish' };
-/** What a tool does, as it is told once it comes into view (EFFECTS in convex/town.ts). */
-export const toolEffect = (kind: string) => `${capital(aThing(kind))} is a tool for ${DOES[TOOLS[kind].job]}, and does its job on your belt, which holds ${BELT}: next to one, town grab hangs it there. A tool wears with use.`;
 
 export const toolWornText = (tool: string) => `Your ${tool} is nearly worn out.`;
 /** `scrap`: what is left of it, at their feet. */

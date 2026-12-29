@@ -13,6 +13,8 @@ import { Order, Shelf, Shelves, Ware, countFor, shelvesOf } from './shelves';
 import { Carrying, areSeveral, isOneThing, some, told } from './stacks';
 import { countOf, eachTold } from './tally';
 import type { Teller } from './tellers';
+import { toolIs } from './toolWords';
+import { isTool } from './tools';
 import type { ThingDef } from './things';
 
 type No<Plan> = Plan & { ok: false };
@@ -118,7 +120,7 @@ export const wantedText = ({ kind, count, price, cost, back }: WantPlan & { ok: 
   `You ask for ${told({ kind, count })} at ${each(price)}. ${capital(coinsText(cost))} ${cost === 1 ? 'is' : 'are'} set aside for that${back ? `, and the ${coinsText(back)} of your last order for ${some(kind)} ${back === 1 ? 'is' : 'are'} yours again` : ''}.`;
 export const unwantedText = ({ back }: UnwantPlan & { ok: true }) => `You called off what you asked for. ${capital(coinsText(back))} that ${back === 1 ? 'was' : 'were'} set aside ${back === 1 ? 'is' : 'are'} yours again.`;
 export const boughtText = ({ kind, count, cost, shelf }: BuyPlan & { ok: true }, asked: number) =>
-  `You bought ${told({ kind, count })} from ${shelf.who.name} for ${coinsText(cost)}.${count < asked ? ' You have no room for more.' : ''}`;
+  `You bought ${told({ kind, count })} from ${shelf.who.name} for ${coinsText(cost)}.${count < asked ? ' You have no room for more.' : ''}${isTool(kind) ? ` ${toolIs(kind)}` : ''}`;
 export const filledText = ({ kind, count, paid, unsold, shelf }: FillPlan & { ok: true }) =>
   `You brought ${told({ kind, count })} that ${shelf.who.name} asked for, and were paid ${coinsText(paid)}.${unsold ? ` No more ${areSeveral(kind, 0) ? 'are' : 'is'} wanted at that price.` : ''}`;
 export const collectedText = ({ kind, taken, onto, shelf: { waiting } }: FetchPlan & { ok: true }) =>
