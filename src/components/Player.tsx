@@ -15,8 +15,10 @@ import { workOf } from '../../convex/aiTown/crafting.ts';
 import { LEAN_TO } from '../../convex/aiTown/builds.ts';
 import { isShelter } from '../../convex/aiTown/shelter.ts';
 import { chairAt } from '../../convex/aiTown/seating.ts';
+import { Rectangle } from 'pixi.js';
 import { useRef } from 'react';
 import { gesture } from './gesture.ts';
+import { STRAW_IN_LEAN_TO } from '../pictures.ts';
 
 /** What the page has a panel open for: a character, a thing by its id, or the field that a cell of soil is in (ThingPanels.tsx). */
 export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; id: string } | { kind: 'field'; plot: string } | { kind: 'draughts'; id: string };
@@ -24,6 +26,9 @@ export type SelectElement = (element?: Selected) => void;
 
 // Where someone is placed, px from the first cell of the straw they sleep on, so that the lying body is across the middle of it.
 const ON_STRAW = { x: 10, y: 3 };
+// In a lean-to a tap on someone is one on the straw, what shows of it (town-8xx): their whole frame would cover most of the roof, and a tap
+// on that opens the lean-to's panel.
+const IN_LEAN_TO = new Rectangle(STRAW_IN_LEAN_TO.x - ON_STRAW.x, STRAW_IN_LEAN_TO.y - ON_STRAW.y, STRAW_IN_LEAN_TO.w, STRAW_IN_LEAN_TO.h);
 
 const logged = new Set<string>();
 
@@ -140,6 +145,7 @@ export const Player = ({
         fainted={hunger === 'fainted'}
         asleep={asleep ? (bed && !straw ? 'bed' : 'ground') : undefined}
         hidesZs={bed?.kind === LEAN_TO}
+        tapOn={bed?.kind === LEAN_TO ? IN_LEAN_TO : undefined}
         carrying={player.carrying}
         working={working}
         emoji={

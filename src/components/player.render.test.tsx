@@ -34,3 +34,17 @@ test('who eats has no hunger cloud, and speaks with the bubble of speech as ever
   };
   expect([draw(), draw({ breadLeft: 9 })]).toEqual([['hungry', false], [undefined, true]]);
 });
+
+test('someone asleep in a lean-to is tapped on its straw, not on its roof, and anyone else on all that is drawn of them (town-8xx)', () => {
+  const draw = (kind: string) => {
+    const player: any = { id: 'p:1', position: { x: 5, y: 5 }, facing: { dx: 0, dy: 1 }, speed: 0, sleep: { thingId: 't' } };
+    const things = [{ id: 't', kind, cells: [[5, 5], [6, 5]] }];
+    const game: any = { playerDescriptions: new Map([['p:1', { character: 'f1' }]]), world: { conversations: new Map(), agents: new Map() }, worldMap: { tileDim: 16, things } };
+    renderToStaticMarkup(<Player game={game} player={player} onClick={() => undefined} />);
+    return drawn;
+  };
+  const { x, y, tapOn } = draw('lean-to');
+  // Px from the lean-to's first cell: between its posts, below the roof.
+  expect([x + tapOn.x - 5 * 16, y + tapOn.y - 5 * 16, tapOn.width, tapOn.height]).toEqual([2, 1, 28, 14]);
+  expect(draw('straw bed').tapOn).toBeUndefined();
+});
