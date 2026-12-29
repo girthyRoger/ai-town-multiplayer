@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import volumeImg from '../../../assets/volume.svg';
 import { sound } from '@pixi/sound';
-import { useQuery } from 'convex/react';
+import { useSteadyQuery } from '../../hooks/useSteadyQuery.ts';
 import { api } from '../../../convex/_generated/api';
 
 // The footer's music switch (town-f51): small enough for the slim footer, on phones too.
 export default function MusicButton() {
-  const musicUrl = useQuery(api.music.getBackgroundMusic);
+  const musicUrl = useSteadyQuery(api.music.getBackgroundMusic);
   const [isPlaying, setPlaying] = useState(false);
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
-import { useQuery } from 'convex/react';
+import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
 import { BOOKS } from '../../convex/aiTown/books.ts';
@@ -169,7 +169,7 @@ function Rock() {
  * on the public building's, which is for anyone, each character's under their name.
  */
 function Counter({ thing: { id }, worldId, game }: Props) {
-  const sent = useQuery(api.world.countersNow, { worldId });
+  const sent = useSteadyQuery(api.world.countersNow, { worldId });
   if (!sent) return null;
   const shelves = shelvesOn(sent, id, game.world.clock);
   const owner = ownerOf(game.world.placed, id)?.name;
@@ -412,7 +412,7 @@ function CropCells({ crop, cells }: { crop: string; cells: Planted[] }) {
 }
 
 function Shop({ thing: { kind: buyer }, worldId, game }: Props) {
-  const market = useQuery(api.world.market, { worldId });
+  const market = useSteadyQuery(api.world.market, { worldId });
   const sales = market?.sales.filter((s) => s.buyer === buyer) ?? [];
   return (
     <>
@@ -449,8 +449,8 @@ function Shop({ thing: { kind: buyer }, worldId, game }: Props) {
 /** What is in a chest: the town's, where each has a store of their own, or one in a house, which is its owner's alone until nobody has the house (town-mzt.2). */
 function Storage({ thing: { id, kind }, worldId, game }: Props) {
   const isPlaced = game.world.placed.has(id);
-  const towns = useQuery(api.world.worldState, isPlaced ? 'skip' : { worldId })?.stores;
-  const all = useQuery(api.world.storedIn, isPlaced ? { worldId, store: id } : 'skip') ?? towns?.filter((s) => s.store === kind);
+  const towns = useSteadyQuery(api.world.worldState, isPlaced ? 'skip' : { worldId })?.stores;
+  const all = useSteadyQuery(api.world.storedIn, isPlaced ? { worldId, store: id } : 'skip') ?? towns?.filter((s) => s.store === kind);
   if (!all) return null;
   const owner = ownerOf(game.world.placed, id)?.name;
   const stores = [...all].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
@@ -487,7 +487,7 @@ const WRITTEN_UP = { morning: 'as of this morning', start: 'as of the start of t
 
 // As it is written up, so as characters read it: the coins or good days on it may be older than those on a sheet.
 function Board({ worldId }: Props) {
-  const market = useQuery(api.world.market, { worldId });
+  const market = useSteadyQuery(api.world.market, { worldId });
   if (!market) return null;
   return (
     <>

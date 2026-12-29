@@ -1,5 +1,5 @@
 import { Doc, Id } from '../../convex/_generated/dataModel';
-import { useQuery } from 'convex/react';
+import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
 import { api } from '../../convex/_generated/api';
 import { Conversation } from '../../convex/aiTown/conversation';
 import { GameId } from '../../convex/aiTown/ids';
@@ -22,13 +22,13 @@ export function Messages({
     | { kind: 'archived'; doc: Doc<'archivedConversations'> };
   scrollViewRef: React.RefObject<HTMLDivElement>;
 }) {
-  const descriptions = useQuery(api.world.gameDescriptions, { worldId });
-  const messages = useQuery(api.messages.listMessages, {
+  const descriptions = useSteadyQuery(api.world.gameDescriptions, { worldId });
+  const messages = useSteadyQuery(api.messages.listMessages, {
     worldId,
     conversationId: conversation.doc.id,
   });
   // Offers to trade made in it, each in its place (town-3fb.5).
-  const trades = useQuery(api.messages.listTrades, { worldId, of: { conversationId: conversation.doc.id } });
+  const trades = useSteadyQuery(api.messages.listTrades, { worldId, of: { conversationId: conversation.doc.id } });
   let currentlyTyping = conversation.kind === 'active' ? conversation.doc.isTyping : undefined;
   if (messages !== undefined && currentlyTyping) {
     if (messages.find((m) => m.messageUuid === currentlyTyping!.messageUuid)) {

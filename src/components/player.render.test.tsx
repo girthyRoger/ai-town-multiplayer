@@ -73,3 +73,9 @@ test('who walks to a bed, a chair or their work is drawn there only once the wal
     expect(draw(does, { x: 2, speed: 0 })).toEqual([onTheWay, false, false, false]);
   }
 });
+
+test('someone whose looks have not been sent yet is not drawn, and stops nothing (town-h8t)', () => {
+  const player: any = { id: 'p:2', position: { x: 5, y: 5 }, facing: { dx: 0, dy: 1 }, speed: 0 };
+  const game: any = { playerDescriptions: new Map(), world: { conversations: new Map(), agents: new Map() }, worldMap: { tileDim: 16, things: [] } };
+  expect(renderToStaticMarkup(<Player game={game} player={player} onClick={() => undefined} />)).toBe('');
+});

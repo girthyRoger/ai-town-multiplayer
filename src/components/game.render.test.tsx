@@ -21,7 +21,8 @@ jest.unstable_mockModule('../hooks/serverGame.ts', () => ({ useServerGame: () =>
 jest.unstable_mockModule('../hooks/useWorldHeartbeat.ts', () => ({ useWorldHeartbeat: () => undefined }));
 jest.unstable_mockModule('../hooks/useHistoricalTime.ts', () => ({ useHistoricalTime: () => ({}) }));
 jest.unstable_mockModule('usehooks-ts', () => ({ useElementSize: () => [() => undefined, { width: 800, height: 600 }], useMediaQuery: () => false }));
-jest.unstable_mockModule('convex/react', () => ({ ConvexProvider: ({ children }: any) => children, useConvex: () => undefined, useQuery: (name: string) => (name === 'status' ? { worldId: 'worlds:1' } : []) }));
+jest.unstable_mockModule('convex/react', () => ({ ConvexProvider: ({ children }: any) => children, useConvex: () => undefined }));
+jest.unstable_mockModule('../hooks/useSteadyQuery.ts', () => ({ useSteadyQuery: (name: string) => (name === 'status' ? { worldId: 'worlds:1' } : []) }));
 jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { defaultWorldStatus: 'status' }, messages: {} } }));
 jest.unstable_mockModule('@pixi/react', () => ({ Stage: ({ children }: any) => children }));
 let tap = {} as { setSelectedElement: SelectElement; setViewing: (room: string | undefined) => void };
