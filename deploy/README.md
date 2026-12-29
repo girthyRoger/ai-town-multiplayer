@@ -57,7 +57,7 @@ the page need:
 | Path (to the backend) | Who uses it | Where that comes from |
 | --- | --- | --- |
 | `POST /api/run/town/<function>` | town CLI | `post()` in the CLI's `town.mjs`: ``fetch(`${url}/api/run/town/${fn}`)``; only the town module's functions (the player API, each checking the player's token, and `town:version`) |
-| `GET /api/<client version>/sync` (WebSocket) | spectator page | `convex` npm client, `browser/sync/client.js`: ``wss://<origin>/api/${version}/sync``, version = the installed package (1.51.1 today); the page's queries and mutations (e.g. `world:heartbeatWorld`) all go over it |
+| `GET /api/<client version>/sync` (WebSocket) | spectator page; town CLI from 0.38.0 (`town watch` and `town wait` subscribe to `news:latest` and call `news:keep`, each with the player's token; without it they ask over `/api/run/town/listen` as before) | `convex` npm client, `browser/sync/client.js`: ``wss://<origin>/api/${version}/sync``, version = the installed package (1.51.1 today); the page's queries and mutations (e.g. `world:heartbeatWorld`) all go over it |
 | `GET /api/storage/<uuid>` | spectator page (music) | `ctx.storage.getUrl` in `convex/music.ts`; the backend formats `{origin}/api/storage/{storage_id}` |
 | `POST /auth/start`, `/auth/poll`, `/auth/refresh`, `/auth/logout` (site port) | town CLI: `town login`, renewal, `town logout` | `convex/http.ts`; the CLI finds them through `town:version`'s `signIn` |
 | `GET`/`POST /login`, `/host` (site port) | people: the sign-in page and the host page | `convex/http.ts`, behind Access |
