@@ -603,9 +603,9 @@ describe('watering (town-8lk.11)', () => {
     expect(t.game.events.filter((e) => e.data.kind === 'watered').map((e) => e.to)).toEqual([['p:1']]);
   });
 
-  test('then the soonest to run out; ripe cells and those with more than half their water left are passed over (criterion 4)', () => {
+  test('then the soonest to run out; ripe cells and those with more than a fifth of their water left are passed over (criterion 4)', () => {
     const grown = (x: number, days: number) => plotOf(x, 5, { is: 'growing', crop: 'wheat', age: 0, water: days * DAY_MS }, plot(x, 5).owner);
-    const t = town([{ id: 'p:1', at: [5, 5], ...buckets(1) }], { soil: [grown(4, 1), grown(5, 1.5), grown(6, 0.5), plot(7, 5, 'ripe'), plot(8, 5, 'sown')] });
+    const t = town([{ id: 'p:1', at: [5, 5], ...buckets(1) }], { soil: [grown(4, 0.4), grown(5, 0.6), grown(6, 0.2), plot(7, 5, 'ripe'), plot(8, 5, 'sown')] });
     t.input('water', { playerId: 'p:1' });
     const order = () => [4, 5, 6, 8].filter((x) => { const c = cellAt(t, x, 5); return c.is === 'growing' && c.by; });
     const seen: number[][] = [];
@@ -638,8 +638,8 @@ describe('watering (town-8lk.11)', () => {
     expect(fieldText(field)).toBe("Rowan's field, 12 cells: 8 sown, watered by Clover; 4 waiting for water.");
     expect(fieldText(field, { human: 'p:2' })).toMatch(/^Your field, 12 cells: 8 sown, watered by Clover;/);
     expect(fieldText(field, { human: 'p:3' })).toMatch('watered by you');
-    // Watered, but half of it or more is gone: they still grow, and could take water now, as those that wait do.
-    const running = (count: number) => [...soil.values()].slice(0, count).forEach((p) => Object.assign(p.cell, { water: DAY_MS }));
+    // Watered, but a fifth of it or less is left: they still grow, and could take water now, as those that wait do.
+    const running = (count: number) => [...soil.values()].slice(0, count).forEach((p) => Object.assign(p.cell, { water: 0.4 * DAY_MS }));
     running(1);
     expect(fieldText(field)).toBe("Rowan's field, 12 cells: 8 sown, watered by Clover; 4 waiting for water. 1 of the watered cells is running low.");
     running(3);

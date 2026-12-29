@@ -1196,7 +1196,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     const t = await farmers([]);
     const growing = (x: number, water: number) => plotOf(x, 4, { is: 'growing', crop: 'wheat', age: DAY_MS / 2, water }, plot(x, 4).owner);
     const buckets = { carrying: { kind: 'water', count: 2 } };
-    const [full, low] = [1.5 * DAY_MS, DAY_MS / 2];
+    const [full, low] = [DAY_MS / 2, DAY_MS / 3];
     for (const [cells, says, tiles] of [
       [[growing(5, low), growing(6, full), growing(7, low)], '3 sown. 2 of the watered cells are running low.', 2],
       [[growing(5, low), plot(6, 4, 'sown')], '1 sown; 1 waiting for water. 1 of the watered cells is running low.', 2],
