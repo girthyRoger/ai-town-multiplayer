@@ -11,13 +11,34 @@ export const RETRY_WAITS = [250, 500, 1000];
  * is not tried again.
  */
 export async function retrying<T>(what: string, call: () => Promise<T>, waits = RETRY_WAITS): Promise<T> {
+  let first: string | undefined;
   for (let i = 0; ; i++) {
     try {
-      return await call();
+      const value = await call();
+      if (first !== undefined) troubles.push({ at: Date.now(), kind: 'retried', what, error: first, tries: i + 1 });
+      return value;
     } catch (e) {
-      if (e instanceof ConvexError || i >= waits.length) throw e;
-      console.warn(`${what} failed (${(e as Error).message?.split('\n')[0]}); trying again`);
+      if (e instanceof ConvexError) throw e;
+      first ??= errorLine(e);
+      if (i >= waits.length) {
+        troubles.push({ at: Date.now(), kind: 'gaveUp', what, error: errorLine(e), tries: i + 1 });
+        throw e;
+      }
+      console.warn(`${what} failed (${errorLine(e)}); trying again`);
       await sleep(waits[i]);
     }
   }
 }
+
+/** The first line of an error, cut short: what is kept of it in the engine's record. */
+export const errorLine = (e: unknown) =>
+  String((e as Error)?.message ?? e)
+    .split('\n')
+    .map((l) => l.replace(/^\[Request ID: [^\]]*\]\s*(Server Error)?/, '').trim())
+    .find((l) => l)
+    ?.slice(0, 300) ?? 'no message';
+
+// A call that had to be made again, or was given up: kept here until the engine can write it down (`engineLog`,
+// aiTown/main.ts), since the moment it happens is the moment the database is slow.
+export type Trouble = { at: number; kind: 'retried' | 'gaveUp'; what: string; error: string; tries: number };
+export const troubles: Trouble[] = [];

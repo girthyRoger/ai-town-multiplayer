@@ -102,6 +102,7 @@ export const restartDeadWorlds = internalMutation({
       }
       if (engine.currentTime && engine.currentTime < engineTimeout) {
         console.warn(`Restarting dead engine ${engine._id}...`);
+        await ctx.db.insert('engineLog', { worldId: worldStatus.worldId, at: now, kind: 'foundDead', what: `not run since ${new Date(engine.currentTime).toISOString()}` });
         await kickEngine(ctx, worldStatus.worldId);
       }
     }
