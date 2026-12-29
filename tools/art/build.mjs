@@ -295,9 +295,13 @@ function buildCharacter(look) {
   const img = createImage(pxw, pxh);
   for (const kind of kinds) {
     for (const file of characterFiles(manifest, look, kind)) {
-      const src = packImage(file.rel);
+      let src = packImage(file.rel);
+      if (file.swap) {
+        src = crop(src, 0, 0, src.width, src.height);
+        recolour(src, file.swap);
+      }
       for (const f of frames) {
-        if (f.kind !== kind) continue;
+        if (f.kind !== kind || (file.dirs && !file.dirs.includes(f.dir))) continue;
         const [c, r] = file.at(f.dir === 'left' ? 'right' : f.dir, f.i);
         const from = file.size;
         if ((c + 1) * from > src.width || (r + 1) * from > src.height) fail(`${file.rel} has no frame (${c}, ${r})`);
