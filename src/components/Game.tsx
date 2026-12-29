@@ -41,7 +41,11 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const setViewing = useCallback((room: string | undefined) => show({ room }), []);
   // The sheet's open tab stays open from one character to the next.
   const [tab, setTab] = useState<SheetTab>('Talk');
-  const [gameWrapperRef, { width, height }] = useElementSize();
+  const [gameWrapperRef, measured] = useElementSize();
+  // A minimised window can be measured as 0 by 0. The town keeps its size through that: a view of no size has no zoom to come back from (town-4ju).
+  const size = useRef(measured);
+  if (measured.width > 0 && measured.height > 0) size.current = measured;
+  const { width, height } = size.current;
   const phone = useMediaQuery(PHONE_QUERY);
 
   const worldStatus = useSteadyQuery(api.world.defaultWorldStatus);
