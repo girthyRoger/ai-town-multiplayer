@@ -19,12 +19,14 @@ Object.assign(globalThis, { __ART_VERSION__: 'test' });
 // What the server answers to each query: nothing is on any counter, and there is nothing in a chest.
 const answers: Record<string, unknown> = { counters: [], stored: [] };
 jest.unstable_mockModule('convex/react', () => ({ useQuery: (name: string, args: unknown) => (args === 'skip' ? undefined : answers[name]) }));
-jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', countersNow: 'counters', storedIn: 'stored', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
+jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', countersNow: 'counters', gameDescriptions: 'descriptions', storedIn: 'stored', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
+let Conversation = {} as typeof import('../../convex/aiTown/conversation').Conversation;
 let { CharacterGear, CharacterTab, ThingPanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
 // They bring in the whole page, which takes long to compile the first time.
 beforeAll(async () => {
   ({ CharacterGear, CharacterTab } = await import('./PlayerDetails'));
   ({ ThingPanel } = await import('./ThingPanels'));
+  ({ Conversation } = await import('../../convex/aiTown/conversation'));
 }, 600_000);
 
 const worldId = 'worlds:1' as any;
@@ -302,6 +304,34 @@ test('the chest of the town shows each tool by itself, with its bar', () => {
   answers.state = { stores: [{ store: 'chest', name: 'Bram', look: 'f1', items }] };
   const html = onMap('chest');
   expect(slots(html)).toEqual(['8 copper ore', 'wooden axe', 'wooden axe, nearly worn out']);
+});
+
+test('a conversation stays with whoever has left it, and says so, while the others go on (town-o2u)', () => {
+  const names = ['Ada', 'Rosa', 'Finn'].map((name, i) => ({ playerId: `p:${i + 1}`, name, character: 'f2' }));
+  const game = placedTown(names.map(({ playerId }, i) => person(playerId, 5 + i, 5))).game as any;
+  for (const n of names) game.playerDescriptions.set(n.playerId, n);
+  answers.descriptions = { playerDescriptions: names };
+  answers.trades = [];
+  answers.previous = null;
+  answers.messages = [['p:1', 'Goodbye both.', 20], ['p:2', 'Shall we fish?', 40]].map(([author, text, _creationTime]) => ({ _id: text, author, authorName: 'X', text, _creationTime }));
+  const participants = names.map(({ playerId }) => ({ playerId, invited: 5, status: { kind: 'participating' as const, started: 10 } }));
+  const talk = new Conversation({ id: 'c:9', creator: 'p:1', created: 5, numMessages: 2, grown: true, participants });
+  game.world.conversations.set(talk.id, talk);
+  const leave = (id: string, at: number) => talk.leave(game, at, game.world.players.get(id));
+  const shown = (id: string) => read(renderToStaticMarkup(<CharacterTab tab="Talk" game={game} playerId={id as any} worldId={worldId} scrollViewRef={{ current: null }} />)).replace(/\|X\|[^|]+\|/g, '|');
+
+  expect(shown('p:1')).toMatch(/^\|Talking with Rosa and Finn\|/);
+  leave('p:1', 30);
+  expect(shown('p:1')).toBe('|Last talked with Rosa and Finn|Ada joined the conversation.|Rosa joined the conversation.|Finn joined the conversation.|Goodbye both.|Ada left the conversation.|Shall we fish?|');
+  expect(shown('p:2')).toMatch(/^\|Talking with Finn\|.*Ada left the conversation/);
+  // Down to one, who can still answer.
+  leave('p:3', 50);
+  expect(shown('p:2')).toMatch(/^\|Talking with Finn\|.*Shall we fish\?\|Finn left the conversation\.\|$/);
+  expect(shown('p:3')).toMatch(/^\|Last talked with Rosa and Ada\|/);
+  // One they are in now comes first.
+  const next = new Conversation({ id: 'c:10', creator: 'p:1', created: 60, numMessages: 0, participants: [participants[0], { ...participants[2] }] });
+  game.world.conversations.set(next.id, next);
+  expect(shown('p:1')).toMatch(/^\|Talking with Finn\|/);
 });
 
 test('a trade shows the pictures of its goods', () => {
