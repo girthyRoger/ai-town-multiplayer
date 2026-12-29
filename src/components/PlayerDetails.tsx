@@ -15,7 +15,7 @@ import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
 // A character's sheet (town-f51; redesigned in town-3fb.11): what is seen at a glance (portrait, needs, coins,
-// what is in their arms and on their belt, mood, what they are doing), under their name the trade they have, then three tabs: Talk (the conversation they are in, then the last one), Deals
+// what is in their arms and on their belt, mood, what they are doing), under their name the trade they have, then three tabs: Talk (the conversation they are in, and the last one), Deals
 // (what they owe and are owed, and their trades) and About (their description). Desktop shows it in a panel at
 // the top right; a phone shows the top in the bottom sheet's peek and the rest when the sheet is dragged up.
 
@@ -134,13 +134,14 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
 }
 
 /** What is under the open tab. */
-export function CharacterTab({ tab, ...props }: SheetProps & { tab: SheetTab; worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement> }) {
+export function CharacterTab({ tab, ...props }: SheetProps & { tab: SheetTab; worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement>; newestLast?: boolean }) {
   if (tab === 'Talk') return <Talk {...props} />;
   if (tab === 'Deals') return <Deals {...props} />;
   return <p>{props.game.playerDescriptions.get(props.playerId)?.description}</p>;
 }
 
-function Talk({ worldId, game, playerId, scrollViewRef }: SheetProps & { worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement> }) {
+/** `newestLast`: the conversation before this one is above it, not under it. */
+function Talk({ worldId, game, playerId, scrollViewRef, newestLast }: SheetProps & { worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement>; newestLast?: boolean }) {
   const player = game.world.players.get(playerId);
   const conversation = player && game.world.playerConversation(player);
   const previous = useQuery(api.world.previousConversation, { worldId, playerId });
@@ -153,29 +154,28 @@ function Talk({ worldId, game, playerId, scrollViewRef }: SheetProps & { worldId
     const names = [...ids].filter((id) => id !== playerId).flatMap((id) => nameIn(game, id) ?? []);
     return names.length ? ` with ${names.join(' and ')}` : '';
   };
-  if (!current && previous === null) return <p className="text-brown-200">No conversations yet.</p>;
-  return (
-    <div className="flex flex-col gap-4">
-      {current && (
-        <div>
-          <Label>
-            {talking ? 'Talking' : 'Last talked'}
-            {withWhom(others!)}
-          </Label>
-          <Messages worldId={worldId} conversation={{ kind: 'active', doc: current }} scrollViewRef={scrollViewRef} />
-        </div>
-      )}
-      {previous && (
-        <div>
-          <Label>
-            {current ? 'Before that' : 'Last talked'}
-            {withWhom(previous.participants)}
-          </Label>
-          <Messages worldId={worldId} conversation={{ kind: 'archived', doc: previous }} scrollViewRef={scrollViewRef} />
-        </div>
-      )}
-    </div>
-  );
+  if (!current && previous === null) return <p className="text-brown-200" data-none>No conversations yet.</p>;
+  const parts = [
+    current && (
+      <div key="current">
+        <Label>
+          {talking ? 'Talking' : 'Last talked'}
+          {withWhom(others!)}
+        </Label>
+        <Messages worldId={worldId} conversation={{ kind: 'active', doc: current }} scrollViewRef={scrollViewRef} />
+      </div>
+    ),
+    previous && (
+      <div key="previous">
+        <Label>
+          {!current ? 'Last talked' : newestLast ? 'Earlier' : 'Before that'}
+          {withWhom(previous.participants)}
+        </Label>
+        <Messages worldId={worldId} conversation={{ kind: 'archived', doc: previous }} scrollViewRef={scrollViewRef} />
+      </div>
+    ),
+  ];
+  return <div className="flex flex-col gap-4">{newestLast ? parts.reverse() : parts}</div>;
 }
 
 function Deals({ worldId, playerId }: SheetProps & { worldId: Id<'worlds'> }) {

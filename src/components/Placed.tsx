@@ -10,6 +10,7 @@ import { strawOf } from '../../convex/aiTown/shelter.ts';
 import type { ThingState } from '../../convex/aiTown/things.ts';
 import type { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { PUBLIC_HOUSE, buildingStage, facingOf, isBuilding, isRunDown } from '../buildings.ts';
+import { cut } from '../cut.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { BuildingStage, Drawn, FIRE_PICTURES, LIGHTS, STRAW_IN_LEAN_TO, THING_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
 import { Fire } from './Fires.tsx';
@@ -84,7 +85,7 @@ export function SmallThing({ picture: { name, x, y, w, h } }: { picture: Drawn }
 function Light({ kind }: { kind: string }) {
   const { name, frames: count, x, y, w, h } = LIGHTS[kind];
   const art = useArt(name);
-  const frames = useMemo(() => (art ? Array.from({ length: count }, (_, i) => new PIXI.Texture(art.baseTexture, new PIXI.Rectangle(i * w, 0, w, h))) : undefined), [art, count, w, h]);
+  const frames = useMemo(() => (art ? Array.from({ length: count }, (_, i) => cut(art.baseTexture, i * w, 0, w, h)) : undefined), [art, count, w, h]);
   if (frames) return <AnimatedSprite textures={frames} isPlaying animationSpeed={SPRITE_SPEED} x={x} y={y} />;
   return art === undefined ? null : <SmallThing picture={THING_PICTURES[kind]} />;
 }

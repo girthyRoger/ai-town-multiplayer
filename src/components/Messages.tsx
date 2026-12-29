@@ -69,7 +69,7 @@ export function Messages({
   }
   const messageNodes: { time: number; node: React.ReactNode }[] = messages.map((m) => {
     const node = (
-      <Said key={`text-${m._id}`} name={m.authorName} at={m._creationTime}>
+      <Said key={`text-${m._id}`} said name={m.authorName} at={m._creationTime}>
         {m.text}
       </Said>
     );
@@ -151,9 +151,10 @@ function timeText(at: number): string {
 }
 
 /** What someone said, and when. */
-function Said({ name, at, children }: { name?: string; at: number; children: ReactNode }) {
+function Said({ name, at, said, children }: { name?: string; at: number; said?: boolean; children: ReactNode }) {
   return (
-    <div className="mb-3">
+    // `data-said`: a message, and not that they type one, for who counts them (NewestLast.tsx).
+    <div className="mb-3" data-said={said}>
       <div className="flex justify-between gap-4 text-sm text-brown-200">
         <span className="uppercase truncate">{name}</span>
         <time className="shrink-0" dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()}>

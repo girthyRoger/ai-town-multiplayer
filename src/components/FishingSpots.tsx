@@ -1,9 +1,9 @@
-import * as PIXI from 'pixi.js';
 import { useMemo } from 'react';
 import { AnimatedSprite, Container, Graphics } from '@pixi/react';
 import { FISHING_SPOT } from '../../convex/aiTown/reach.ts';
 import { waterInReach } from '../../convex/aiTown/water.ts';
 import { WorldMap } from '../../convex/aiTown/worldMap.ts';
+import { cut } from '../cut.ts';
 import { useArt } from '../hooks/useArt.ts';
 
 // The fishing spots (town-8lk.1): on the water off each of a spot's cells, a small ripple going round (the
@@ -22,7 +22,7 @@ function Ripple({ x, y }: { x: number; y: number }) {
   const frames = useMemo(
     () =>
       art &&
-      Array.from({ length: RIPPLE.frames }, (_, i) => new PIXI.Texture(art.baseTexture, new PIXI.Rectangle(i * RIPPLE.size, 0, RIPPLE.size, RIPPLE.size))),
+      Array.from({ length: RIPPLE.frames }, (_, i) => cut(art.baseTexture, i * RIPPLE.size, 0, RIPPLE.size, RIPPLE.size)),
     [art],
   );
   if (frames === undefined) return null;

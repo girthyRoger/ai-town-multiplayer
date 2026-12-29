@@ -1,6 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { useEffect, useState } from 'react';
 import { artUrl } from '../art.ts';
+import { cut } from '../cut.ts';
 
 // One of the page's pieces of the art pack (public/assets/tiny/ui/<name>.png, npm run art), loaded
 // once and shared by everything that draws it.
@@ -44,7 +45,7 @@ export function useArt(name: string, part?: { x: number; y: number; w: number; h
   if (!base) return base;
   const { x, y, w, h } = part ?? { x: 0, y: 0, w: base.width, h: base.height };
   const key = `${name}:${x},${y},${w},${h}`;
-  let cut = cuts.get(key);
-  if (!cut) cuts.set(key, (cut = new PIXI.Texture(base, new PIXI.Rectangle(x, y, w, h))));
-  return cut;
+  let piece = cuts.get(key);
+  if (!piece) cuts.set(key, (piece = cut(base, x, y, w, h)));
+  return piece;
 }

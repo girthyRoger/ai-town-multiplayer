@@ -4,6 +4,7 @@ import { AnimatedSprite, Container, Graphics, Sprite, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
+import { cut } from '../cut.ts';
 import { loadSpritesheet } from './spritesheets.ts';
 import { StackItem, carriedHeight } from './Stacks.tsx';
 import type { WorkKind } from '../../convex/aiTown/works.ts';
@@ -304,7 +305,7 @@ function NearHand({ body, drop, mirrored }: { body: PIXI.Texture; drop: number; 
   const x = mirrored ? FRAME - NEAR_HAND.x - NEAR_HAND.w : NEAR_HAND.x;
   const y = NEAR_HAND.y + drop;
   const texture = useMemo(
-    () => new PIXI.Texture(body.baseTexture, new PIXI.Rectangle(body.frame.x + x, body.frame.y + y, NEAR_HAND.w, NEAR_HAND.h)),
+    () => cut(body.baseTexture, Math.round(body.frame.x) + x, Math.round(body.frame.y) + y, NEAR_HAND.w, NEAR_HAND.h),
     [body, x, y],
   );
   return <Sprite texture={texture} x={x - FRAME * ANCHOR.x} y={y - FRAME * ANCHOR.y} />;

@@ -7,6 +7,7 @@ import * as tinyTrees from '../../data/animations/tiny-trees.json';
 import tinyShore from '../../data/animations/tiny-shore.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
+import { cut } from '../cut.ts';
 import { treeOf } from '../../convex/aiTown/trees.ts';
 import { Region, changedCells, felledTrees, tilesAt } from '../ground.ts';
 import { loadArt } from '../hooks/useArt.ts';
@@ -67,7 +68,7 @@ function tileAnimationTextures(): Map<number, { textures: PIXI.Texture[]; speed:
     for (const [index, column] of Object.entries(data.tiles as Record<string, number>)) {
       const textures = [];
       for (let f = 0; f < data.frames; f++) {
-        textures.push(new PIXI.Texture(bt, new PIXI.Rectangle(column * T, f * T, T, T)));
+        textures.push(cut(bt, column * T, f * T, T, T));
       }
       out.set(Number(index), { textures, speed });
     }
@@ -94,10 +95,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     const tiles: PIXI.Texture[] = [];
     for (let x = 0; x < numxtiles; x++) {
       for (let y = 0; y < numytiles; y++) {
-        tiles[x + y * numxtiles] = new PIXI.Texture(
-          bt,
-          new PIXI.Rectangle(x * map.tileDim, y * map.tileDim, map.tileDim, map.tileDim),
-        );
+        tiles[x + y * numxtiles] = cut(bt, x * map.tileDim, y * map.tileDim, map.tileDim, map.tileDim);
       }
     }
     const animatedTiles = tileAnimationTextures();
