@@ -7,6 +7,10 @@ import { COINS, type Side } from '../../convex/aiTown/trades';
 import { ReactNode, useEffect, useRef } from 'react';
 import { Coins, Slot } from './Panel.tsx';
 
+/** Who was in a conversation that goes on without them. */
+export const goneFrom = ({ participants, formerMembers, leaving }: Conversation) =>
+  [...new Set([...formerMembers, ...(leaving ? [leaving.leaver] : [])])].filter((id) => !participants.has(id));
+
 export function Messages({
   worldId,
   conversation,
@@ -92,6 +96,15 @@ export function Messages({
           time: started,
         });
       }
+    }
+    for (const playerId of goneFrom(conversation.doc)) {
+      const playerName = descriptions?.playerDescriptions.find((p) => p.playerId === playerId)?.name;
+      const { created, leaving } = conversation.doc;
+      membershipNodes.push({ node: <Aside key={`joined-${playerId}`}>{playerName} joined the conversation.</Aside>, time: created });
+      // When someone left is kept only of the last to leave: for the others it is after the last they said.
+      const said = messages.filter((m) => m.author === playerId).map((m) => m._creationTime);
+      const left = Math.max(created, leaving?.leaver === playerId ? leaving.since : 0, ...said);
+      membershipNodes.push({ node: <Aside key={`left-${playerId}`}>{playerName} left the conversation.</Aside>, time: left });
     }
   } else {
     for (const playerId of conversation.doc.participants) {

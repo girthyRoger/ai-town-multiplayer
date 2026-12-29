@@ -1,7 +1,7 @@
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
-import { Messages, Trades } from './Messages';
+import { Messages, Trades, goneFrom } from './Messages';
 import type { Player } from '../../convex/aiTown/player.ts';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
@@ -144,7 +144,11 @@ function Talk({ worldId, game, playerId, scrollViewRef }: SheetProps & { worldId
   const player = game.world.players.get(playerId);
   const conversation = player && game.world.playerConversation(player);
   const previous = useQuery(api.world.previousConversation, { worldId, playerId });
-  const current = conversation?.participants.get(playerId)?.status.kind === 'participating' ? conversation : undefined;
+  const talking = conversation?.participants.get(playerId)?.status.kind === 'participating' ? conversation : undefined;
+  // One they have left stays until it is over for everyone, and is then the last they talked in (`previous`).
+  const current = talking ?? [...game.world.conversations.values()].reverse().find((c) => goneFrom(c).includes(playerId));
+  // Of one they are in, those in it, and who has just left it, whom they may still answer; of one they have left, everyone who was.
+  const others = current && [...current.participants.keys(), ...(talking ? (talking.leaving ? [talking.leaving.leaver] : []) : goneFrom(current))];
   const withWhom = (ids: Iterable<string>) => {
     const names = [...ids].filter((id) => id !== playerId).flatMap((id) => nameIn(game, id) ?? []);
     return names.length ? ` with ${names.join(' and ')}` : '';
@@ -154,7 +158,10 @@ function Talk({ worldId, game, playerId, scrollViewRef }: SheetProps & { worldId
     <div className="flex flex-col gap-4">
       {current && (
         <div>
-          <Label>Talking{withWhom(current.participants.keys())}</Label>
+          <Label>
+            {talking ? 'Talking' : 'Last talked'}
+            {withWhom(others!)}
+          </Label>
           <Messages worldId={worldId} conversation={{ kind: 'active', doc: current }} scrollViewRef={scrollViewRef} />
         </div>
       )}
