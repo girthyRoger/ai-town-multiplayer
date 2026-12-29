@@ -41,7 +41,7 @@ Local runs and playtests get their own backend. **Never deploy to the shared one
 4. **Environment.** Anything the change needs, e.g. `npx convex env set OLLAMA_HOST
    http://host.docker.internal:<port>` for embeddings (an `ollama/ollama` container with the
    model pulled works). Check the backend container can reach it before relying on it.
-5. **World.** `npx convex run init '{"numAgents":0}'` (0 keeps the built-in AI characters out).
+5. **World.** `npx convex run init '{"numAgents":0}'` (the town has no built-in AI characters; any other number is refused).
    To reset: `testing:wipeAllTables` (it runs in the background; wait until `worlds` and
    `characters` are empty), then `init` again. A stopped engine resumes with `testing:resume`.
    To clear the town and keep the emails, sign-ins and characters: `testing:startAgain
