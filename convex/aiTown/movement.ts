@@ -1,4 +1,4 @@
-import { ROAD_SPEED, movementSpeed } from '../../data/characters';
+import { ROAD_SPEED, movementSpeed } from '../../data/characterList';
 import { COLLISION_THRESHOLD, NARROW_WAY } from '../constants';
 import { EPSILON, compressPath, distance, manhattanDistance, pathPosition, pointsEqual } from '../util/geometry';
 import { MinHeap } from '../util/minheap';

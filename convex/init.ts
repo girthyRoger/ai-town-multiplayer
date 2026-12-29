@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { DatabaseReader, MutationCtx, internalMutation } from './_generated/server';
-import { Descriptions } from '../data/characters';
+import { Descriptions } from '../data/characterList';
 import { createDefaultWorld } from './defaultWorld';
 import { insertInput } from './aiTown/insertInput';
 import { Id } from './_generated/dataModel';

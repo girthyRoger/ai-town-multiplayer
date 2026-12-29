@@ -41,7 +41,7 @@ import {
 } from './movement';
 import { nearestWalkable } from './mapRefresh';
 import { inputHandler } from './inputHandler';
-import { characters, movementSpeed } from '../../data/characters';
+import { characters, movementSpeed } from '../../data/characterList';
 import { newcomerStats } from './newcomer';
 import { PlayerDescription } from './playerDescription';
 import { arrivalSpot } from './entrance';
