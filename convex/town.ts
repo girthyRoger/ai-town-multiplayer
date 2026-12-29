@@ -271,7 +271,7 @@ import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopR
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
 import { Chapter, StoredChapter, beganWhileAway, byGoodDays, coinsAway, coinsText, goodDaysOf, goodTimeAway, hasVisited, loadChapter, practiceAway, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
-import { SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, waitText } from './aiTown/commitment';
+import { SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, invitesWake, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX, joinsFromHere } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
@@ -1017,7 +1017,7 @@ export const listen = mutation({
       // Not in the town: the listener's hold lapses at once (town-bdq).
       release: !me,
       tell: { bandsOnly: epic, contract: args.contract },
-      ...(doing ? { wake: { shield: SHIELDS[doing.kind] } } : {}),
+      ...(doing ? { wake: { shield: SHIELDS[doing.kind], invites: invitesWake(doing.kind, !!mine?.active) } } : {}),
       ...(args.timedOut ? { timedOut: true } : {}),
       ...(args.pausable ? { pausable: true } : {}),
     });

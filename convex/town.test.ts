@@ -14,6 +14,7 @@ import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
+import { invitesWake } from './aiTown/commitment';
 import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
 import { BOOKS } from './aiTown/books';
 import { TILE_CLASS } from '../data/tileClasses';
@@ -978,6 +979,28 @@ describe('carrying (town-ryd.1)', () => {
       'Wheat lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.',
     ]);
     expect(await effects(FARMING_CONTRACT)).toEqual([]);
+  });
+
+  test('an invite wakes who is awake and in no conversation, from any distance and however often, and is named; in a talk or asleep it does not (town-a4x.18)', async () => {
+    const t = await carriers([stack('wheat', 12, 35, 35)], { Tess: [5, 5], Theo: [15, 5] });
+    const [tess, theo] = [t.idOf('Tess'), t.idOf('Theo')];
+    const told = async (...events: any[]) => {
+      const world = await t.db.get(t.worldId);
+      await appendEvents(t.db as any, t.worldId, events.map((e) => makeEvent(e, [tess])), () => world.players[0].human, scorer(t.db as any, t.worldId, world, Date.now()));
+      const r = await t.on(FARMING_CONTRACT)('Tess', listen, { listener: 'w', follow: false, observe: true });
+      if (r.wake) await t.on(FARMING_CONTRACT)('Tess', listen, { listener: 'w', follow: false, observe: true, done: true, after: r.upTo, afterWorld: r.worldId });
+      return r.wake?.why.map((e: any) => e.kind);
+    };
+    const invited = { kind: 'invited', conversationId: 'c:900', inviter: theo, invitee: tess };
+    await told({ kind: 'fainted', playerId: tess, wakesIn: 1 });
+    await t.patchPlayer('Tess', { crafting: { doing: 'fishing' } });
+    for (let i = 0; i < 4; i++) expect(await told(invited)).toEqual(['invited']);
+    // Named beside three things that matter more.
+    const more = ['c:1', 'c:2', 'c:3'].map((conversationId) => ({ kind: 'accepted', conversationId, inviter: theo, invitee: tess }));
+    expect(await told(invited, ...more)).toContain('invited');
+    expect([invitesWake('fishing', true), invitesWake('talking', false), invitesWake('asleep', false), invitesWake('fainted', false)]).toEqual([false, false, false, false]);
+    await t.patchPlayer('Tess', { crafting: undefined, sleep: { since: 0, on: 'ground' } });
+    expect(await told(invited)).toBeUndefined();
   });
 
   test('a CLI from before carrying is told nothing of it, and cannot carry (criterion 22)', async () => {

@@ -251,6 +251,14 @@ export const SHIELDS: Record<ActivityKind, number> = {
   asleep: Infinity,
 };
 
+/**
+ * Whether an invite wakes them whatever its score (town-a4x.18): awake and in no conversation, however far off the inviter is
+ * and however often they asked, as it lapses within a minute. `talking` also covers walking over to a talk they said yes to.
+ */
+export function invitesWake(doing: ActivityKind, inConversation: boolean) {
+  return !inConversation && doing !== 'talking' && doing !== 'asleep' && doing !== 'fainted';
+}
+
 /** A reason as given: trimmed, at most MAX_BECAUSE characters; empty is none. */
 export function checkBecause(because: string | undefined): string | undefined | { problem: string } {
   if (because === undefined) return undefined;
