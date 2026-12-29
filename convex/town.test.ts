@@ -2878,8 +2878,9 @@ describe('the board (town-3fb.6)', () => {
     const t = await meadow({ board: at });
     const reads = async (name = 'Tess') => {
       const { kind, sections } = await t.now(name, read);
-      expect([kind, sections.length, sections[0].kind]).toEqual(['board', 1, 'standings']);
-      return sections[0];
+      const standings = sections.filter((s: any) => s.kind !== 'goal');
+      expect([kind, standings.length, standings[0].kind]).toEqual(['board', 1, 'standings']);
+      return standings[0];
     };
     const brief = async (name = 'Tess') => {
       const { text, lines } = await reads(name);
@@ -2977,6 +2978,25 @@ describe('the board (town-3fb.6)', () => {
     const older = t.on(DRAUGHTS_CONTRACT);
     await expect(older('Tess', read)).rejects.toThrow('Reading needs a newer town CLI. Update the town CLI.');
     expect((await older('Tess', look)).things).toEqual([]);
+  });
+
+  test('each morning of a chapter everyone is pointed to the board, asleep ones as they wake, and it says the goal (town-eno.38)', async () => {
+    const t = await board();
+    const pointed = async (name: string) => (await t.heard(name)).events.filter((e: any) => /The notice board says/.test(e.text)).map((e: any) => e.kind);
+    await t.db.patch(t.worldId, { clock: { time: 0.8 * DAY_MS } });
+    await t.host(startDay);
+    expect([await pointed('Tess'), await pointed('Theo')]).toEqual([[], []]);
+    await t.host(startChapter);
+    expect((await t.now('Tess', read)).sections[0]).toEqual({ kind: 'goal', text: 'The goal of this chapter:', lines: ['What counts is the good days you have by its end: a day content is one, a day happy is two.'] });
+    // One who gets up by choice, too.
+    const asleep = { sleep: { on: 'ground' as const, since: 0 }, energy: { value: 50, level: 1 } };
+    await t.patchPlayer('Theo', asleep);
+    await t.db.patch(t.worldId, { clock: { time: 1.8 * DAY_MS } });
+    await t.host(startDay);
+    expect([await pointed('Tess'), await pointed('Theo')]).toEqual([['timeOfDay'], []]);
+    await t.now('Theo', stop);
+    await t.engineRun();
+    expect([await pointed('Tess'), await pointed('Theo')]).toEqual([[], ['timeOfDay']]);
   });
 
   test("reading, and a new day's writing, tell nobody anything, and nobody else's coins are told anywhere else (criteria 10, 13)", async () => {
@@ -3707,7 +3727,7 @@ describe('deals (town-g8u)', () => {
       expect((await t.board('Rosa')).actions).toEqual(['read', 'collect']);
       const sections = async (name: string, contract = DEALS_CONTRACT) => (await t.on(contract)(name, read)).sections.map((s: any) => s.kind);
       expect((await t.now('Rosa', read)).sections.at(-1)).toEqual({ kind: 'kept', text: 'Kept for you: 5 flour.', lines: [], items: [{ kind: 'flour', count: 5 }] });
-      expect([await sections('Bo'), await sections('Rosa', COINS_CONTRACT)]).toEqual([['standings', 'debts'], ['standings']]);
+      expect([await sections('Bo'), await sections('Rosa', COINS_CONTRACT)]).toEqual([['goal', 'standings', 'debts'], ['goal', 'standings']]);
       expect(await t.now('Rosa', collect, { count: 2 })).toEqual({ did: 'collected', kind: 'flour', count: 2, left: 3, holding: { kind: 'flour', count: 2 }, text: 'You collected 2 flour. Kept for you: 3 flour.' });
       expect(await t.now('Rosa', collect)).toMatchObject({ count: 3, left: 0, holding: { count: 5 }, text: 'You collected 3 flour.' });
       await t.engineRun();
@@ -3756,7 +3776,7 @@ describe('deals (town-g8u)', () => {
       expect(page.world).not.toHaveProperty('kept');
       expect(page.world).not.toHaveProperty('debts');
       await t.mornings();
-      expect((await t.now('Bo', read)).sections[0].lines).toEqual(['1. Rosa: 22 coins', '2. Bo: 20 coins', '3. Cy: 0 coins']);
+      expect((await t.now('Bo', read)).sections[1].lines).toEqual(['1. Rosa: 22 coins', '2. Bo: 20 coins', '3. Cy: 0 coins']);
       const ended = t.logged('dayEnded').at(-1);
       expect(ended.coins.map((c: any) => c.coins).sort()).toEqual([0, 20, 22]);
       expect(ended).not.toHaveProperty('waiting');
@@ -4015,8 +4035,8 @@ describe('deals (town-g8u)', () => {
       expect(await t.db.get(t.worldId)).not.toHaveProperty('kept');
       expect(await t.told('Bo')).toContain('The 1 bread Rosa owes you was due on day 13. It is overdue.');
       const read1 = await t.now('Bo', read);
-      expect(read1.sections[1].lines).toEqual(['3. Rosa owes Bo 1 bread, due day 13, overdue.', '1. Bo owes Rosa 3 of 5 flour by day 20.', '2. Bo paid Rosa 9 coins, due day 20.']);
-      expect(read1.sections[0].lines).toEqual(['1. Bo: 0 coins', '1. Cy: 0 coins']);
+      expect(read1.sections[2].lines).toEqual(['3. Rosa owes Bo 1 bread, due day 13, overdue.', '1. Bo owes Rosa 3 of 5 flour by day 20.', '2. Bo paid Rosa 9 coins, due day 20.']);
+      expect(read1.sections[1].lines).toEqual(['1. Bo: 0 coins', '1. Cy: 0 coins']);
     });
   });
 
@@ -4107,7 +4127,7 @@ describe('deals (town-g8u)', () => {
         '5. Bo paid Rosa 1 coin, due day 18.',
       ]);
       expect(up.debts[1]).toEqual({ number: 2, owes: 'Bo', owed: 'Rosa', what: 'coins', count: 10, left: 6, by: 15, state: 'overdue' });
-      expect((await t.now('Bo', read)).sections.map((s: any) => s.kind)).toEqual(['standings', 'debts']);
+      expect((await t.now('Bo', read)).sections.map((s: any) => s.kind)).toEqual(['goal', 'standings', 'debts']);
       expect(t.rows('boards')[0].debts).toEqual(up.debts);
     });
 
