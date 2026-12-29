@@ -19,6 +19,7 @@ import { useWorldHeartbeat } from '../hooks/useWorldHeartbeat.ts';
 import { useHistoricalTime } from '../hooks/useHistoricalTime.ts';
 import { DebugTimeManager } from './DebugTimeManager.tsx';
 import { useServerGame } from '../hooks/serverGame.ts';
+import { useReplay } from '../hooks/useReplay.ts';
 import TownClock from './TownClock.tsx';
 import { SCROLL_BAR } from '../scrollBar.ts';
 
@@ -42,13 +43,15 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const worldStatus = useQuery(api.world.defaultWorldStatus);
   const worldId = worldStatus?.worldId;
 
-  const game = useServerGame(worldId);
+  const latest = useServerGame(worldId);
 
   // Send a periodic heartbeat to our world to keep it alive.
   useWorldHeartbeat();
 
   const worldState = useQuery(api.world.worldState, worldId ? { worldId } : 'skip');
   const { historicalTime, timeManager } = useHistoricalTime(worldState?.engine);
+  // All of the page is of the time that the walks are played at, panels too: a tap opens what is seen.
+  const game = useReplay(latest, worldState?.engine?.currentTime, historicalTime);
 
   const scrollViewRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
