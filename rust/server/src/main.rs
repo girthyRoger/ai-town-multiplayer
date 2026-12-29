@@ -5,11 +5,12 @@
 mod save;
 
 use axum::extract::ws::{Message, WebSocket};
-use axum::extract::{State, WebSocketUpgrade};
+use axum::extract::{Path, State, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use rules::dice::Dice;
+use rules::tables::TABLES;
 use rules::town::Town;
 use save::Saver;
 use serde_json::{Value, json};
@@ -54,6 +55,9 @@ fn answer(app: &Served, path: &str, args: &Value) -> Value {
         "news:latest" => "news",
         _ => path.strip_prefix("town:").unwrap_or(""),
     };
+    if name == "version" {
+        return json!({ "status": "success", "value": { "server": { "version": env!("CARGO_PKG_VERSION") }, "contracts": [TABLES.contract], "signIn": null }, "logLines": [] });
+    }
     let now = now();
     let mut town = app.town();
     let Some(me) = whose(&town, args, now) else {
@@ -75,6 +79,10 @@ fn answer(app: &Served, path: &str, args: &Value) -> Value {
 async fn call(State(app): State<App>, Json(body): Json<Value>) -> Json<Value> {
     let args = if body["args"].is_array() { &body["args"][0] } else { &body["args"] };
     Json(answer(&app, body["path"].as_str().unwrap_or(""), args))
+}
+/// The CLI names the function in the address.
+async fn run_named(State(app): State<App>, Path(name): Path<String>, Json(body): Json<Value>) -> Json<Value> {
+    Json(answer(&app, &format!("town:{name}"), &body["args"]))
 }
 
 async fn sync(State(app): State<App>, upgrade: WebSocketUpgrade) -> Response {
@@ -181,6 +189,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/version", get(|| async { "rust-slice" }))
         .route("/api/query", post(call))
         .route("/api/mutation", post(call))
+        .route("/api/run/town/{name}", post(run_named))
         .route("/api/{version}/sync", any(sync))
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(rest.first().map_or("127.0.0.1:3330", |a| a)).await?;
