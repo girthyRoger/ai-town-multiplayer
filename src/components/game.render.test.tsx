@@ -85,3 +85,21 @@ test("a character's sheet stays open: they go through doors themselves", () => {
   tap.setViewing(BAKERY);
   expect(page()).toEqual(['Tess', "Bram's bakery"]);
 });
+
+test('the card of the time of day says how cold it is: outside, or in the room that is open, beside its panel; mild, or in a hard winter', () => {
+  const card = () => /role="status" aria-label="([^"]+)"/.exec(renderToStaticMarkup(<Game footerHeight={0} />))?.[1];
+  const { world } = game;
+  expect(card()).toBe('Time of day: morning, 18 °C outside');
+  world.winter = { day: 1, people: 2, begun: true };
+  expect(card()).toBe('Time of day: morning, 0 °C outside');
+  tap.setSelectedElement({ kind: 'thing', id: BAKERY });
+  tap.setViewing(BAKERY);
+  expect(card()).toBe('Time of day: morning, 10 °C inside');
+  world.things.set(oven(), { id: oven(), burnsFor: 60_000 });
+  expect(card()).toBe('Time of day: morning, 18 °C inside');
+  // With another panel open it is hidden.
+  tap.setViewing(undefined);
+  tap.setSelectedElement({ kind: 'thing', id: 'fire-pit:12,3' });
+  expect(card()).toBeUndefined();
+  world.winter = undefined;
+});
