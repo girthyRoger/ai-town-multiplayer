@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.39.3';
+export const SERVER_VERSION = '0.40.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -171,7 +171,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.33 lets a CLI ask far less often (town-v4u.13): the query `news:taken`, whether the engine has taken in every command sent; `wake` in the answer of
 // `news:latest`, the last event that could wake the player; `after`, `afterWorld`, `done` and `timedOut` of `news:keep`, which answers whether the hold was the
 // listener's; and `once` of `listen`, which reads and lets go in one call. Nothing a player is told changes.
-export const SERVED_CONTRACTS = ['0.4.33', '0.3.0', '0.2.1'];
+// 0.4.34 adds plans (town-w80.8): `commitPlan` (a commitment with steps, or for a step of another's plan; or more steps for one), `closeStep`, `pinPlan` and
+// `plan`; on each of `commitments` that are shown, `for`, `done`, `of`, `stepsText`, `steps` and `lines`; `steps` on a recalled commitment; the event kind
+// `plan`, with `text`; the board's section `plans`; and `plans` in what is `known` of the board.
+export const SERVED_CONTRACTS = ['0.4.34', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -252,6 +255,8 @@ export const MERCHANT_CONTRACT = '0.4.31';
 export const NEWS_CONTRACT = '0.4.32';
 /** The contract with which a CLI asks far less often (town-v4u.13). */
 export const FEWER_REQUESTS_CONTRACT = '0.4.33';
+/** The contract that adds plans: commitments with steps (town-w80.8). */
+export const PLANS_CONTRACT = '0.4.34';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

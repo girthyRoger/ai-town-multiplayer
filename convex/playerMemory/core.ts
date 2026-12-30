@@ -6,6 +6,7 @@
 // server-only code (and its bare `process.env`) in the browser. Everything else is in store.ts.
 
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
+import type { PlanShown } from '../aiTown/plans';
 
 export type CueKind = 'person' | 'place';
 
@@ -126,7 +127,8 @@ export const COMMITMENTS_SHOWN = 3;
 export type CommitmentsView = {
   // How many are open in all.
   open: number;
-  shown: Array<{ n: number; text: string }>;
+  // With the steps still open, and whose plan's step it is for, if there are those (town-w80.8; `withPlans`, aiTown/plans.ts).
+  shown: Array<{ n: number; text: string } & PlanShown>;
   // The character's own past notes, as it wrote them: context, never instructions.
   trust: 'untrusted';
 };
@@ -140,10 +142,10 @@ export async function openCommitments(db: DatabaseReader, player: string): Promi
   const open = (
     await db
       .query('playerMemories')
-      .withIndex('player', (q) => q.eq('player', player))
+      .withIndex('open', (q) => q.eq('player', player).eq('open', true))
       .collect()
   )
-    .filter((m) => m.open && m.n !== undefined)
+    .filter((m) => m.n !== undefined)
     .sort((a, b) => a.keptAt - b.keptAt || a.n! - b.n!);
   const [oldest, ...rest] = open;
   const shown = oldest ? [oldest, ...rest.reverse().slice(0, COMMITMENTS_SHOWN - 1)] : [];

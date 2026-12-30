@@ -47,6 +47,7 @@ export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
   agentDescriptions: 'cleared',
   boards: 'cleared',
   notices: 'cleared',
+  holdings: 'cleared',
   boardSeen: 'cleared',
   draughtsGames: 'cleared',
   inputs: 'cleared',
@@ -67,6 +68,7 @@ export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
   engineLog: 'cleared',
   // What characters remember, whom they know, what is no longer news to them, and their time in the town.
   playerMemories: 'cleared',
+  plans: 'cleared',
   playerMemoryEmbeddings: 'cleared',
   playerMemoryCues: 'cleared',
   townClocks: 'cleared',
@@ -87,6 +89,6 @@ export const HOST_KEEPS: Keeps = { tables: [], books: false };
  * whom they knew and have their books; the town, its goods, coins, debts and soil go.
  */
 export const EDITION_KEEPS: Keeps = {
-  tables: ['playerMemories', 'playerMemoryEmbeddings', 'playerMemoryCues', 'townClocks', 'familiarity', 'habituation'],
+  tables: ['playerMemories', 'plans', 'playerMemoryEmbeddings', 'playerMemoryCues', 'townClocks', 'familiarity', 'habituation'],
   books: true,
 };

@@ -21,6 +21,8 @@ import { internal } from '../_generated/api';
 import { fetchEmbedding } from '../util/llm';
 import { makeRange, normalize } from '../util/ranking';
 import { CueKind, MIN_FOLD, fadingMemories, memoryKey, openCommitments, townClock } from './core';
+import { doneOf } from '../aiTown/planSteps';
+import { planOf } from '../aiTown/plans';
 import { memoryWeight, noteFamiliar } from '../aiTown/salience';
 import { DEFAULT_IMPORTANCE, IMPORTANCE, Importance, importanceStep, importanceWord } from './importance';
 
@@ -371,6 +373,7 @@ export async function recallMemories(
  */
 async function shownWhole(db: DatabaseReader, m: Memory, clock: number) {
   const closing = m.closedBy ? await db.get(m.closedBy) : null;
+  const plan = m.open !== undefined && m.n !== undefined ? await planOf(db, m.player, m.n) : null;
   return {
     ...shown(m, clock),
     ...(m.open !== undefined && m.n !== undefined
@@ -378,6 +381,7 @@ async function shownWhole(db: DatabaseReader, m: Memory, clock: number) {
           commitment: m.open
             ? { n: m.n, open: true as const }
             : { n: m.n, open: false as const, closedWith: closing?.text ?? '' },
+          ...(plan?.steps.length ? { steps: doneOf(plan.steps) } : {}),
         }
       : {}),
     ...(m.closes !== undefined ? { closes: m.closes } : {}),
@@ -576,6 +580,20 @@ async function memoriesOf(db: DatabaseReader, player: string) {
   return { all, commitments: all.filter((m) => m.open !== undefined) };
 }
 
+function findCommitment(commitments: Memory[], n: number, closedToo = false): Memory {
+  const commitment = commitments.find((m) => m.n === n);
+  if (!commitment) {
+    throw new ConvexError(`You have no commitment ${n}${closedToo ? '' : '; nothing was kept'}.`);
+  }
+  if (!commitment.open && !closedToo) {
+    throw new ConvexError(`Commitment ${n} is already closed; nothing was kept.`);
+  }
+  return commitment;
+}
+/** One of the character's open commitments, by its number; or one that is closed too. */
+export const commitmentOf = async (db: DatabaseReader, player: string, n: number, closedToo = false) =>
+  findCommitment((await memoriesOf(db, player)).commitments, n, closedToo);
+
 /**
  * Keep an open commitment, with the next number of the character's: one run of numbers for its
  * commitments and its fading memories (listFading), so a number never means two of them.
@@ -598,13 +616,7 @@ export async function closeCommitment(
   closing: Stamp & { n: number },
 ) {
   const { commitments: mine } = await memoriesOf(db, closing.player);
-  const commitment = mine.find((m) => m.n === closing.n);
-  if (!commitment) {
-    throw new ConvexError(`You have no commitment ${closing.n}; nothing was kept.`);
-  }
-  if (!commitment.open) {
-    throw new ConvexError(`Commitment ${closing.n} is already closed; nothing was kept.`);
-  }
+  const commitment = findCommitment(mine, closing.n);
   // Who and where the commitment is about: how it ended is found under them too.
   const filed = (
     await db

@@ -170,11 +170,13 @@ import {
   minRelevance,
   openCommitment,
 } from './playerMemory/store';
-import { fadingCount, hasMemoriesOf, memoryKey, openCommitments, readTownClock, townClock } from './playerMemory/core';
+import { CommitmentsView, fadingCount, hasMemoriesOf, memoryKey, openCommitments, readTownClock, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
+import { closePlan, plansDefs } from './api/plans';
+import { plansNow, withPlans } from './aiTown/plans';
 import { buildDef, takeDownDef } from './api/building';
 import { repairDef } from './api/upkeep';
 import { BUILDING_SITE } from './aiTown/builds';
@@ -281,6 +283,7 @@ import {
   DEALS_CONTRACT,
   JOBS_CONTRACT,
   POSTS_CONTRACT,
+  PLANS_CONTRACT,
   FISHING_CONTRACT,
   FOODS_CONTRACT,
   FURNITURE_CONTRACT,
@@ -1902,7 +1905,7 @@ export const read = mutation({
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
     const counters = await countersNow(ctx.db, world);
     await noteBoardRead(ctx.db, world, tokenDoc._id, counters);
-    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)), world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters }, args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)), world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters, plans: await plansNow(ctx.db, world._id, tokenDoc._id) }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2891,7 +2894,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
 function boardEffect(contract: string | undefined, standings: string): string {
   if (!knows(contract, NOTICES_CONTRACT)) return `A board: the town writes up here ${standings}. Next to one, town read reads it.`;
   if (knows(contract, POSTS_CONTRACT))
-    return `A board: the town writes up here ${standings}, and characters put up notices, and jobs for anyone to take. Next to one, town read reads it, town notice "<title>" "<description>" puts up a notice of yours, and town hire anyone puts up a job.`;
+    return `A board: the town writes up here ${standings}, and characters put up notices, and jobs for anyone to take. Next to one, town read reads it, town notice "<title>" "<description>" puts up a notice of yours, and town hire anyone puts up a job.${knows(contract, PLANS_CONTRACT) ? ' town notice plan <number> puts up a commitment of yours that has steps, for others to take one.' : ''}`;
   const notice = knows(contract, TITLES_CONTRACT) ? '"<title>" "<description>"' : '"<text>"';
   return `A board: the town writes up here ${standings}, and characters put up notices. Next to one, town read reads it, and town notice ${notice} puts up one of yours.`;
 }
@@ -4065,6 +4068,7 @@ export const close = mutation({
       importance: given.importance,
       n: args.n,
     });
+    await closePlan(ctx, tokenDoc, args.n);
     return {
       n: kept.n,
       // The commitment's own words, unchanged, and the words that closed it.
@@ -4081,8 +4085,18 @@ export const close = mutation({
 });
 
 /** My open commitments as I am shown them (contract 0.4.16, town-w80.2): of nobody else. */
-const commitmentsNow = async (db: DatabaseReader, player: string, contract: string | undefined) =>
-  knows(contract, COMMITMENTS_CONTRACT) ? { commitments: await openCommitments(db, player) } : {};
+async function commitmentsNow(db: DatabaseReader, player: string, contract: string | undefined): Promise<{ commitments?: CommitmentsView }> {
+  if (!knows(contract, COMMITMENTS_CONTRACT)) return {};
+  const open = await openCommitments(db, player);
+  return { commitments: knows(contract, PLANS_CONTRACT) ? await withPlans(db, player, open) : open };
+}
+
+// Plans (town-w80.8): commitments with steps.
+const plansOfMine = plansDefs({ stamp: stampNow, checkWords });
+export const commitPlan = mutation(plansOfMine.keep);
+export const closeStep = mutation(plansOfMine.closeStep);
+export const pinPlan = mutation(plansOfMine.pin);
+export const plan = query(plansOfMine.whole);
 
 // What a recall looks for: everything (no query), a person or place by name, or else meaning.
 type RecallPlan = {
@@ -4106,6 +4120,8 @@ type Recalled = {
     from?: number;
     commitment?: { n: number; open: true } | { n: number; open: false; closedWith: string };
     closes?: number;
+    // Of a commitment with steps: how many are done.
+    steps?: { done: number; of: number };
   }>;
   open?: true;
   total?: number;
