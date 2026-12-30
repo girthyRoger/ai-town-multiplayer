@@ -168,7 +168,7 @@ test('a CLI from before those books is not sent to them, at once or later', () =
   expect([...new Set(SAVED.filter((said) => book.test(notDoneText(said, NEWEST))).map(({ command }) => command))].sort()).toEqual(['bake', 'cook', 'forge', 'gut', 'make', 'repair', 'saw', 'smelt', 'woodwork']);
   const of = (contract: string) => ({ food: 'fish stew', contract });
   expect(cookRefusal({ ok: false, reason: 'lacks', what: ['water'], at: 'stove' }, nameOf, of(RELEASED_CONTRACT))).toBe('What is in this fire pit does not make fish stew.');
-  expect(cookRefusal({ ok: false, reason: 'lacks', what: ['water'], at: 'stove' }, nameOf, of(NEWEST))).toBe('What is in this stove does not make fish stew. The book "The Hearth and Oven Cookbook" (cooking), at the bookshelf in the public house, tells what to make fish stews of.');
+  expect(cookRefusal({ ok: false, reason: 'lacks', what: ['water'], at: 'stove' }, nameOf, of(NEWEST))).toBe('What is in this stove does not make fish stew. The book "The Hearth Cookbook" (cooking), at the bookshelf in the public house, tells what to make fish stews of.');
 });
 
 /** What each command is refused with, for every reason there is a sentence for, as it is saved to be told later (`notDone`). */

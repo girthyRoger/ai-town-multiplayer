@@ -45,7 +45,7 @@ test('what is said of it calls it a fireplace', async () => {
   const t = await homesTown({ rosa: { at: BY.hearth, ...wood(1) }, bram: { at: inRoom(7, 8), carrying: { kind: 'raw fish', count: 1 } }, states: [{ id: HEARTH, burnsFor: 5 * LOG }] });
   expect(await t.refused('Rosa', put)).toBe("Nothing within reach has room for more wood.");
   expect(await t.refused('Rosa', cook, { food: 'pumpkin soup' })).toBe("You can't cook pumpkin soup at this fireplace: it wants another fire.");
-  expect(await t.refused('Rosa', cook)).toBe("There's nothing to cook here now: not in this fireplace, and not in your arms. The book \"The Hearth and Oven Cookbook\" (cooking), at the bookshelf in the public house, tells what can be cooked, and of what.");
+  expect(await t.refused('Rosa', cook)).toBe("There's nothing to cook here now: not in this fireplace, and not in your arms. The book \"The Hearth Cookbook\" (cooking), at the bookshelf in the public house, tells what can be cooked, and of what.");
   expect(await t.refused('Bram', cook)).toMatch(/^There's no campfire within reach\. Nearest: a fireplace at /);
   expect(await t.as('Bram', moveTo, { target: 'hearth' })).toMatchObject({ kind: 'thing', thingId: HEARTH });
   const { wake } = await t.as('Bram', listen, { listener: 'x', follow: false, observe: true });

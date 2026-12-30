@@ -64,7 +64,7 @@ export function dayOfWinter(winter: Winter | undefined, today: { day: number } |
 
 const NIGHT_MS = PHASES.filter((p) => p.dark).reduce((sum, p) => sum + p.ms, 0);
 /** Meals that one who sleeps through the nights eats in a town day. */
-const MEALS_A_DAY = (DAY_MS - NIGHT_MS + NIGHT_MS * NEEDS.hunger.asleepRate) / NEEDS.hunger.drainMs;
+export const MEALS_A_DAY = (DAY_MS - NIGHT_MS + NIGHT_MS * NEEDS.hunger.asleepRate) / NEEDS.hunger.drainMs;
 /** Logs that keep one fire lit through a night. */
 const LOGS_A_NIGHT = Math.ceil(NIGHT_MS / FIRES[FIRE_PIT].logMs);
 const upToTen = (n: number) => Math.ceil(n / 10) * 10;

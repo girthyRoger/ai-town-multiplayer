@@ -3,9 +3,9 @@
 // the answer, in one sentence, by `bookTells`: its title, the word it is bought and read with, where it is, and whether the
 // reader has a copy. What each book says is in bookText.ts, which may not be imported here: it imports the whole game.
 import { SMITHY_CONTRACT, knows } from '../contract';
-import { TITLES } from './books';
+import { TITLES, hasBought } from './books';
 import { BUILDS, WORKBENCH, isBuild } from './builds';
-import { burnsLogs, worksAs } from './fires';
+import { OVEN, burnsLogs, worksAs } from './fires';
 import { isFurniture } from './furniture';
 import { aThing, capital, listNames } from './names';
 import { TABLE } from './furniture';
@@ -19,17 +19,17 @@ import type { WorkKind } from './works';
 
 /** The trade of each kind of work. */
 const WORK: Record<WorkKind, BookId> = {
-  tilling: 'farming', planting: 'farming', harvesting: 'farming', watering: 'farming', milling: 'farming',
-  baking: 'cooking', cooking: 'cooking',
+  tilling: 'farming', planting: 'farming', harvesting: 'farming', watering: 'farming',
+  milling: 'baking', baking: 'baking', cooking: 'cooking',
   fishing: 'fishing', gutting: 'fishing',
-  chopping: 'tools', toolmaking: 'tools',
-  building: 'building', repairing: 'building', sawing: 'building', woodworking: 'building',
+  chopping: 'woodcutting', sawing: 'woodcutting', toolmaking: 'tools',
+  building: 'building', repairing: 'building', woodworking: 'building',
   mining: 'mining',
   smelting: 'smithing', forging: 'smithing',
 };
 /** The goods that are neither made by a recipe, nor a crop, nor left of a tool. */
 const otherGoods = (): Record<string, BookId> => ({
-  flour: 'farming', [WATER]: 'farming', [RAW_FISH]: 'fishing', [BERRIES]: 'cooking', [WOOD]: 'tools', 'copper ore': 'mining', 'iron ore': 'mining',
+  flour: 'baking', [WATER]: 'farming', [RAW_FISH]: 'fishing', [BERRIES]: 'cooking', [WOOD]: 'woodcutting', 'copper ore': 'mining', 'iron ore': 'mining',
 });
 const isScrap = (kind: string) => Object.values(TOOLS).some(({ scrap }) => scrap?.kind === kind);
 
@@ -43,8 +43,8 @@ export const BOOK_OF = {
   tools: (): BookId => 'tools',
   works: (work: string): BookId | undefined => WORK[work as WorkKind],
   crops: (): BookId => 'farming',
-  foods: (): BookId => 'cooking',
-  fires: (fire: string): BookId => (burnsLogs(fire) ? 'cooking' : 'smithing'),
+  foods: (food: string): BookId => RECIPES[food]?.book ?? 'cooking',
+  fires: (fire: string): BookId => (fire === OVEN ? 'baking' : burnsLogs(fire) ? 'cooking' : 'smithing'),
   // What a thing holds is told with what is made there, or eaten there.
   containers: (container: string): BookId | undefined => container === TABLE ? 'cooking' : Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
   // How many of them the arms carry, how long they keep, and what the town's stand pays.
@@ -62,7 +62,7 @@ export type Reader = { books?: string[] };
 
 /** Which book tells `what` ("what a smithy is built of"), and whether they have it. A copy too is read only next to a bookshelf. */
 export const bookTells = (book: BookId, what: string, reader?: Reader) =>
-  reader?.books?.includes(book)
+  reader && hasBought(reader, book)
     ? `Your copy of "${TITLES[book]}" (${book}) says ${what}: it is read at the bookshelf in ${PUBLIC_HOUSE}.`
     : `The book "${TITLES[book]}" (${book}), at the bookshelf in ${PUBLIC_HOUSE}, tells ${what}.`;
 

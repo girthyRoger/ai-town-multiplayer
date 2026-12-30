@@ -150,9 +150,9 @@ describe('sawing (town-r1r.2)', () => {
 
   test('refused with the reason, which never says what a plank takes', async () => {
     const t = await atBench({ kind: 'wheat', count: 3 });
-    expect(await t.refused('Tess', saw)).toBe("You're carrying 3 wheat, and a saw bench saws only logs. The book \"From Logs to Lodgings\" (building), at the bookshelf in the public house, tells what to make planks of.");
+    expect(await t.refused('Tess', saw)).toBe("You're carrying 3 wheat, and a saw bench saws only logs. The book \"From Stump to Plank\" (woodcutting), at the bookshelf in the public house, tells what to make planks of.");
     await t.change('Tess', { carrying: undefined });
-    expect(await t.refused('Tess', saw)).toBe(`You're not carrying any wood. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what to make planks of.`);
+    expect(await t.refused('Tess', saw)).toBe(`You're not carrying any wood. The book "From Stump to Plank" (woodcutting), at the bookshelf in the public house, tells what to make planks of.`);
     await t.change('Theo', { position: { x: 38, y: 21 }, carrying: { kind: 'wood', count: 2 } });
     expect(await t.refused('Theo', saw)).toBe("That is Tess's saw bench, and Tess lets nobody else use it.");
     await t.standAt('Tess', { x: 42, y: 21 });

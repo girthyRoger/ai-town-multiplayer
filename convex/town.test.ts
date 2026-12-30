@@ -16,7 +16,7 @@ import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { invitesWake } from './aiTown/commitment';
 import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FEWER_REQUESTS_CONTRACT, HOMES_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
-import { BOOKS } from './aiTown/books';
+import { BOOKS, keptAs } from './aiTown/books';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -6434,17 +6434,18 @@ describe('renting the windmill and the oven (town-0jt.3)', () => {
 describe('the bookshelf (town-0jt.2)', () => {
   const shelf = () => meadow({ bookshelf: [6, 4] }, { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 5 } }, ECONOMY_CONTRACT);
   const FARMING = { book: 'farming', title: "The Tiller's Almanac", price: 10 };
-  const COOKING = { book: 'cooking', title: 'The Hearth and Oven Cookbook', price: 10 };
+  const COOKING = { book: 'cooking', title: 'The Hearth Cookbook', price: 10 };
+  const BAKING = { book: 'baking', title: 'Daily Bread', price: 10 };
 
   test('look lists its books and which I have bought; I buy one once, and read it as often as I like, before the engine has caught up and after (criteria 1 to 3, 5)', async () => {
     const t = await shelf();
-    expect(await t.thing('bookshelf')).toMatchObject({ books: [{ ...FARMING, bought: false }, { ...COOKING, bought: false }], text: "The Tiller's Almanac (farming), 10 coins; The Hearth and Oven Cookbook (cooking), 10 coins", actions: [] });
+    expect(await t.thing('bookshelf')).toMatchObject({ books: [{ ...FARMING, bought: false }, { ...COOKING, bought: false }, { ...BAKING, bought: false }], text: "The Tiller's Almanac (farming), 10 coins; The Hearth Cookbook (cooking), 10 coins; Daily Bread (baking), 10 coins", actions: [] });
     expect(await t.refused(buy, { book: 'farming' })).toBe('The book "The Tiller\'s Almanac" costs 10 coins, and you have none.');
     expect(await t.refused(read, { book: 'farming' })).toBe('You haven\'t bought the book "The Tiller\'s Almanac": town buy farming, 10 coins.');
     expect(await t.refused(read)).toBe("You haven't bought a book yet: town buy <book> buys one.");
-    expect(await t.refused(buy, { book: 'poems' })).toBe('There is no book "poems" on the bookshelf. The books are: farming, cooking.');
+    expect(await t.refused(buy, { book: 'poems' })).toBe('There is no book "poems" on the bookshelf. The books are: farming, cooking, baking.');
     await t.patchPlayer('Tess', { coins: 12 });
-    expect((await t.thing('bookshelf')).actions).toEqual(['buy farming', 'buy cooking']);
+    expect((await t.thing('bookshelf')).actions).toEqual(['buy farming', 'buy cooking', 'buy baking']);
     expect(await t.refused(buy, { book: 'farming', price: 9 })).toBe('The book "The Tiller\'s Almanac" costs 10 coins now.');
     expect(await t.now('Tess', buy, { book: 'the Farming book', price: 11 })).toEqual({
       did: 'bought', book: 'farming', title: FARMING.title, paid: 10, coins: 2, text: 'You bought the book "The Tiller\'s Almanac" for 10 coins. Next to the bookshelf, town read farming reads it.',
@@ -6452,9 +6453,9 @@ describe('the bookshelf (town-0jt.2)', () => {
     // The engine holds it to the price that was answered, not to what the buyer would have paid.
     expect(t.rows('inputs').at(-1)).toMatchObject({ name: 'buy', args: { price: 10 } });
     const reads = async () => {
-      expect(await t.now('Tess', read, { book: 'farming' })).toMatchObject({ kind: 'bookshelf', book: 'farming', title: FARMING.title, sections: expect.arrayContaining([{ kind: 'book', text: 'Crops', lines: expect.any(Array) }]) });
+      expect(await t.now('Tess', read, { book: 'farming' })).toMatchObject({ kind: 'bookshelf', book: 'farming', title: FARMING.title, sections: expect.arrayContaining([{ kind: 'book', text: 'The way up', lines: expect.any(Array) }]) });
       expect(await t.refused(read)).toBe('Say which book: town read farming.');
-      expect(await t.thing('bookshelf')).toMatchObject({ books: [{ ...FARMING, bought: true }, { bought: false }], actions: ['read farming'] });
+      expect(await t.thing('bookshelf')).toMatchObject({ books: [{ ...FARMING, bought: true }, { bought: false }, { bought: false }], actions: ['read farming'] });
     };
     await reads();
     await t.engineRun();
@@ -6467,17 +6468,17 @@ describe('the bookshelf (town-0jt.2)', () => {
     // Kept with the character while away.
     await t.now('Tess', leaveWorld);
     await t.engineRun();
-    expect(t.rows('characters').find((c) => c.name === 'Tess')).toMatchObject({ coins: 2, books: ['farming'] });
+    expect(t.rows('characters').find((c) => c.name === 'Tess')).toMatchObject({ coins: 2, books: ['farming 2'] });
     await t.now('Tess', join);
     await t.engineRun();
-    expect((await t.db.get(t.worldId)).players.find((p: any) => p.books)?.books).toEqual(['farming']);
+    expect((await t.db.get(t.worldId)).players.find((p: any) => p.books)?.books).toEqual(['farming 2']);
   });
 
-  test('a newer CLI finds seven books, and each is bought and read by its word (town-p59.9)', async () => {
+  test('a newer CLI finds nine books, and each is bought and read by its word (town-p59.9)', async () => {
     const t = await meadow({ bookshelf: [6, 4] }, { Tess: { x: 5, y: 5 } }, SMITHY_CONTRACT);
-    await t.patchPlayer('Tess', { coins: 80 });
+    await t.patchPlayer('Tess', { coins: 100 });
     const all = Object.keys(BOOKS);
-    expect((await t.thing('bookshelf')).books.map((b: any) => b.book)).toEqual(['fishing', 'farming', 'cooking', 'tools', 'building', 'mining', 'smithing']);
+    expect((await t.thing('bookshelf')).books.map((b: any) => b.book)).toEqual(['fishing', 'farming', 'woodcutting', 'cooking', 'baking', 'tools', 'building', 'mining', 'smithing']);
     for (const [i, book] of all.entries()) {
       expect(await t.refused(read, { book })).toBe(`You haven't bought the book "${BOOKS[book].title}": town buy ${book}, ${BOOKS[book].price} coins.`);
       expect(await t.now('Tess', buy, { book })).toMatchObject({ did: 'bought', book, title: BOOKS[book].title, paid: BOOKS[book].price });
@@ -6486,11 +6487,11 @@ describe('the bookshelf (town-0jt.2)', () => {
       // Those they have, and no other.
       expect(await t.refused(read)).toBe(`Say which book: ${all.slice(0, i + 1).map((b) => `town read ${b}`).join(', ')}.`);
     }
-    expect((await t.db.get(t.worldId)).players.find((p: any) => p.books)).toMatchObject({ coins: 0, books: all });
+    expect((await t.db.get(t.worldId)).players.find((p: any) => p.books)).toMatchObject({ coins: 0, books: all.map(keptAs) });
     // One of before them is told of those it knows, and that there is no other.
     const old = t.on(ECONOMY_CONTRACT);
-    expect((await old('Tess', look)).things.find((x: any) => x.kind === 'bookshelf').actions).toEqual(['read farming', 'read cooking']);
-    await expect(old('Tess', read, { book: 'mining' })).rejects.toMatchObject({ data: 'There is no book "mining" on the bookshelf. The books are: farming, cooking.' });
+    expect((await old('Tess', look)).things.find((x: any) => x.kind === 'bookshelf').actions).toEqual(['read farming', 'read cooking', 'read baking']);
+    await expect(old('Tess', read, { book: 'mining' })).rejects.toMatchObject({ data: 'There is no book "mining" on the bookshelf. The books are: farming, cooking, baking.' });
   });
 
   test('an older CLI is told nothing of it, nor any CLI of a kind of thing the server does not know', async () => {

@@ -19,7 +19,9 @@ import type { ThingDef } from './things';
 export const TITLES: Record<BookId, string> = {
   fishing: "Still Waters: An Angler's Notes",
   farming: "The Tiller's Almanac",
-  cooking: 'The Hearth and Oven Cookbook',
+  woodcutting: 'From Stump to Plank',
+  cooking: 'The Hearth Cookbook',
+  baking: 'Daily Bread',
   tools: "A Toolmaker's Primer",
   building: 'From Logs to Lodgings',
   mining: "Veins and Seams: A Prospector's Guide",
@@ -30,7 +32,10 @@ export const TITLES: Record<BookId, string> = {
 const FOR_SALE: Record<BookId, { price: number; since: string }> = {
   fishing: { price: 5, since: TOOLS_CONTRACT },
   farming: { price: 10, since: ECONOMY_CONTRACT },
+  // Of the contract of the book that it was a part of, so that no CLI is told less than before (town-p59.23).
+  woodcutting: { price: 10, since: TOOLS_CONTRACT },
   cooking: { price: 10, since: ECONOMY_CONTRACT },
+  baking: { price: 10, since: ECONOMY_CONTRACT },
   tools: { price: 10, since: TOOLS_CONTRACT },
   building: { price: 10, since: SMITHY_CONTRACT },
   mining: { price: 10, since: SMITHY_CONTRACT },
@@ -59,7 +64,16 @@ export function bookNamed(name: string, known?: Known): string | undefined {
 // ---------------------------------------------------------------------------
 
 const atShelf = (things: ThingDef[], who: Actor) => thingsInReach(things, who, (kind) => kind === BOOKSHELF).length > 0;
-const hasBought = (who: { books?: string[] }, book: string) => !!who.books?.includes(book);
+/**
+ * The books that a part was taken out of, by where it went (town-p59.23). Whoever bought one of them before that has what they
+ * paid for: the new book is theirs. A copy bought since is kept by another word (`keptAs`), which gives no other book.
+ */
+const PARTS: Partial<Record<BookId, BookId[]>> = { baking: ['farming', 'cooking'], woodcutting: ['tools', 'building'] };
+const isCutDown = (book: string) => Object.values(PARTS).some((from) => (from as string[]).includes(book));
+/** The word that a book bought now is kept by, with its character. */
+export const keptAs = (book: string) => (isCutDown(book) ? `${book} 2` : book);
+/** Whether a book is theirs: bought, or a part of one that they bought while it was. */
+export const hasBought = ({ books = [] }: { books?: string[] }, book: string) => [book, keptAs(book), ...(PARTS[book as BookId] ?? [])].some((kept) => books.includes(kept));
 
 // Why not: no bookshelf in reach; no such book; they have it already; it costs more than they were told; too few coins; not theirs to read.
 type NoShelf = { ok: false; reason: 'noShelf' } | { ok: false; reason: 'noBook'; name: string };
@@ -85,7 +99,7 @@ export function planBuy(things: ThingDef[], who: Actor, name: string, known?: Kn
 /** Does it: the coins are the town's, and the book is theirs to read. */
 export function applyBuy(who: Actor, { book, price }: BuyPlan & { ok: true }) {
   who.coins = (who.coins ?? 0) - price;
-  who.books = [...(who.books ?? []), book];
+  who.books = [...(who.books ?? []), keptAs(book)];
 }
 
 export function planRead(things: ThingDef[], who: Actor, name: string, known?: Known): ReadPlan {
