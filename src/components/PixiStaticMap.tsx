@@ -7,6 +7,7 @@ import * as tinyTrees from '../../data/animations/tiny-trees.json';
 import tinyShore from '../../data/animations/tiny-shore.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
+import { WINTER_SHEETS, inWinter, winterPicture } from '../winterLook.ts';
 import { cut } from '../cut.ts';
 import { treeOf } from '../../convex/aiTown/trees.ts';
 import { Region, changedCells, felledTrees, tilesAt } from '../ground.ts';
@@ -33,9 +34,9 @@ const stumpPicture = (animation: string) => (animation.startsWith('pine') ? 'stu
 const BARK = 0x6d4526;
 const CUT = 0xc89a5e;
 
-function stumpOf({ w, h, animation }: { w: number; h: number; animation: string }) {
+function stumpOf({ w, h, animation }: { w: number; h: number; animation: string }, winter: boolean) {
   const stump = new PIXI.Container();
-  void loadArt(stumpPicture(animation)).then((art) => {
+  void loadArt(winterPicture(stumpPicture(animation), winter)).then((art) => {
     if (stump.destroyed) return;
     if (art) return void stump.addChild(new PIXI.Sprite(new PIXI.Texture(art)));
     // Without the art pack: a plain stump at the trunk's foot.
@@ -77,18 +78,19 @@ function tileAnimationTextures(): Map<number, { textures: PIXI.Texture[]; speed:
 }
 
 // The grid holds the town and, east of it, the rooms inside buildings (town-4rn.4); only one of them, the
-// `region`, is ever drawn, so no zoom or pan can show another: remount (a new `key`) to draw a different one.
+// `region`, is ever drawn, so no zoom or pan can show another: remount (a new `key`) to draw a different one, or for the
+// `winter` to come or go. That has an atlas and sheets of its own, laid out as the others (tools/art/build.mjs).
 //
 // Its children are drawn over its tiles and under its trees (Placed.tsx), so that a tree in front of a building that a player put
 // up is over it, as it is over one of the map's own.
 export const PixiStaticMap = PixiComponent('StaticMap', {
-  create: (props: { map: WorldMap; region: Region; felled: Felled; [k: string]: any }) => {
+  create: (props: { map: WorldMap; region: Region; felled: Felled; winter: boolean; [k: string]: any }) => {
     const map = props.map;
-    const region = props.region;
+    const { region, winter } = props;
     const inRegion = (x: number, y: number) => x >= region.x0 && x <= region.x1 && y >= region.y0 && y <= region.y1;
     const numxtiles = Math.floor(map.tileSetDimX / map.tileDim);
     const numytiles = Math.floor(map.tileSetDimY / map.tileDim);
-    const bt = PIXI.BaseTexture.from(artUrl(map.tileSetUrl), {
+    const bt = PIXI.BaseTexture.from(artUrl(winter ? inWinter(map.tileSetUrl) : map.tileSetUrl), {
       scaleMode: PIXI.SCALE_MODES.NEAREST,
     });
 
@@ -98,7 +100,8 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         tiles[x + y * numxtiles] = cut(bt, x * map.tileDim, y * map.tileDim, map.tileDim, map.tileDim);
       }
     }
-    const animatedTiles = tileAnimationTextures();
+    // The water line of a frozen lake stands still.
+    const animatedTiles = winter ? new Map<number, never>() : tileAnimationTextures();
 
     const container = new PIXI.Container();
     container.sortableChildren = true;
@@ -146,7 +149,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
       const tree = trees.get(id)!;
       const look = felled.get(id);
       if (look === 'stump' && !tree.stump) {
-        tree.stump = stumpOf(tree.sprite);
+        tree.stump = stumpOf(tree.sprite, winter);
         tree.stump.position.set(tree.sprite.x, tree.sprite.y);
         tree.stump.zIndex = order.get(tree.sprite)!;
         sprites.addChild(tree.stump);
@@ -167,7 +170,8 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         show(treeId);
       }
       // Each sheet is parsed once, however often the map is created.
-      void loadSpritesheet(animation.url, animation.spritesheet).then((spriteSheet) => {
+      const url = winter && WINTER_SHEETS.has(sprite.sheet) ? inWinter(animation.url) : animation.url;
+      void loadSpritesheet(url, animation.spritesheet).then((spriteSheet) => {
         const pixiAnimation = spriteSheet.animations[sprite.animation];
         if (!pixiAnimation) {
           console.error('Failed to load animation', sprite);

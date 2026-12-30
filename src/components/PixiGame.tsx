@@ -21,8 +21,9 @@ import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
-import { Sky } from './Sky.tsx';
+import { Frost, Sky } from './Sky.tsx';
 import { panelAt, stairsIn } from '../panels.ts';
+import { isCold } from '../../convex/aiTown/cold.ts';
 import { isLit } from '../../convex/aiTown/fires.ts';
 import { Region, felledTrees } from '../ground.ts';
 import { DOOR, type ThingDef } from '../../convex/aiTown/things.ts';
@@ -58,6 +59,8 @@ export const PixiGame = (props: {
   const region: Region = room
     ? { x0: room.rect[0], y0: room.rect[1], x1: room.rect[2], y1: room.rect[3] }
     : { x0: 0, y0: 0, x1: map.townWidth - 1, y1: map.height - 1 };
+  // How the town looks in a hard winter (src/winterLook.ts). A room looks as it always does.
+  const winter = !room && isCold(props.game.world.winter);
   const worldWidth = (region.x1 - region.x0 + 1) * tileDim;
   const worldHeight = (region.y1 - region.y0 + 1) * tileDim;
   const players = [...props.game.world.players.values()].filter((p) => p.inside === room?.id);
@@ -147,10 +150,10 @@ export const PixiGame = (props: {
       {room && <Graphics draw={drawVoid} />}
       {/* Everything is placed by its position on the grid; the area's corner is the view's. */}
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
-        <PixiStaticMap map={map} region={region} felled={felled}>
-          <Placed map={map} placed={placed} states={states} area={room?.id} />
+        <PixiStaticMap key={winter ? 'winter' : 'mild'} winter={winter} map={map} region={region} felled={felled}>
+          <Placed map={map} placed={placed} states={states} area={room?.id} winter={winter} />
         </PixiStaticMap>
-        {!room && <Soil soil={soil} tileDim={tileDim} />}
+        {!room && <Soil soil={soil} tileDim={tileDim} winter={winter} />}
         {!room && <BerryBushes map={map} states={states} />}
         {/* A room is always bright: the light is on its floor and wall, behind what gives it. */}
         {room && firelight}
@@ -160,7 +163,8 @@ export const PixiGame = (props: {
           area={room?.id}
           tileDim={tileDim}
         />
-        <FishingSpots map={map} area={room?.id} />
+        {/* Under the ice nothing moves. */}
+        {!winter && <FishingSpots map={map} area={room?.id} />}
         <Fires layer="under" things={map.things} burns={burns} area={room?.id} tileDim={tileDim} players={players} />
         <MarketHands things={map.things} states={states} area={room?.id} tileDim={tileDim} />
         <DraughtsTables part="chairs" things={map.things} area={room?.id} tileDim={tileDim} />
@@ -183,6 +187,7 @@ export const PixiGame = (props: {
         <Fires layer="over" things={map.things} burns={burns} area={room?.id} tileDim={tileDim} players={players} />
         <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>
+      {winter && <Frost />}
       {/* The day's light, over the town and everyone in it (town-4rn.11). A room is lit. */}
       {!room && <Sky clock={props.game.world.clock} />}
       {/* In the town a fire lights what is round it, so its light is over the night, which would put it out. The town's corner is the view's. */}

@@ -399,6 +399,238 @@
     { "name": "millRoom", "src": "millRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
     { "name": "upperRoom", "src": "upperRoom", "col": 0, "row": 0, "w": 13, "h": 12 }
   ],
+  "winter": {
+    "_comment": [
+      "How the town looks in a hard winter: what is taken from elsewhere than in the rest of this file, which goes for all else.",
+      "npm run art writes the atlas (tileset-winter.png), the sheets named here and the ui pictures named here once more, as",
+      "<name>-winter.png, every tile and frame in its old place. sources and composites are as those of the file, under names of their own.",
+      "groups: the source and the top left tile of a group's tiles. sheets: a sheet's frames, in order. ui: as ui.images."
+    ],
+    "sources": {
+      "winterGrass": "Tileset/Tileset Grass Winter.png",
+      "winterShore": "Tileset/Tileset Grass Water Winter.png",
+      "winterCliff": "Tileset/Tileset Grass Cliff Tileset Winter.png",
+      "chimney2": "Objects/Exterior/Houses/Door, windows, and chimney/chimney2.png",
+      "treeSnow": "Objects/Tree/Common/Effects/FX Effects Snow Leafs Winter 2.png"
+    },
+    "composites": {
+      "winterFaces": {
+        "_comment": "The rock faces: the pack has one with ice under it, for all that drop into the lake. Its cave mouths (columns 6 and 7) are left out.",
+        "w": 192, "h": 16,
+        "layers": [
+          {"src": "winterCliff", "x": 0, "y": 64, "w": 16, "h": 16, "at": [0, 0]},
+          {"src": "winterCliff", "x": 48, "y": 80, "w": 16, "h": 16, "at": [16, 0]},
+          {"src": "winterCliff", "x": 48, "y": 80, "w": 16, "h": 16, "at": [32, 0]},
+          {"src": "winterCliff", "x": 48, "y": 80, "w": 16, "h": 16, "at": [48, 0]},
+          {"src": "winterCliff", "x": 48, "y": 80, "w": 16, "h": 16, "at": [64, 0]},
+          {"src": "winterCliff", "x": 128, "y": 64, "w": 16, "h": 16, "at": [128, 0]},
+          {"src": "winterCliff", "x": 144, "y": 64, "w": 16, "h": 16, "at": [144, 0]},
+          {"src": "winterCliff", "x": 176, "y": 64, "w": 16, "h": 16, "at": [176, 0]}
+        ]
+      },
+      "winterTufts": {
+        "_comment": "Tufts of dry grass, two kinds, for all of the flowers.",
+        "w": 112, "h": 32,
+        "layers": [
+          {"src": "props", "x": 16, "y": 48, "w": 16, "h": 16, "at": [0, 0]},
+          {"src": "props", "x": 80, "y": 48, "w": 16, "h": 16, "at": [16, 0]},
+          {"src": "props", "x": 16, "y": 48, "w": 16, "h": 16, "at": [32, 0]},
+          {"src": "props", "x": 80, "y": 48, "w": 16, "h": 16, "at": [48, 0]},
+          {"src": "props", "x": 16, "y": 48, "w": 16, "h": 16, "at": [64, 0]},
+          {"src": "props", "x": 80, "y": 48, "w": 16, "h": 16, "at": [80, 0]},
+          {"src": "props", "x": 16, "y": 48, "w": 16, "h": 16, "at": [96, 0]},
+          {"src": "props", "x": 80, "y": 48, "w": 16, "h": 16, "at": [0, 16]},
+          {"src": "props", "x": 16, "y": 48, "w": 16, "h": 16, "at": [16, 16]},
+          {"src": "props", "x": 80, "y": 48, "w": 16, "h": 16, "at": [32, 16]},
+          {"src": "props", "x": 16, "y": 48, "w": 16, "h": 16, "at": [48, 16]},
+          {"src": "props", "x": 80, "y": 48, "w": 16, "h": 16, "at": [64, 16]},
+          {"src": "props", "x": 16, "y": 48, "w": 16, "h": 16, "at": [80, 16]},
+          {"src": "props", "x": 80, "y": 48, "w": 16, "h": 16, "at": [96, 16]}
+        ]
+      },
+      "winterBushes": {
+        "_comment": "The pack has no bush in snow: ours in the colours of its snowy trees.",
+        "w": 96, "h": 96,
+        "layers": [
+          {"src": "bushes", "x": 0, "y": 0, "w": 96, "h": 96, "at": [0, 0], "swap": [[[7, 35, 46], [75, 80, 150]], [[23, 68, 56], [75, 80, 150]], [[15, 68, 77], [118, 126, 222]], [[0, 102, 85], [150, 164, 230]], [[26, 131, 33], [150, 164, 230]], [[5, 133, 103], [210, 224, 238]], [[56, 161, 41], [210, 224, 238]], [[8, 166, 126], [255, 255, 255]], [[110, 189, 60], [255, 255, 255]], [[120, 235, 207], [255, 255, 255]]]}
+        ]
+      },
+      "winterWaterfall": {
+        "_comment": "The frozen fall, 48 px wide in the pack, made 64 of its own sides and middle. Under it the lake's ice shows.",
+        "w": 64, "h": 64,
+        "layers": [
+          {"src": "winterCliff", "x": 0, "y": 96, "w": 24, "h": 48, "at": [0, 0]},
+          {"src": "winterCliff", "x": 16, "y": 96, "w": 16, "h": 48, "at": [24, 0]},
+          {"src": "winterCliff", "x": 24, "y": 96, "w": 24, "h": 48, "at": [40, 0]}
+        ]
+      },
+      "winterHouse": {
+        "w": 80, "h": 112,
+        "layers": [
+          {"src": "house10", "x": 0, "y": 0, "w": 80, "h": 112, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 14]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 14]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 10]},
+          {"src": "chimney", "x": 101, "y": 5, "w": 15, "h": 32, "at": [53, 21]}
+        ]
+      },
+      "winterPublicHouse": {
+        "w": 80, "h": 96,
+        "layers": [
+          {"src": "publicHouse", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 6]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 6]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 2]},
+          {"src": "chimney", "x": 76, "y": 5, "w": 15, "h": 32, "at": [12, 13]}
+        ]
+      },
+      "winterPublicHouseRunDown": {
+        "w": 80, "h": 96,
+        "layers": [
+          {"src": "house9", "x": 0, "y": 8, "w": 80, "h": 96, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 6]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 6]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 2]},
+          {"src": "chimney", "x": 76, "y": 5, "w": 15, "h": 32, "at": [12, 13]}
+        ]
+      },
+      "winterSmithy": {
+        "w": 80, "h": 96,
+        "layers": [
+          {"src": "blacksmith", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 12]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 12]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 8]},
+          {"src": "chimney2", "x": 138, "y": 1, "w": 13, "h": 29, "at": [17, 14]}
+        ]
+      },
+      "winterBakery": {
+        "w": 80, "h": 96,
+        "layers": [
+          {"src": "bakery", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 12]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 12]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 8]},
+          {"src": "chimney2", "x": 138, "y": 1, "w": 13, "h": 29, "at": [17, 14]}
+        ]
+      },
+      "winterMill": {
+        "w": 80, "h": 112,
+        "layers": [
+          {"src": "millBody", "x": 0, "y": 0, "w": 80, "h": 112, "at": [0, 0]},
+          {"src": "bigMill", "x": 292, "y": 16, "w": 40, "h": 26, "at": [20, 32]}
+        ]
+      },
+      "winterSawmill": {
+        "w": 64, "h": 64,
+        "layers": [
+          {"src": "sawmill", "x": 0, "y": 0, "w": 64, "h": 64, "at": [0, 0]},
+          {"src": "stable", "x": 203, "y": 202, "w": 59, "h": 20, "at": [3, 10]}
+        ]
+      },
+      "winterHouseOvergrown": {
+        "w": 80, "h": 112,
+        "layers": [
+          {"src": "houseOvergrown", "x": 0, "y": 0, "w": 80, "h": 112, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 14]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 14]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 10]},
+          {"src": "chimney", "x": 76, "y": 5, "w": 15, "h": 32, "at": [12, 21]}
+        ]
+      },
+      "winterSmithyOvergrown": {
+        "w": 80, "h": 96,
+        "layers": [
+          {"src": "smithyOvergrown", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 12]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 12]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 8]},
+          {"src": "chimney", "x": 76, "y": 5, "w": 15, "h": 32, "at": [17, 13]}
+        ]
+      },
+      "winterBakeryOvergrown": {
+        "w": 80, "h": 96,
+        "layers": [
+          {"src": "bakeryOvergrown", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0]},
+          {"src": "houseKit", "x": 534, "y": 93, "w": 28, "h": 53, "at": [7, 12]},
+          {"src": "houseKit", "x": 574, "y": 93, "w": 28, "h": 53, "at": [46, 12]},
+          {"src": "houseKit", "x": 565, "y": 91, "w": 6, "h": 28, "at": [37, 8]},
+          {"src": "chimney", "x": 76, "y": 5, "w": 15, "h": 32, "at": [17, 13]}
+        ]
+      },
+      "winterMillOvergrown": {
+        "w": 80, "h": 112,
+        "layers": [
+          {"src": "millOvergrown", "x": 0, "y": 0, "w": 80, "h": 112, "at": [0, 0]},
+          {"src": "bigMill", "x": 292, "y": 16, "w": 40, "h": 26, "at": [20, 32]},
+          {"src": "millSails", "x": 0, "y": 0, "w": 80, "h": 80, "at": [0, 6]},
+          {"src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [18, 50]},
+          {"src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [47, 44]},
+          {"src": "boards", "x": 14, "y": 5, "w": 20, "h": 22, "at": [29, 89]}
+        ]
+      },
+      "winterSawmillOvergrown": {
+        "w": 64, "h": 64,
+        "layers": [
+          {"src": "sawmillOvergrown", "x": 0, "y": 0, "w": 64, "h": 64, "at": [0, 0]},
+          {"src": "stable", "x": 203, "y": 202, "w": 59, "h": 20, "at": [3, 10]},
+          {"src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [2, 14]},
+          {"src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [46, 10]},
+          {"src": "boards", "x": 14, "y": 5, "w": 20, "h": 22, "at": [24, 36]}
+        ]
+      }
+    },
+    "groups": {
+      "grass": {"src": "winterGrass", "col": 0, "row": 0},
+      "dirt": {"src": "winterGrass", "col": 0, "row": 8},
+      "shore": {"src": "winterShore", "col": 0, "row": 0},
+      "cliff": {"src": "winterCliff", "col": 0, "row": 0},
+      "water": {"src": "winterShore", "col": 24, "row": 0},
+      "faces": {"src": "winterFaces", "col": 0, "row": 0},
+      "flowers": {"src": "winterTufts", "col": 0, "row": 0},
+      "rocks": {"src": "props", "col": 10, "row": 6},
+      "sign": {"src": "signs", "col": 0, "row": 2},
+      "bushes": {"src": "winterBushes", "col": 0, "row": 0}
+    },
+    "sheets": {
+      "tiny-trees": [
+        {"src": "pine", "x": 128, "y": 0},
+        {"layers": [{"src": "pine", "x": 128, "y": 0, "w": 32, "h": 48, "at": [0, 0]}, {"src": "treeSnow", "x": 32, "y": 0, "w": 32, "h": 48, "at": [0, 0]}]},
+        {"layers": [{"src": "pine", "x": 128, "y": 0, "w": 32, "h": 48, "at": [0, 0]}, {"src": "treeSnow", "x": 64, "y": 0, "w": 32, "h": 48, "at": [0, 0]}]},
+        {"src": "maple", "x": 96, "y": 48},
+        {"src": "mapleAnim", "x": 64, "y": 144},
+        {"src": "mapleAnim", "x": 96, "y": 144},
+        {"src": "maple", "x": 192, "y": 48}
+      ],
+      "tiny-waterfall": [
+        {"src": "winterWaterfall", "x": 0, "y": 0},
+        {"src": "winterWaterfall", "x": 0, "y": 0},
+        {"src": "winterWaterfall", "x": 0, "y": 0},
+        {"src": "winterWaterfall", "x": 0, "y": 0},
+        {"src": "winterWaterfall", "x": 0, "y": 0},
+        {"src": "winterWaterfall", "x": 0, "y": 0},
+        {"src": "winterWaterfall", "x": 0, "y": 0},
+        {"src": "winterWaterfall", "x": 0, "y": 0}
+      ]
+    },
+    "ui": {
+      "house": {"src": "winterHouse", "x": 0, "y": 0, "w": 80, "h": 112},
+      "public-house": {"src": "winterPublicHouse", "x": 0, "y": 0, "w": 80, "h": 96},
+      "public-house-run-down": {"src": "winterPublicHouseRunDown", "x": 0, "y": 0, "w": 80, "h": 96},
+      "smithy": {"src": "winterSmithy", "x": 0, "y": 0, "w": 80, "h": 96},
+      "bakery": {"src": "winterBakery", "x": 0, "y": 0, "w": 80, "h": 96},
+      "mill": {"src": "winterMill", "x": 0, "y": 0, "w": 80, "h": 112},
+      "sawmill": {"src": "winterSawmill", "x": 0, "y": 0, "w": 64, "h": 64},
+      "house-overgrown": {"src": "winterHouseOvergrown", "x": 0, "y": 0, "w": 80, "h": 112},
+      "smithy-overgrown": {"src": "winterSmithyOvergrown", "x": 0, "y": 0, "w": 80, "h": 96},
+      "bakery-overgrown": {"src": "winterBakeryOvergrown", "x": 0, "y": 0, "w": 80, "h": 96},
+      "mill-overgrown": {"src": "winterMillOvergrown", "x": 0, "y": 0, "w": 80, "h": 112},
+      "sawmill-overgrown": {"src": "winterSawmillOvergrown", "x": 0, "y": 0, "w": 64, "h": 64},
+      "stump-maple": {"src": "maple", "x": 64, "y": 96, "w": 32, "h": 48},
+      "stump-pine": {"src": "pine", "x": 224, "y": 0, "w": 32, "h": 48},
+      "soil": {"src": "soil", "x": 192, "y": 64, "w": 192, "h": 64}
+    }
+  },
   "sheets": {
     "tiny-waterfall": {
       "_comment": "Summer Waterfall.png: 8 frames of 4x4 tiles side by side in rows 0-3 (rows 4-7 hold a variant).",
