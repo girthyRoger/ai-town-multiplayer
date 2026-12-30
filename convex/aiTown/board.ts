@@ -1,8 +1,7 @@
-// The board (town-3fb.6): the town writes up on it how many coins each character has, or good days, if those are what
-// counts in the chapter (town-3fb.17: then nobody's coins are on it), once a town day,
-// when morning comes, and at a chapter's start and end. Told only by `town read` next to it, in
-// sections: the standings first, then who has which trade (town-3fb.21), the chapter's debts (town-g8u.5) and jobs (town-g8u.22), then what characters put up
-// there themselves (notices.ts). Each is a row of SECTIONS.
+// The board (town-3fb.6): the town writes up on it once a town day, when morning comes, and at a chapter's start and end.
+// Told only by `town read` next to it, in sections: the hard winter first, if one is announced (winter.ts), then what can be
+// taken part in, and then how things stand. Each is a row of SECTIONS. How many coins each character has is on it only where
+// coins are what counts in the chapter, and how many good days each has had never is: that is kept in `boards`, and not told.
 //
 // The engine says when it is written and what those in the town hold then; the rest, those away, comes
 // from their characters as the step is saved (saveBoard). What is written up is kept in a table of its
@@ -15,8 +14,9 @@ import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, MERCHANT_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, SAWMILL_CONTRACT, knows, PRACTICE_CONTRACT, PLANS_CONTRACT } from '../contract';
-import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, countsText, dayOf, goodDaysOf, goodDaysText, goodTimeAway, hasVisited, loadChapter, wasIn, practiceAway } from './chapter';
+import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, countsText, dayOf, goodDaysOf, goodTimeAway, hasVisited, loadChapter, wasIn, practiceAway } from './chapter';
 import type { Clock } from './clock';
+import type { Cause } from './cold';
 import { CounterAt, CountersSection, countersSection } from './counterWords';
 import { BoardDebt, boardDebtValidator } from './debt';
 import { boardDebtText } from './debtWords';
@@ -33,7 +33,7 @@ import { nextText } from './merchantWords';
 import { capital } from './names';
 import { PUBLIC_HOUSE } from './publicHouse';
 import type { SerializedPlayer } from './player';
-import { Stock, Winter, dayOfWinter, stillToCome, stockValidator, winterOnTexts, winterOverTexts, winterTexts } from './winter';
+import { Stock, Winter, dayOfWinter, needed, neededFrom, stillToCome, stockValidator, winterOnTexts, winterOverTexts, winterTexts } from './winter';
 import { BoardTrade, Practice, boardTradeValidator, tradeLines, tradeValidator } from './practice';
 
 export const BOARD = 'board';
@@ -153,10 +153,12 @@ export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writi
 }
 
 // One part of what is read: `text` says what it is, `lines` say it all in words.
-type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; byGoodDays?: true; standings: Standing[] };
-/** The winter announced, while it is still to come and while it is on, and after it who died in it (winter.ts). `day`: of the chapter; `stock`: what there was as the board was written up. */
-type WinterSection = { kind: 'winter'; text: string; lines: string[]; day: number; stock?: Stock };
-/** What the chapter running is won by (town-eno.38); nothing while none is. */
+type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; standings: Standing[] };
+/** Where the standings are not told: the day of the chapter, or that it has ended. */
+type DaySection = { kind: 'day'; text: string; lines: string[]; day?: number; days?: number };
+/** The winter announced, while it is still to come and while it is on, and after it who died in it (winter.ts). `day`: of the chapter; `stock`: what there was as the board was written up; `need`: what it takes, of the days left once it is on. */
+export type WinterSection = { kind: 'winter'; text: string; lines: string[]; day: number; stock?: Stock; need?: Stock; asOf?: AsOf; dead?: Array<{ name: string; day: number; of: Cause }> };
+/** What the chapter running is won by, if that is coins. */
 type GoalSection = { kind: 'goal'; text: string; lines: string[] };
 /** Everyone's trade, for those who want to buy or hire. */
 type TradesSection = { kind: 'trades'; text: string; lines: string[]; asOf: AsOf; trades: BoardTrade[] };
@@ -175,7 +177,7 @@ type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: Array<Om
 export type JobsToTakeSection = { kind: 'jobsToTake'; text: string; lines: string[]; trust: 'untrusted'; jobs: BoardPost[] };
 /** When the visiting merchant comes next, or that they are there (town-3fb.18); nothing in a chapter that they don't come in. */
 type MerchantSection = { kind: 'merchant'; text: string; lines: string[]; here?: true; next?: number };
-export type Section = WinterSection | GoalSection | MerchantSection | StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection | PlansSection;
+export type Section = DaySection | WinterSection | GoalSection | MerchantSection | StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection | PlansSection;
 
 /** What the sections are told from. */
 export type BoardOn = WrittenOn & { counters: CounterAt[] };
@@ -223,12 +225,11 @@ const merchantSection = ({ merchant }: WrittenOn): MerchantSection | undefined =
     ...(merchant.next === undefined ? {} : { next: merchant.next }),
   };
 
-/** `what`: "Coins", or "Good days". */
-const AS_OF: Record<AsOf, (what: string) => string> = {
-  morning: (what) => `${what} as of this morning:`,
-  start: (what) => `${what} as of the start of the chapter:`,
-  end: (what) => `The chapter has ended. ${what} at its end:`,
-  now: (what) => `${what} as of earlier today:`,
+const AS_OF: Record<AsOf, string> = {
+  morning: 'Coins as of this morning:',
+  start: 'Coins as of the start of the chapter:',
+  end: 'The chapter has ended. Coins at its end:',
+  now: 'Coins as of earlier today:',
 };
 
 /** What the board says of trades; nothing where there are none to have. */
@@ -249,11 +250,9 @@ const DEBTS_AS_OF: Record<AsOf, string> = {
   now: 'Debts as of earlier today:',
 };
 
-/** What the board says of debts; nothing outside a chapter. */
+/** What the board says of debts; nothing outside a chapter, or while there are none. */
 const debtsSection = ({ board, chapter }: WrittenOn): DebtsSection | undefined =>
-  !board || chapter.state === 'none'
-    ? undefined
-    : { kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts?.length ? board.debts.map(boardDebtText) : [board.jobs?.some((j) => j.owes) ? 'No debts but those for jobs.' : 'No debts this chapter.'], asOf: board.asOf, debts: board.debts ?? [] };
+  !board?.debts?.length || chapter.state === 'none' ? undefined : { kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts.map(boardDebtText), asOf: board.asOf, debts: board.debts };
 
 const JOBS_AS_OF: Record<AsOf, string> = {
   morning: 'Jobs as of this morning:',
@@ -278,25 +277,33 @@ function winterSection({ winter: announced, board, chapter, clock }: WrittenOn):
   const stock = board?.stock;
   const asOf = board?.asOf === 'morning' ? 'this morning' : 'earlier today';
   const texts = winter ? winterTexts(winter, stock, asOf) : day !== undefined ? winterOnTexts(announced, day, stock, asOf) : winterOverTexts(announced);
-  return texts && { kind: 'winter', ...texts, day: announced.day, ...(stock && (winter || day !== undefined) ? { stock } : {}) };
+  const need = winter ? needed(winter) : day !== undefined ? neededFrom(announced, day) : undefined;
+  const dead = announced.dead?.map(({ name, day, of }) => ({ name, day, of }));
+  return texts && { kind: 'winter', ...texts, day: announced.day, ...(dead?.length ? { dead } : {}), ...(need ? { need } : {}), ...(stock && board && (winter || day !== undefined) ? { stock, asOf: board.asOf } : {}) };
 }
 
 const goalSection = ({ chapter }: WrittenOn): GoalSection | undefined =>
-  chapter.state === 'running' ? { kind: 'goal', text: 'The goal of this chapter:', lines: [countsText(chapter)] } : undefined;
+  chapter.state === 'running' && !byGoodDays(chapter) ? { kind: 'goal', text: 'The goal of this chapter:', lines: [countsText(chapter)] } : undefined;
 
-function standingsSection({ board, chapter, clock, winter }: WrittenOn): StandingsSection {
+function daySection({ chapter, clock }: WrittenOn): DaySection | undefined {
+  if (!byGoodDays(chapter)) return undefined;
+  if (chapter.state !== 'running') return { kind: 'day', text: 'The chapter has ended.', lines: [] };
+  const today = dayOf(chapter, clock);
+  return { kind: 'day', text: `Day ${today.day} of ${today.days} of the chapter.`, lines: [], ...today };
+}
+
+/** Nothing in a chapter won by good days. */
+function standingsSection({ board, chapter, clock, winter }: WrittenOn): StandingsSection | undefined {
+  if (byGoodDays(chapter)) return undefined;
   const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
   const dayText = today ? `Day ${today.day} of ${today.days}. ` : '';
   const rows = board?.standings ?? [];
-  const good = byGoodDays(chapter);
-  const what = good ? 'Good days' : 'Coins';
   return {
     kind: 'standings',
-    text: `${dayText}${board ? AS_OF[board.asOf](what) : `Nothing is written up yet. The town writes up the ${what.toLowerCase()} when morning comes.`}`,
-    lines: rows.map((r) => `${r.place}. ${r.name}: ${'goodDays' in r ? goodDaysText(r.goodDays) : coinsText(r.coins)}${winter?.dead?.some((d) => d.name === r.name) ? ' (died in the winter)' : ''}`),
+    text: `${dayText}${board ? AS_OF[board.asOf] : 'Nothing is written up yet. The town writes up the coins when morning comes.'}`,
+    lines: rows.map((r) => `${r.place}. ${r.name}: ${coinsText('coins' in r ? r.coins : 0)}${winter?.dead?.some((d) => d.name === r.name) ? ' (died in the winter)' : ''}`),
     ...(board ? { asOf: board.asOf } : {}),
     ...today,
-    ...(good ? { byGoodDays: true as const } : {}),
     standings: rows,
   };
 }
@@ -315,23 +322,23 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
 // What the board says, in the order it is told, and the first contract that is told of each. Another is a row here, its
 // type in Section, and what it is told from in BoardOn, which `boardNow` and `countersNow` read.
 const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefined }> = [
+  { since: COINS_CONTRACT, told: daySection },
   { since: HOMES_CONTRACT, told: winterSection },
   { since: COINS_CONTRACT, told: goalSection },
   { since: COINS_CONTRACT, told: standingsSection },
-  { since: MERCHANT_CONTRACT, told: merchantSection },
-  { since: PRACTICE_CONTRACT, told: tradesSection },
-  { since: DEALS_CONTRACT, told: debtsSection },
-  { since: POSTS_CONTRACT, told: jobsToTakeSection },
-  { since: JOBS_CONTRACT, told: jobsSection },
-  { since: SAWMILL_CONTRACT, told: ({ counters }) => countersSection(counters) },
-  { since: NOTICES_CONTRACT, told: ({ notices }) => noticesSection(notices) },
   { since: PLANS_CONTRACT, told: plansSection },
+  { since: POSTS_CONTRACT, told: jobsToTakeSection },
+  { since: SAWMILL_CONTRACT, told: ({ counters }) => countersSection(counters) },
   { since: HOMES_CONTRACT, told: bedsSection },
+  { since: NOTICES_CONTRACT, told: ({ notices }) => noticesSection(notices) },
+  { since: PRACTICE_CONTRACT, told: tradesSection },
+  { since: JOBS_CONTRACT, told: jobsSection },
+  { since: DEALS_CONTRACT, told: debtsSection },
+  { since: MERCHANT_CONTRACT, told: merchantSection },
 ];
 export const boardSections = (on: BoardOn, contract: string | undefined): Section[] => SECTIONS.filter((s) => knows(contract, s.since)).flatMap((s) => s.told(on) ?? []);
 
 /** What the town itself wrote up, which is what the page's panel of the board shows: it draws each of these kinds in its own way. */
-export function writtenUp(on: WrittenOn): Array<StandingsSection | MerchantSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection> {
-  const [merchant, trades, debts, toTake, jobs] = [merchantSection(on), tradesSection(on), debtsSection(on), jobsToTakeSection(on), jobsSection(on)];
-  return [standingsSection(on), ...(merchant ? [merchant] : []), ...(trades ? [trades] : []), ...(debts ? [debts] : []), ...(toTake ? [toTake] : []), ...(jobs ? [jobs] : [])];
+export function writtenUp(on: WrittenOn) {
+  return [daySection(on), winterSection(on), standingsSection(on), jobsToTakeSection(on), tradesSection(on), jobsSection(on), debtsSection(on), merchantSection(on)].flatMap((section) => section ?? []);
 }

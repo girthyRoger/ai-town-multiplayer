@@ -36,6 +36,9 @@ export function Title({ children, onClose }: { children: ReactNode; onClose: () 
   );
 }
 
+/** What someone is, under their name in the title: their trade. */
+export const Under = ({ children }: { children: ReactNode }) => <p className="-mt-1 text-center font-display text-xl leading-none capitalize text-[#ffd3a0]">{children}</p>;
+
 export const Label = ({ children }: { children: ReactNode }) => <h3 className="ui-label">{children}</h3>;
 
 /** One block of what is told, under its label if it has one. */
@@ -66,16 +69,6 @@ export function Coins({ count }: { count: number }) {
     <span className="ui-coins inline-flex items-center gap-2 font-display text-2xl leading-none" aria-label={`${count} ${count === 1 ? 'coin' : 'coins'}`}>
       <Pixels name="coin" w={8} h={8} />
       {count}
-    </span>
-  );
-}
-
-/** Any number of good days (town-3fb.17): in words, as there are few of them on a page and no picture says it. */
-export function GoodDays({ count }: { count: number }) {
-  return (
-    <span className="inline-flex items-baseline gap-2 whitespace-nowrap">
-      <b className="font-display text-2xl leading-none font-normal">{count}</b>
-      {count === 1 ? 'good day' : 'good days'}
     </span>
   );
 }

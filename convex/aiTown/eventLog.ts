@@ -721,7 +721,7 @@ type Named = { playerId: string; name: string };
 /** Said each morning of a chapter. It names no book, building or step: what to do is theirs to find (town-eno.38). */
 const lookAround = ({ look, winter, winterDay }: { look?: true; winter?: number; winterDay?: number }, contract: string | undefined) =>
   look && knows(contract, COINS_CONTRACT)
-    ? ["The notice board says what this chapter's goal is.", ...(winter !== undefined && knows(contract, HOMES_CONTRACT) ? [winterOnBoard(winter)] : []), ...(winterDay !== undefined ? [winterOnToday(winterDay)] : []), ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
+    ? [winterDay !== undefined ? winterOnToday(winterDay) : winter !== undefined && knows(contract, HOMES_CONTRACT) ? winterOnBoard(winter) : "The notice board has the town's news.", ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
     : [];
 
 /**

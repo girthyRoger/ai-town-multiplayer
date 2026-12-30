@@ -257,15 +257,12 @@ const onMap = (kind: string) => {
   return renderToStaticMarkup(<ThingPanel thing={thing} worldId={worldId} game={game} />);
 };
 
-test('good days are in place of coins on the board, and beside them on the sheet, where they count (town-3fb.17)', async () => {
+test('the board has the day, then the hard winter with what the town has of what it needs; good days are neither there nor on a sheet', async () => {
   const { CharacterTop } = await import('./PlayerDetails');
-  answers.market = { board: [{ kind: 'standings', byGoodDays: true, day: 40, days: 168, asOf: 'morning', standings: [{ place: 1, name: 'Rosa', goodDays: 34 }, { place: 2, name: 'Bram', goodDays: 7 }] }], notices: [] };
-  const board = onMap('board');
-  expect(read(board)).toMatch(/Day 40 of 168.*Good days.*Rosa.*34.*Bram.*7.*as of this morning/);
-  expect(board).not.toContain('coin');
+  answers.market = { board: [{ kind: 'day', text: '', lines: [], day: 46, days: 168 }, { kind: 'winter', text: 'It is on.', lines: ['For characters.'], day: 45, asOf: 'morning', stock: { food: 80, wood: 95, warmBeds: 4 }, need: { food: 120, wood: 170, warmBeds: 5 }, dead: [{ name: 'Cy', day: 45, of: 'cold' }] }], notices: [] };
+  expect(read(onMap('board'))).toMatch(/^\|Day 46 of 168\|The hard winter\|It is on\.\|Food, in meals\|80\| of 120\|Firewood\|95\| of 170\|Warm beds\|4\| of 5\|as of this morning\|While it lasts.*Died in the winter: Cy, on day 45, of the cold\.\|Notices/);
   const sheet = (own: object) => renderToStaticMarkup(<CharacterTop game={gameOf([person('p:1', 5, 5, { coins: 12, ...own })])} playerId={'p:1' as any} />);
-  expect(read(sheet({ goodTime: 34.5 * DAY_MS }))).toMatch(/34.*good days.*12/);
-  expect(read(sheet({}))).not.toContain('good day');
+  expect(read(sheet({ goodTime: 34.5 * DAY_MS }))).toBe('|12|');
 });
 
 test('a character has a gauge of their warmth only while there is one, with where cold and freezing begin marked, in the colour of the word', async () => {
@@ -363,7 +360,7 @@ test('the visiting merchant and the horse both show what is for sale, its price,
   const wares = waresFor(2, []).map((w) => (w.kind === 'lollipop' ? { ...w, left: 0 } : w));
   const visit = { state: 'selling' as const, way: [[31, 25]], walked: 0, walkedFor: 0, at: STOP, wares, flute: { left: 9e6, seed: 1 } };
   const game = gameOf([], { world: { merchant: { chapter: 5, been: [], prices: [], visit } } });
-  const said = '|2|Rock candy|10|Lollipop|Sold out|2|Chocolate|10|2|Candy cane|10|1|Pot of tea|20|2|Wrapped gift|30|';
+  const said = '|visiting merchant|2|Rock candy|10|Lollipop|Sold out|2|Chocolate|10|2|Candy cane|10|1|Pot of tea|20|2|Wrapped gift|30|';
   for (const id of [MERCHANT_ID, HORSE_ID]) expect(read(panel(game, id))).toBe(said);
 });
 

@@ -162,7 +162,7 @@ test('what is owed for a job has no day, until the two agree on one; then it can
   await t.answers('Bram', 'agree');
   expect((await t.mine('Bram')).debts[0].text).toBe('You owe Rosa 2 coins for job 1 by day 2, in 1 day.');
   expect(await t.board('jobs')).toEqual(['1. Rosa worked for Bram: "mend the fence" by day 3. Accepted. Bram still owes Rosa 2 coins by day 2.']);
-  expect(await t.board('debts')).toEqual(['No debts but those for jobs.']);
+  expect(await t.board('debts')).toBeUndefined();
   await t.mornings(2);
   expect((await t.theDebt()).state).toBe('overdue');
   expect(await t.board('jobs')).toEqual([expect.stringMatching(/Bram still owes Rosa 2 coins, due day 2, overdue\.$/)]);

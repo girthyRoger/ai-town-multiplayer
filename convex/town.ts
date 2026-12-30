@@ -2914,7 +2914,7 @@ function boardEffect(contract: string | undefined, standings: string): string {
 /** `seen`: the things in view, the nearest first. */
 function effectOf(kind: string, contract: string | undefined, seen: ThingInView[], chapter: Chapter): string | undefined {
   const effect = EFFECTS[kind];
-  if (kind === BOARD) return boardEffect(contract, byGoodDays(chapter) ? 'how many good days each character has had' : 'how many coins each character has');
+  if (kind === BOARD) return boardEffect(contract, byGoodDays(chapter) ? 'its news' : 'how many coins each character has');
   return typeof effect === 'function' ? effect(contract, seen.find((t) => t.kind === kind)?.rent?.price) : effect;
 }
 /** Of a thing that stands in somebody's building (town-r1r.4). `price`: what this one costs them for the day, if it is let. */

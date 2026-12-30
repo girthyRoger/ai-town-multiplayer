@@ -5,7 +5,7 @@ import { STAND } from '../convex/aiTown/buyers';
 import { WINDMILL } from '../convex/aiTown/crafting';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
-import { MERCHANT, MERCHANT_HORSE } from '../convex/aiTown/merchantPlace';
+import { MERCHANT, MERCHANT_HORSE, MERCHANT_NAME } from '../convex/aiTown/merchantPlace';
 import { capital } from '../convex/aiTown/names';
 import type { Placed } from '../convex/aiTown/placed';
 import { STAIRS, ThingDef, ThingState } from '../convex/aiTown/things';
@@ -60,8 +60,8 @@ export const PANELS: Record<string, Panel> = {
   [STRAW_BED]: { title: 'Straw bed', shows: ['owner', 'abandoned', 'sleeper', 'straw'] },
   [LEAN_TO]: { title: 'Lean-to', shows: ['owner', 'abandoned', 'sleeper', 'fee', 'straw'], rowsAbove: 2 },
   // The two of them show the same: what there is to buy is in the saddlebags.
-  [MERCHANT]: { title: 'The merchant', shows: ['wares'], drawn: { x: 0, y: -10, w: 16, h: 26 } },
-  [MERCHANT_HORSE]: { title: 'The merchant', shows: ['wares'], drawn: { x: 0, y: -16, w: 32, h: 32 } },
+  [MERCHANT]: { title: MERCHANT_NAME, shows: ['wares'], drawn: { x: 0, y: -10, w: 16, h: 26 } },
+  [MERCHANT_HORSE]: { title: MERCHANT_NAME, shows: ['wares'], drawn: { x: 0, y: -16, w: 32, h: 32 } },
   // Its title is what it is to be (`titleOf`).
   [BUILDING_SITE]: { title: capital(BUILDING_SITE), shows: ['owner', 'progress', 'materials'] },
   ...Object.fromEntries(Object.entries(FITTED).map(([kind, shows]): [string, Panel] => [kind, { title: capital(FITTINGS[kind].names[0]), shows }])),

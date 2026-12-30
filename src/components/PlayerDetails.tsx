@@ -6,11 +6,10 @@ import type { Player } from '../../convex/aiTown/player.ts';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
-import { Coins, GoodDays, Label, Pixels, Socket } from './Panel.tsx';
+import { Coins, Label, Pixels, Socket, Under } from './Panel.tsx';
 import { doingLine } from '../doing.ts';
 import { BELT } from '../../convex/aiTown/belt.ts';
 import { feelingsView, moodWord, usedTo, usedToOfThem } from '../../convex/aiTown/mood.ts';
-import { goodDaysOf } from '../../convex/aiTown/chapter.ts';
 import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
@@ -40,7 +39,7 @@ function Mood({ mood }: { mood: NonNullable<Player['mood']> }) {
 /** The trade they have, under their name (town-3fb.21); nothing while they have none. */
 export function CharacterTrade({ game, playerId }: SheetProps) {
   const trade = game.world.players.get(playerId)?.practice?.trade;
-  return trade ? <p className="-mt-1 text-center font-display text-xl leading-none capitalize text-[#ffd3a0]">{trade}</p> : null;
+  return trade ? <Under>{trade}</Under> : null;
 }
 
 /** `compact`: the phone's peek, which has the word for their mood too. */
@@ -61,8 +60,6 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
           return value === undefined ? null : <NeedMeter key={need.id} need={need} player={player} value={value} scale={compact || meters > 2 ? 3 : 4} />;
         })}
         {compact && player.mood && <Mood mood={player.mood} />}
-        {/* What counts in a chapter that is won by them (town-3fb.17), so far. */}
-        {player.goodTime !== undefined && <GoodDays count={goodDaysOf(player.goodTime)} />}
         {/* Those they hold now; the board has them as they were written up. */}
         {player.human && <Coins count={player.coins ?? 0} />}
       </div>
