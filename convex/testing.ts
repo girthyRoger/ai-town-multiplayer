@@ -26,7 +26,8 @@ import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { rowsNow } from './aiTown/asOf';
 import { BUILDS } from './aiTown/builds';
 import { whyNotThere } from './aiTown/ground';
-import { loadMap } from './aiTown/loadMap';
+import { loadMap, statesIn } from './aiTown/loadMap';
+import { isRunDown, woodWanted } from './aiTown/publicHouse';
 import { placedId, unpack } from './aiTown/placed';
 import { loadPlaced, loadSoil } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
@@ -39,7 +40,8 @@ import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
 import { WORK_KINDS, isWork } from './aiTown/works';
 import { timeOfDay } from './aiTown/clock';
-import { USUAL_SCORE, dayOf, loadChapter, scoreValidator } from './aiTown/chapter';
+import { EVERY_DAYS } from './aiTown/merchant';
+import { CHAPTER_DAYS, USUAL_SCORE, dayOf, loadChapter, scoreValidator } from './aiTown/chapter';
 import { HOST_KEEPS, isOldEdition } from './aiTown/edition';
 import { humansOf, startTownAgain } from './startAgain';
 import { deleteBatch } from './util/deleteBatch';
@@ -884,16 +886,20 @@ async function chapterNow(ctx: MutationCtx) {
 // For a host: starts a chapter of 168 town days, today being its day 1: `npx convex run
 // testing:startChapter`. What counts in it is good days, or with '{"score":"coins"}' the coins held as it ends
 // (town-3fb.17). Everyone's coins go to 0, those away included. For a whole first day, start it
-// right after `testing:startDay`. Refused while one is running.
+// right after `testing:startDay`. Refused while one is running. With '{"winter":45}' a hard winter comes on that day of it, and the
+// town is told on the morning of the merchant's first visit (day 7), for as many as are in the town then: until then nothing speaks
+// of it. `announceWinter` before that announces one at once in its place, and `callOffWinter` calls it off.
 export const startChapter = internalMutation({
-  args: { score: v.optional(scoreValidator) },
-  handler: async (ctx, { score = USUAL_SCORE }) => {
+  args: { score: v.optional(scoreValidator), winter: v.optional(v.number()) },
+  handler: async (ctx, { score = USUAL_SCORE, winter }) => {
+    if (winter !== undefined && (!Number.isInteger(winter) || winter <= EVERY_DAYS || winter > CHAPTER_DAYS)) throw new Error(`The winter is announced on day ${EVERY_DAYS}, and can come on day ${EVERY_DAYS + 1} to ${CHAPTER_DAYS}`);
+    if (winter !== undefined && score === 'coins') throw new Error('The merchant, on whose first visit the winter is announced, does not come in a chapter won by coins: testing:announceWinter announces one');
     const { worldId, chapter, clock } = await chapterNow(ctx);
     if (chapter.state === 'running') {
       const { day, days } = dayOf(chapter, clock);
       throw new Error(`A chapter is running: day ${day} of ${days}. testing:endChapter ends it`);
     }
-    await insertInput(ctx, worldId, 'startChapter', { score });
+    await insertInput(ctx, worldId, 'startChapter', { score, ...(winter === undefined ? {} : { winter }) });
   },
 });
 
@@ -955,6 +961,18 @@ export const callOffWinter = internalMutation({
   handler: async (ctx) => {
     const { worldId } = await chapterNow(ctx);
     await insertInput(ctx, worldId, 'callOffWinter', {});
+  },
+});
+
+// For a host: the public house of a running town is run-down from now on, as a new town's is (publicHouse.ts): it stays open, and holds no
+// heat until players have repaired it with wood: `npx convex run testing:runDownPublicHouse`. Refused while it is.
+export const runDownPublicHouse = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const states = statesIn((await ctx.db.get(worldStatus.worldId))!);
+    if (isRunDown(states)) throw new Error(`The public house is run-down already: ${woodWanted(states)} wood still wanted`);
+    await insertInput(ctx, worldStatus.worldId, 'runDownPublicHouse', {});
   },
 });
 

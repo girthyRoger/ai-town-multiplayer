@@ -22,7 +22,6 @@ piece goes there too, so that every panel gets it.
 | `Tabs` | parts of one panel that are read one at a time | actions |
 | `Slot` | goods, with their count; greyed when there are none | anything that is not goods |
 | `Coins` | any number of coins | |
-| `GoodDays` | how many good days a character has had, in a chapter won by them | the board, which has them in a column |
 | `Bar` | how much there is of something with an end: a daily limit, the wood a fire can hold, the wear of a thing, the straw that is left, the work on a site | needs and health: those are `NeedMeter` |
 | `NeedMeter` (a row of `NEED_METERS`) | health, energy and hunger, in that order, on a character's sheet | anything with a number |
 | `Face` | a character in a list, or the one a thing belongs to (a field's owner, at the top of its panel, with their name large) | |

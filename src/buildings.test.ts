@@ -1,7 +1,7 @@
 import { BUILDS } from '../convex/aiTown/builds';
 import { addPlaced, type Placed } from '../convex/aiTown/placed';
 import { slotCorner } from '../convex/aiTown/rooms';
-import { facingOf, ownerOf, buildingStage, isRunDown, materialsOf } from './buildings';
+import { facingOf, ownerOf, buildingStage, materialsOf } from './buildings';
 
 const BRAM = { character: 'character:bram', name: 'Bram' };
 const site = (done: number) => ({ brought: [], done });
@@ -34,12 +34,6 @@ test('what waits at a site is what was brought and is not built in, and its nail
   expect(materialsOf({ brought: [nails, plank(40)], done: 25 })).toEqual({ waiting: [nails, plank(15)], builtIn: [plank(25)] });
   expect(materialsOf({ brought: [plank(25), nails], done: 25 })).toEqual({ waiting: [nails], builtIn: [plank(25)] });
   expect(materialsOf({ brought: [plank(3)], done: 0 })).toEqual({ waiting: [plank(3)], builtIn: [] });
-});
-
-test('the public building is run-down while its stove is half worn or more', () => {
-  const things = [{ id: 'stove:1', kind: 'stove' }, { id: 'oven:1', kind: 'oven' }];
-  const worn = (id: string, wear: number) => isRunDown(new Map([[id, { id, wear }]]), things);
-  expect([worn('stove:1', 50), worn('stove:1', 49), worn('oven:1', 90), isRunDown(new Map(), things)]).toEqual([true, false, false, false]);
 });
 
 test('each chair in a house is turned to the table', () => {

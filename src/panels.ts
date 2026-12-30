@@ -5,7 +5,7 @@ import { STAND } from '../convex/aiTown/buyers';
 import { WINDMILL } from '../convex/aiTown/crafting';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
-import { MERCHANT, MERCHANT_HORSE } from '../convex/aiTown/merchantPlace';
+import { MERCHANT, MERCHANT_HORSE, MERCHANT_NAME } from '../convex/aiTown/merchantPlace';
 import { capital } from '../convex/aiTown/names';
 import type { Placed } from '../convex/aiTown/placed';
 import { STAIRS, ThingDef, ThingState } from '../convex/aiTown/things';
@@ -15,6 +15,7 @@ import type { Point } from '../convex/util/types';
 import { isBuilding } from './buildings';
 import { FURNITURE, TABLE, isBed, isChest } from '../convex/aiTown/furniture';
 import type { Selected } from './components/Player.tsx';
+import { PUBLIC_HOUSE_ID } from '../convex/aiTown/publicHouse';
 import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 // The things a tap opens a panel for (town-3fb.9, town-8lk.17), and where on the map each is tapped. What is in the panels is in
@@ -60,8 +61,8 @@ export const PANELS: Record<string, Panel> = {
   [STRAW_BED]: { title: 'Straw bed', shows: ['owner', 'abandoned', 'sleeper', 'straw'] },
   [LEAN_TO]: { title: 'Lean-to', shows: ['owner', 'abandoned', 'sleeper', 'fee', 'straw'], rowsAbove: 2 },
   // The two of them show the same: what there is to buy is in the saddlebags.
-  [MERCHANT]: { title: 'The merchant', shows: ['wares'], drawn: { x: 0, y: -10, w: 16, h: 26 } },
-  [MERCHANT_HORSE]: { title: 'The merchant', shows: ['wares'], drawn: { x: 0, y: -16, w: 32, h: 32 } },
+  [MERCHANT]: { title: MERCHANT_NAME, shows: ['wares'], drawn: { x: 0, y: -10, w: 16, h: 26 } },
+  [MERCHANT_HORSE]: { title: MERCHANT_NAME, shows: ['wares'], drawn: { x: 0, y: -16, w: 32, h: 32 } },
   // Its title is what it is to be (`titleOf`).
   [BUILDING_SITE]: { title: capital(BUILDING_SITE), shows: ['owner', 'progress', 'materials'] },
   ...Object.fromEntries(Object.entries(FITTED).map(([kind, shows]): [string, Panel] => [kind, { title: capital(FITTINGS[kind].names[0]), shows }])),
@@ -91,7 +92,7 @@ export function showing(shown: Shown, change: { card: Selected | undefined } | {
   const { room } = change;
   if (room === shown.room) return shown;
   const { card } = shown;
-  return { room, card: card?.kind === 'player' || (card?.kind === 'thing' && card.id === buildingOf(room)) ? card : undefined };
+  return { room, card: card?.kind === 'player' || (card?.kind === 'thing' && card.id === buildingOf(room)) || (card?.kind === 'publicHouse' && room === PUBLIC_HOUSE_ID) ? card : undefined };
 }
 
 export const rowsAbove = (kind: string) => panelOf(kind)?.rowsAbove ?? 0;

@@ -10,7 +10,7 @@
 //
 // What counts in it is its `score` (town-3fb.17): the coins held as it ends, or the good days had by then, which it is
 // started with and keeps. Of good days the time in good spirits is kept (`goodTime`, with a player and, away, with
-// their character), and whole days of it are told. Who has it is, or left, in a chapter won by them; nobody else does.
+// their character), for the host's log and report: no character is told of it. Who has it is, or left, in a chapter won by them; nobody else does.
 //
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API decide alike.
 
@@ -82,8 +82,6 @@ const GOOD_SHARE: Partial<Record<MoodWord, number>> = { content: 1, happy: 2 };
 export const goodTimeIn = (chapter: Chapter, mood: MoodWord, dt: number) => (chapter.state === 'running' && byGoodDays(chapter) ? dt * (GOOD_SHARE[mood] ?? 0) : 0);
 /** The good days in it that are told: whole ones, a hair's breadth short of one for the rounding of many small steps being one too. */
 export const goodDaysOf = (goodTime = 0) => Math.floor((goodTime + 0.01) / DAY_MS);
-/** "34 good days", "1 good day" */
-export const goodDaysText = (goodDays: number) => `${goodDays} good ${goodDays === 1 ? 'day' : 'days'}`;
 
 /** The town's chapter as someone left the town: which it was, and whether it had ended. */
 export type ChapterMark = { state: 'none' } | { state: 'running' | 'ended'; id: number };
@@ -136,18 +134,16 @@ export const hasVisited = (saved: { timeInTown?: number; hunger?: unknown }) => 
 /** "12 coins", "1 coin" */
 export const coinsText = (coins: number) => `${coins} ${coins === 1 ? 'coin' : 'coins'}`;
 
-/** A character's own standing (town-3fb.7): their coins, and the day of the chapter running, or null; and first, where they count, their good days. */
-export function standingView({ coins = 0, goodTime }: { coins?: number; goodTime?: number }, chapter: Chapter, clock: Clock | undefined) {
+/** A character's own standing (town-3fb.7): their coins, and the day of the chapter running, or null. */
+export function standingView({ coins = 0 }: { coins?: number }, chapter: Chapter, clock: Clock | undefined) {
   if (chapter.state !== 'running') return { coins, chapter: null, text: `Coins: ${coins}.` };
   const today = dayOf(chapter, clock);
   const last = today.day === today.days;
   const day = `Day ${today.day} of ${today.days}${last ? ', the last' : ''}.`;
-  const goodDays = byGoodDays(chapter) ? goodDaysOf(goodTime) : undefined;
   return {
     coins,
-    ...(goodDays === undefined ? {} : { goodDays }),
     chapter: { ...today, ...(last ? { last } : {}) },
-    text: goodDays === undefined ? `Coins: ${coins}. ${day}` : `Good days: ${goodDays}. ${day} Coins: ${coins}.`,
+    text: `Coins: ${coins}. ${day}`,
   };
 }
 
@@ -162,23 +158,23 @@ export type ChapterTold =
   | { what: 'lastDay'; day: number; days: number }
   | { what: 'ended'; coins: number; goodDays?: number; onEntering?: boolean; missed?: boolean };
 
-/** The rule. What makes a day good is not told. */
-export const countsText = ({ score }: Counts) =>
-  `What counts is ${score === 'goodDays' ? 'the good days you have by its end: a day content is one, a day happy is two' : 'the coins you hold when it ends'}.`;
+/** The rule, where coins are what counts. Good days are counted, and told to nobody (town-eno.42). */
+export const countsText = ({ score }: Counts) => (score === 'goodDays' ? '' : 'What counts is the coins you hold when it ends.');
+const withRule = (text: string, counts: Counts) => [text, countsText(counts)].filter(Boolean).join(' ');
 
 export function chapterText(told: ChapterTold): string {
   switch (told.what) {
     case 'began':
-      return `A chapter has begun. It lasts ${told.days} days. ${countsText(told)}`;
+      return withRule(`A chapter has begun. It lasts ${told.days} days.`, told);
     case 'running':
-      if (told.beganAway) return `A chapter began while you were away. It lasts ${told.days} days, and this is day ${told.day}. ${countsText(told)}`;
-      return `A chapter is running: day ${told.day} of ${told.days}. ${countsText(told)}`;
+      if (told.beganAway) return withRule(`A chapter began while you were away. It lasts ${told.days} days, and this is day ${told.day}.`, told);
+      return withRule(`A chapter is running: day ${told.day} of ${told.days}.`, told);
     case 'lastDay':
       return `It is day ${told.day} of ${told.days}: the chapter ends with this day.`;
     case 'ended': {
-      const had = told.goodDays === undefined ? `You held ${coinsText(told.coins)}` : `You had ${goodDaysText(told.goodDays)}`;
-      if (told.missed) return `A chapter began and ended while you were away. ${had} at its end.`;
-      return `The chapter has ended${told.onEntering ? ' while you were away' : ''}. ${had}.`;
+      const held = told.goodDays === undefined ? ` You held ${coinsText(told.coins)}` : '';
+      if (told.missed) return `A chapter began and ended while you were away.${held && `${held} at its end.`}`;
+      return `The chapter has ended${told.onEntering ? ' while you were away' : ''}.${held && `${held}.`}`;
     }
   }
 }
@@ -256,7 +252,7 @@ function move(town: ChapterTown, to: Chapter) {
 }
 
 /** Nobody has had a good day in it yet, nor a trade. Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
-function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHappened[] {
+function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score, winter?: number): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
   const id = Math.max(town.now, last.state === 'none' ? 1 : last.id + 1);
@@ -279,8 +275,10 @@ function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHap
   endOrders(town.world.counters);
   noRefunds(town.world);
   forgetPaid(town.world.kept);
-  // A winter is announced for one chapter.
+  // A winter is announced, or set, for one chapter.
   delete town.world.winter;
+  delete town.world.winterSet;
+  if (winter !== undefined) town.world.winterSet = winter;
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, ...score, held: heldBy(town) }];
 }
 
@@ -316,9 +314,10 @@ export function makeToday({ world }: ChapterTown, day: number): boolean {
 export const chapterCommands = {
   // `score`: absent, as in one queued by a release before there was another than coins, it is those.
   startChapter: command({
-    args: { score: v.optional(scoreValidator) },
+    // `winter`: the day of a hard winter that the town is told of on the merchant's first visit (`World.moveClock`).
+    args: { score: v.optional(scoreValidator), winter: v.optional(v.number()) },
     plan: ({ world }) => planMove(world.chapterNow, 'running'),
-    apply: (town, { score = 'coins' }) => start(town, score),
+    apply: (town, { score = 'coins', winter }) => start(town, score, winter),
     error: () => 'A chapter is running',
   }),
   endChapter: command({

@@ -2359,15 +2359,16 @@ describe('the chapter (town-3fb.1)', () => {
     expect(await t.news('Tess')).toEqual(['A chapter began and ended while you were away. You held 0 coins at its end.']);
   });
 
-  test('in a chapter won by good days each is told their own wherever coins are, there or away, and the page and the board have everyone\u2019s (town-3fb.17 criteria 7, 8, 12)', async () => {
+  test('in a chapter won by good days nobody is told of good days (town-eno.42), while they are counted for each, and each is told their trade', async () => {
     const t = await chapters();
     await t.host(startChapter);
-    expect((await t.news('Tess'))[0]).toContain('What counts is the good days you have by its end: a day content is one, a day happy is two.');
+    expect((await t.news('Tess'))[0]).toBe('A chapter has begun. It lasts 168 days.');
     await t.patchPlayer('Tess', { goodTime: 34.5 * DAY_MS, coins: 12 });
     await t.host(setChapterDay, { day: 40 });
     const { standing } = (await t.now('Tess', look)).me;
-    expect(standing).toEqual({ coins: 12, goodDays: 34, chapter: { day: 40, days: 168 }, text: 'Good days: 34. Day 40 of 168. Coins: 12.' });
-    expect(await t.now('Tess', character)).toMatchObject({ coins: 12, goodDays: 34 });
+    expect(standing).toEqual({ coins: 12, chapter: { day: 40, days: 168 }, text: 'Coins: 12. Day 40 of 168.' });
+    expect(await t.now('Tess', character)).toMatchObject({ coins: 12 });
+    expect(await t.now('Tess', character)).not.toHaveProperty('goodDays');
     const page = async () => (await (worldState as any)._handler({ db: t.db }, { worldId: t.worldId })).standings;
     const all = [{ place: 1, name: 'Tess', goodDays: 34 }, { place: 2, name: 'Theo', goodDays: 0 }];
     expect(await page()).toEqual(all);
@@ -2382,19 +2383,19 @@ describe('the chapter (town-3fb.1)', () => {
     expect([await seen(PRACTICE_CONTRACT), await seen(POSTS_CONTRACT)]).toEqual(['baker', undefined]);
     await t.leave('Tess');
     expect((await t.as('Tess', character, { contract: PRACTICE_CONTRACT })).trade).toEqual(baker);
-    expect(await t.now('Tess', character)).toMatchObject({ inWorld: false, coins: 12, goodDays: 34 });
+    expect(await t.now('Tess', character)).toMatchObject({ inWorld: false, coins: 12 });
+    expect(await t.now('Tess', character)).not.toHaveProperty('goodDays');
     expect(await page()).toEqual(all);
     await t.host(writeBoard);
     expect((await t.db.query('boards').collect())[0].standings).toEqual(all);
     expect((await t.db.query('boards').collect())[0].trades).toEqual([{ name: 'Tess', trade: 'baker' }, { name: 'Theo' }]);
     await t.enter('Tess');
     expect(await mine()).toEqual([baker, baker]);
-    expect((await t.news('Tess'))[0]).toBe('A chapter is running: day 40 of 168. What counts is the good days you have by its end: a day content is one, a day happy is two.');
-    expect((await t.now('Tess', look)).me.standing.goodDays).toBe(34);
+    expect((await t.news('Tess'))[0]).toBe('A chapter is running: day 40 of 168.');
     await t.leave('Tess');
     await t.host(endChapter);
     await t.enter('Tess');
-    expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You had 34 good days.']);
+    expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away.']);
   });
 
   test('one who left during a chapter and comes back in the next is told of both (criteria 6, 8)', async () => {
@@ -2980,14 +2981,14 @@ describe('the board (town-3fb.6)', () => {
     expect((await older('Tess', look)).things).toEqual([]);
   });
 
-  test('each morning of a chapter everyone is pointed to the board, asleep ones as they wake, and it says the goal (town-eno.38)', async () => {
+  test('each morning of a chapter everyone is pointed to the board, asleep ones as they wake, and it says the day, and no goal (town-eno.38)', async () => {
     const t = await board();
-    const pointed = async (name: string) => (await t.heard(name, ECONOMY_CONTRACT)).events.filter((e: any) => /The notice board says what this chapter's goal is\. Knowledge is power, and books hold knowledge\./.test(e.text)).map((e: any) => e.kind);
+    const pointed = async (name: string) => (await t.heard(name, ECONOMY_CONTRACT)).events.filter((e: any) => /The notice board has the town's news\. Knowledge is power, and books hold knowledge\./.test(e.text)).map((e: any) => e.kind);
     await t.db.patch(t.worldId, { clock: { time: 0.8 * DAY_MS } });
     await t.host(startDay);
     expect([await pointed('Tess'), await pointed('Theo')]).toEqual([[], []]);
     await t.host(startChapter);
-    expect((await t.now('Tess', read)).sections[0]).toEqual({ kind: 'goal', text: 'The goal of this chapter:', lines: ['What counts is the good days you have by its end: a day content is one, a day happy is two.'] });
+    expect((await t.now('Tess', read)).sections[0]).toEqual({ kind: 'day', text: 'Day 1 of 168 of the chapter.', lines: [], day: 1, days: 168 });
     // One who gets up by choice, too.
     const asleep = { sleep: { on: 'ground' as const, since: 0 }, energy: { value: 50, level: 1 } };
     await t.patchPlayer('Theo', asleep);
@@ -2999,16 +3000,16 @@ describe('the board (town-3fb.6)', () => {
     expect([await pointed('Tess'), await pointed('Theo')]).toEqual([[], ['timeOfDay']]);
   });
 
-  test('a winter that a host announces is first on the board, with what the town has as it was written up, and in the pointer of each morning until its day', async () => {
+  test('a winter that a host announces is on the board right after the day, with what the town has as it was written up, and in the pointer of each morning until its day', async () => {
     const t = await board();
     const current = t.on(HOMES_CONTRACT);
-    const first = async () => (await current('Tess', read)).sections[0];
+    const first = async () => (await current('Tess', read)).sections[1];
     const pointer = async () => (await t.heard('Tess', HOMES_CONTRACT)).events.find((e: any) => e.kind === 'timeOfDay' && /notice board/.test(e.text))?.text;
     const chapterDay = async (day: number) => (await t.host(setChapterDay, { day }), await t.db.patch(t.worldId, { clock: { time: (await t.db.get(t.worldId)).clock.time + 0.8 * DAY_MS } }), await t.host(startDay));
     await expect(t.host(announceWinter, { day: 45, people: 6 })).rejects.toThrow('No chapter is running');
     await t.host(startChapter);
     await expect(t.host(announceWinter, { day: 1, people: 6 })).rejects.toThrow('Today is day 1');
-    expect((await first()).kind).toBe('goal');
+    expect((await first())?.kind).not.toBe('winter');
     await t.carrying('wood', 12);
     await t.host(setStore, { name: 'Theo', wheat: 20, bread: 3 });
     await t.host(announceWinter, { day: 45, people: 6 });
@@ -3026,35 +3027,77 @@ describe('the board (town-3fb.6)', () => {
       ],
       day: 45,
       stock: { food: 23, wood: 12, warmBeds: 0 },
+      need: { food: 140, wood: 200, warmBeds: 6 },
+      asOf: 'now',
     });
-    expect((await t.now('Tess', read)).sections[0].kind).toBe('goal');
+    expect((await t.now('Tess', read)).sections.map((s: any) => s.kind)).toEqual(['day']);
     expect((await t.page()).world).not.toHaveProperty('winter');
     // What is gathered later is counted the next morning.
     await t.carrying('wood', 15);
     expect((await first()).stock.wood).toBe(12);
     await chapterDay(43);
     expect((await first()).lines[3]).toBe('The town has, as of this morning: 23 food, 15 firewood, 0 warm beds.');
-    expect(await pointer()).toBe("It is morning. The notice board says what this chapter's goal is. It also says what the hard winter that comes on day 45 will bring, and what the town will need. Knowledge is power, and books hold knowledge.");
+    expect(await pointer()).toBe("It is morning. The notice board says what the hard winter that comes on day 45 will bring, and what the town will need. Knowledge is power, and books hold knowledge.");
     // Moved, it says for which day it was first announced.
     await t.host(announceWinter, { day: 55, people: 6 });
     expect((await first()).text).toBe('A hard winter comes on day 55, and lasts 14 days. A lean-to will not be warm enough. It was first announced for day 45.');
     await t.host(announceWinter, { day: 45, people: 6 });
     expect((await first()).text).not.toContain('first announced');
     await t.host(callOffWinter);
-    expect((await first()).kind).toBe('goal');
+    expect((await first())?.kind).not.toBe('winter');
+  });
+
+  test('a winter set as the chapter starts is told of nowhere until the morning of the merchant\u2019s first visit, and then on the board and in that morning\u2019s message, for as many as are in the town (town-eno.42)', async () => {
+    const t = await board();
+    const current = t.on(HOMES_CONTRACT);
+    const kinds = async () => (await current('Tess', read)).sections.map((s: any) => s.kind);
+    const heard = async () => (await t.heard('Tess', HOMES_CONTRACT)).events.map((e: any) => e.text).join(' ');
+    const morning = async (day: number) => (await t.host(setChapterDay, { day }), await t.db.patch(t.worldId, { clock: { time: (await t.db.get(t.worldId)).clock.time + 0.8 * DAY_MS } }), await t.host(startDay), await t.engineRun(), await heard());
+    for (const winter of [7, 169, 20.5]) await expect(t.host(startChapter, { winter })).rejects.toThrow('can come on day 8 to 168');
+    await expect(t.host(startChapter, { winter: 45, score: 'coins' })).rejects.toThrow('announceWinter');
+    await t.host(startChapter, { winter: 45 });
+    await t.engineRun();
+    expect(await heard()).not.toMatch(/winter/);
+    expect((await t.db.get(t.worldId)).winterSet).toBe(45);
+    expect((await t.page()).world).not.toHaveProperty('winterSet');
+    // Up to the day before nothing speaks of it.
+    expect(await morning(5)).not.toMatch(/winter/);
+    expect(await kinds()).not.toContain('winter');
+    expect(JSON.stringify([await current('Tess', look), await current('Tess', character)])).not.toMatch(/winter/);
+    expect(await morning(6)).toContain('The notice board says what the hard winter that comes on day 45 will bring, and what the town will need.');
+    const winter = (await current('Tess', read)).sections.find((s: any) => s.kind === 'winter');
+    expect(winter).toMatchObject({ day: 45, need: { warmBeds: 2 }, asOf: 'morning' });
+    const world = await t.db.get(t.worldId);
+    expect([world.winter, world.winterSet]).toEqual([{ day: 45, people: 2 }, undefined]);
+    // It is announced once.
+    await morning(7);
+    expect((await t.db.get(t.worldId)).winter).toEqual({ day: 45, people: 2 });
+  });
+
+  test('a host who announces a winter before that, or calls it off, takes away the one that was set', async () => {
+    const t = await board();
+    await t.host(startChapter, { winter: 45 });
+    await t.host(announceWinter, { day: 30, people: 3 });
+    expect(await t.db.get(t.worldId)).toMatchObject({ winter: { day: 30, people: 3 } });
+    expect((await t.db.get(t.worldId)).winterSet).toBeUndefined();
+    await t.host(endChapter);
+    await t.host(startChapter, { winter: 45 });
+    await t.host(callOffWinter);
+    const world = await t.db.get(t.worldId);
+    expect([world.winter, world.winterSet]).toEqual([undefined, undefined]);
   });
 
   test('while a winter is on, the board says how long and what is left, they are told how cold it is, and nothing can be worked at that the frost stops', async () => {
     const t = await board();
     const current = t.on(HOMES_CONTRACT);
-    const first = async () => (await current('Tess', read)).sections[0];
+    const first = async () => (await current('Tess', read)).sections[1];
     const morning = async (day: number) => (await t.host(setChapterDay, { day }), await t.db.patch(t.worldId, { clock: { time: (await t.db.get(t.worldId)).clock.time + 0.8 * DAY_MS } }), await t.host(startDay), await t.engineRun(), (await t.heard('Tess', HOMES_CONTRACT)).events);
     await t.host(startChapter);
     // Their CLI knows of health from now on.
     await t.heard('Tess', HOMES_CONTRACT);
     await t.host(announceWinter, { day: 45, people: 2 });
     expect([(await current('Tess', look)).me.temperature, (await current('Tess', character)).warmth, (await t.page()).world.winter]).toEqual([undefined, undefined, undefined]);
-    expect((await t.on(FEWER_REQUESTS_CONTRACT)('Tess', look)).me.temperature).toEqual({ here: 18, outside: 18, text: 'It is 18 °C here, out in the open.' });
+    expect((await t.on(FEWER_REQUESTS_CONTRACT)('Tess', look)).me.temperature).toEqual({ here: 24, outside: 24, text: 'It is 24 °C here, out in the open.' });
     expect((await morning(44)).map((e: any) => e.text)).toContain('The hard winter has come, and lasts 14 days. Out in the open it is 0 °C by day and -15 °C at night. The ground and the lake are frozen, nothing grows, and the berry bushes are bare.');
     expect(await first()).toEqual({
       kind: 'winter',
@@ -3068,13 +3111,15 @@ describe('the board (town-3fb.6)', () => {
       ],
       day: 45,
       stock: { food: 0, wood: 0, warmBeds: 0 },
+      need: { food: 50, wood: 90, warmBeds: 2 },
+      asOf: 'morning',
     });
     const me = (await current('Tess', look)).me;
     expect([me.temperature, me.needs.warmth, (await current('Tess', character)).warmth]).toEqual([{ here: 0, outside: 0, text: 'It is 0 °C here, out in the open.' }, 'warm', { state: 'warm' }]);
     // The page is sent that it is on, for the temperatures, and nothing more of it.
     expect((await t.page()).world.winter).toEqual({ day: 45, people: 2, begun: true });
     await expect(current('Tess', till)).rejects.toThrow('The ground is frozen: nothing can be tilled until the hard winter is over.');
-    expect((await morning(47)).find((e: any) => e.kind === 'timeOfDay').text).toBe("It is morning. The notice board says what this chapter's goal is. It is day 4 of the hard winter, which lasts 14 days. The notice board says what the town has left for it. Knowledge is power, and books hold knowledge.");
+    expect((await morning(47)).find((e: any) => e.kind === 'timeOfDay').text).toBe("It is morning. It is day 4 of the hard winter, which lasts 14 days. The notice board says what the town has left for it. Knowledge is power, and books hold knowledge.");
   });
 
   test('whoever died in a winter is told so whatever they try, and can come back in the next chapter, or when a host lets them; the board says who died', async () => {
@@ -3092,8 +3137,8 @@ describe('the board (town-3fb.6)', () => {
     await expect(current('Tess', read)).rejects.toThrow(gone);
     await expect(current('Tess', till)).rejects.toThrow(gone);
     const sections = async () => (await current('Theo', read)).sections;
-    expect((await sections())[0].lines.at(-1)).toBe('Died in the winter: Tess, on day 2, of the cold.');
-    expect((await sections()).find((s: any) => s.kind === 'standings').lines.join()).toContain('(died in the winter)');
+    expect((await sections())[1].lines.at(-1)).toBe('Died in the winter: Tess, on day 2, of the cold.');
+    expect((await sections())[1].dead).toEqual([{ name: 'Tess', day: 2, of: 'cold' }]);
     await t.host(letBack, { name: 'Tess' });
     await current('Tess', join);
     await t.engineRun();
@@ -3533,7 +3578,7 @@ describe('deals (town-g8u)', () => {
       const [rosa, bo] = [t.idOf('Rosa'), t.idOf('Bo')];
       const debt = { number: 1, owes: { name: 'Bo', playerId: bo }, owed: { name: 'Rosa', playerId: rosa }, what: 'flour', left: 5, by: 20, state: 'outstanding' };
       expect((await t.panels()).debts).toEqual([debt]);
-      expect((await t.panels()).board.map((s: any) => [s.kind, s.debts?.length])).toEqual([['standings', undefined], ['debts', 0]]);
+      expect((await t.panels()).board.map((s: any) => [s.kind, s.debts?.length])).toEqual([['standings', undefined]]);
       await t.leave('Bo');
       await t.host(writeBoard);
       expect((await t.panels()).debts).toEqual([{ ...debt, owes: { name: 'Bo', playerId: null } }]);
@@ -3835,7 +3880,7 @@ describe('deals (town-g8u)', () => {
       expect((await t.board('Rosa')).actions).toEqual(['read', 'collect']);
       const sections = async (name: string, contract = DEALS_CONTRACT) => (await t.on(contract)(name, read)).sections.map((s: any) => s.kind);
       expect((await t.now('Rosa', read)).sections.at(-1)).toEqual({ kind: 'kept', text: 'Kept for you: 5 flour.', lines: [], items: [{ kind: 'flour', count: 5 }] });
-      expect([await sections('Bo'), await sections('Rosa', COINS_CONTRACT)]).toEqual([['goal', 'standings', 'debts'], ['goal', 'standings']]);
+      expect([await sections('Bo'), await sections('Rosa', COINS_CONTRACT)]).toEqual([['goal', 'standings'], ['goal', 'standings']]);
       expect(await t.now('Rosa', collect, { count: 2 })).toEqual({ did: 'collected', kind: 'flour', count: 2, left: 3, holding: { kind: 'flour', count: 2 }, text: 'You collected 2 flour. Kept for you: 3 flour.' });
       expect(await t.now('Rosa', collect)).toMatchObject({ count: 3, left: 0, holding: { count: 5 }, text: 'You collected 3 flour.' });
       await t.engineRun();
@@ -4194,7 +4239,7 @@ describe('deals (town-g8u)', () => {
 
     test('written up each morning, after the coins: what is owed, by whom, by when, and what became of it (criteria 1 to 4, 7)', async () => {
       const t = await lenders(13, [5, 4]);
-      expect(await section(t)).toEqual({ kind: 'debts', text: 'Debts as of the start of the chapter:', lines: ['No debts this chapter.'], asOf: 'start', debts: [] });
+      expect(await section(t)).toBeUndefined();
       await t.host(setCoins, { name: 'Bo', coins: 90 });
       const owes = (from: string, to: string, count: number, what: string, by: number) => t.deal(from, to, [{ what, count, by }], []);
       await owes('Bo', 'Rosa', 5, 'flour', 20); // 1
@@ -4206,7 +4251,7 @@ describe('deals (town-g8u)', () => {
       const paying = async (debt: number, count?: number) => (await t.now('Bo', pay, { debt, count }), await t.engineRun());
       await paying(2, 4);
       // The board is as of the morning.
-      expect((await section(t)).lines).toEqual(['No debts this chapter.']);
+      expect(await section(t)).toBeUndefined();
       await t.mornings();
       expect((await section(t)).lines).toEqual([
         '3. Bo owes Rosa 5 flour by day 14.',
@@ -4256,7 +4301,7 @@ describe('deals (town-g8u)', () => {
       expect(await section(t)).toMatchObject({ ...ended, lines });
       expect((await t.on(COINS_CONTRACT)('Rosa', read)).sections.map((s: any) => s.kind)).toEqual(['standings']);
       await t.host(startChapter, { score: 'coins' });
-      expect((await section(t)).lines).toEqual(['No debts this chapter.']);
+      expect(await section(t)).toBeUndefined();
     });
 
     test('a board, a world and characters stored before there were debts are read as they are, and go on from there', async () => {
@@ -4266,7 +4311,7 @@ describe('deals (town-g8u)', () => {
       expect(t.rows('boards')[0]).not.toHaveProperty('debts');
       // Players who were in the town as it was deployed: they are told of debts from their next listen on.
       await t.db.patch(t.worldId, { players: world.players.map(({ knowsDebts: _, ...p }: any) => p) });
-      expect((await section(t)).lines).toEqual(['No debts this chapter.']);
+      expect(await section(t)).toBeUndefined();
       expect((await t.now('Rosa', look)).me).not.toHaveProperty('debts');
       // An offer from before a day could be named.
       const [rosa, bo] = world.players.map((p: any) => p.id);

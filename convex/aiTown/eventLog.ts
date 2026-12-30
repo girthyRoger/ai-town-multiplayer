@@ -49,7 +49,7 @@ import { loadMap } from './loadMap';
 import { toolBrokeText, toolWornText } from './belt';
 import { Lapsed, MOVED_ASIDE, builtText, lapsedText } from './builds';
 import { TREE_GREW } from './trees';
-import { ChapterTold, chapterDay, chapterText } from './chapter';
+import { ChapterTold, chapterDay, chapterText, countsText } from './chapter';
 import type { Waiting } from './board';
 import type { DebtChange, DebtNews, DebtState, DebtTerms } from './debt';
 import type { DebtSide } from './debts';
@@ -721,7 +721,7 @@ type Named = { playerId: string; name: string };
 /** Said each morning of a chapter. It names no book, building or step: what to do is theirs to find (town-eno.38). */
 const lookAround = ({ look, winter, winterDay }: { look?: true; winter?: number; winterDay?: number }, contract: string | undefined) =>
   look && knows(contract, COINS_CONTRACT)
-    ? ["The notice board says what this chapter's goal is.", ...(winter !== undefined && knows(contract, HOMES_CONTRACT) ? [winterOnBoard(winter)] : []), ...(winterDay !== undefined ? [winterOnToday(winterDay)] : []), ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
+    ? [winterDay !== undefined ? winterOnToday(winterDay) : winter !== undefined && knows(contract, HOMES_CONTRACT) ? winterOnBoard(winter) : "The notice board has the town's news.", ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
     : [];
 
 /**
@@ -865,8 +865,10 @@ function chapterOnce(events: PlayerEvent[]): PlayerEvent[] {
   const since = events.map((e) => e.kind === 'chapter' && (e.what === 'began' || e.what === 'ended')).lastIndexOf(true);
   const told = events.map((e, i) => {
     if (i !== entered || away >= entered || away <= since) return e;
-    const { day, days, score } = e as unknown as { day: number; days: number; score?: 'goodDays' };
-    return { ...e, beganAway: true, text: chapterText({ what: 'running', day, days, score, onEntering: true, beganAway: true }) };
+    const { day, days } = e as unknown as { day: number; days: number };
+    // The rule is in the text of one that is won by coins alone.
+    const score = String(e.text).includes(countsText({})) ? {} : { score: 'goodDays' as const };
+    return { ...e, beganAway: true, text: chapterText({ what: 'running', day, days, ...score, onEntering: true, beganAway: true }) };
   });
   return told.filter((e, i) => i >= entered || e.kind !== 'chapter' || e.what === 'ended');
 }
@@ -1423,8 +1425,11 @@ export function tellEvent(
       return { ...base, ...told, ...(by === undefined ? {} : { with: { name: by } }), text: putAwayText(data) };
     }
     case 'chapter': {
-      const { kind: _, playerId: __, ...told } = data;
-      return { ...base, ...told, text: chapterText(data) };
+      const { day, days, what, coins, onEntering, beganAway, missed } = { day: undefined, days: undefined, coins: undefined, onEntering: undefined, beganAway: undefined, missed: undefined, ...data };
+      // Nothing of good days, which are counted all the same.
+      const byCoins = !('goodDays' in data) || data.goodDays === undefined;
+      const told = { what, day, days, ...(byCoins ? { coins } : {}), onEntering, beganAway, missed };
+      return { ...base, ...Object.fromEntries(Object.entries(told).filter(([, value]) => value !== undefined)), text: chapterText(data) };
     }
     case 'storeSpoiled':
       return { ...base, store: data.store, what: data.what, count: data.count, text: (data.store === COUNTER ? counterSpoiledText : spoiledText)(data.what, data.count) };

@@ -236,15 +236,15 @@ describe('a chapter won by good days (town-3fb.17)', () => {
     expect(goodDaysOf(time)).toBe(10);
   });
 
-  test('its rule is told as it begins, and at its end each is told theirs; nothing is counted after it, or in one won by coins (criteria 10, 11, 14)', () => {
+  test('nobody is told of good days, as it begins or at its end (town-eno.42); nothing is counted after it, or in one won by coins (criteria 10, 11, 14)', () => {
     const t = started();
-    expect(t.told()[0]).toEqual(['p:1', 'A chapter has begun. It lasts 168 days. What counts is the good days you have by its end: a day content is one, a day happy is two.']);
+    expect(t.told()[0]).toEqual(['p:1', 'A chapter has begun. It lasts 168 days.']);
     t.p('p:1').goodTime = 214.4 * DAY_MS;
     t.p('p:3').goodTime = DAY_MS;
     t.input('endChapter');
     const said = t.told();
-    expect(said[0]).toEqual(['p:1', 'The chapter has ended. You had 214 good days.']);
-    expect(said[2]).toEqual(['p:3', 'The chapter has ended. You had 1 good day.']);
+    expect(said[0]).toEqual(['p:1', 'The chapter has ended.']);
+    expect(said[2]).toEqual(['p:3', 'The chapter has ended.']);
     const before = t.days();
     t.pass(DAY_MS / 4);
     expect(t.days()).toEqual(before);
@@ -295,21 +295,20 @@ describe('a chapter won by good days (town-3fb.17)', () => {
     const [time, said] = join();
     expect(time).toBe(0);
     expect(said).toEqual([
-      'The chapter has ended while you were away. You had 0 good days.',
-      expect.stringMatching(/^A chapter began while you were away\. .* What counts is the good days you have by its end/),
+      'The chapter has ended while you were away.',
+      'A chapter began while you were away. It lasts 168 days, and this is day 1.',
     ]);
   });
 
-  test('the board has the good days of everyone, there or away, equal ones sharing a place, and nobody’s coins (criteria 8, 11)', () => {
+  test('everyone’s good days are counted, there or away, equal ones sharing a place, but the board tells the day alone: neither those, the goal nor coins', () => {
     const t = started();
     const { chapterNow } = t.game.world;
     const saved = (name: string, goodTime: number, id = chapterNow.state === 'none' ? 0 : chapterNow.id) => ({ _id: name, name, coins: 50, goodTime, chapter: { id }, hunger: {} });
     const held = [{ character: 'Ann', coins: 90, goodTime: 3.9 * DAY_MS }];
     const rows = standings([saved('Ann', 0), saved('Bo', 3.2 * DAY_MS), saved('Cy', 9 * DAY_MS), saved('Old', 99 * DAY_MS, 1)], held, chapterNow);
     expect(rows).toEqual([{ place: 1, name: 'Cy', goodDays: 9 }, { place: 2, name: 'Ann', goodDays: 3 }, { place: 2, name: 'Bo', goodDays: 3 }]);
-    const [goal, section] = boardSections({ board: { asOf: 'morning', standings: rows }, chapter: chapterNow, clock: t.game.world.clock, notices: [], posts: [], counters: [] }, '0.4.10');
-    expect([goal.text, ...goal.lines]).toEqual(['The goal of this chapter:', 'What counts is the good days you have by its end: a day content is one, a day happy is two.']);
-    expect([section.text, ...section.lines]).toEqual(['Day 1 of 168. Good days as of this morning:', '1. Cy: 9 good days', '2. Ann: 3 good days', '2. Bo: 3 good days']);
+    const sections = boardSections({ board: { asOf: 'morning', standings: rows }, chapter: chapterNow, clock: t.game.world.clock, notices: [], posts: [], counters: [] }, '0.4.10');
+    expect(sections).toEqual([{ kind: 'day', text: 'Day 1 of 168 of the chapter.', lines: [], day: 1, days: 168 }]);
     // What was paid in this chapter to one who left in an earlier one brings no good days of that one with it.
     expect(withWaiting([saved('Old', 99 * DAY_MS, 1)], [{ character: 'Old', chapter: (chapterNow as any).id, coins: 2 }])[0]).toMatchObject({ coins: 2, goodTime: undefined });
   });

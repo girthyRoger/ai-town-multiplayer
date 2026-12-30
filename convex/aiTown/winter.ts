@@ -25,6 +25,7 @@ import { WORN_OUT } from './wear';
 const causeValidator = v.union(v.literal('cold'), v.literal('hunger'), v.literal('both'));
 // Who died in it: on which day of the chapter, and of what.
 const deadValidator = v.object({ character: v.string(), name: v.string(), day: v.number(), of: causeValidator });
+type Dead = Pick<Infer<typeof deadValidator>, 'name' | 'day' | 'of'>;
 /**
  * `day`: of the chapter, on which it comes; `people`: how many the town is to see through it; `was`: the day it was first announced for, if it has been moved.
  * `begun`: it has come; `over`: and gone, or was called off (`isCold`, cold.ts).
@@ -76,6 +77,12 @@ export const needed = ({ people }: Partial<Winter> & Pick<Winter, 'people'>, day
   wood: upToTen(days * (people * LOGS_A_NIGHT + LOGS_BY_DAY)),
   warmBeds: people,
 });
+
+/** And from its day `day` on, today with it, for those who have not died; undefined: nobody is left. */
+export function neededFrom({ people, dead = [] }: Winter, day: number): Stock | undefined {
+  const left = Math.max(0, people - dead.length);
+  return left ? needed({ people: left }, WINTER_DAYS - day + 1) : undefined;
+}
 
 // ---------------------------------------------------------------------------
 // What there is
@@ -130,25 +137,23 @@ const days = (ms: number) => `${ms / DAY_MS} days`;
 /** How long each crop takes: "wheat 7 days, potatoes 4 days". */
 const ripening = Object.values(CROPS).map(({ names, ripensMs }) => `${names[names.length - 1]} ${days(ripensMs)}`).join(', ');
 
-const STOPS = 'While it lasts nothing grows and nothing can be sown, the lake is frozen and nobody can fish, and the berry bushes are bare. Ripe crops can still be harvested, and trees felled.';
-const KILLS = 'The cold can kill, and so can hunger. Whoever dies in the winter is gone until the next chapter.';
+export const STOPS = 'While it lasts nothing grows and nothing can be sown, the lake is frozen and nobody can fish, and the berry bushes are bare. Ripe crops can still be harvested, and trees felled.';
+export const KILLS = 'The cold can kill, and so can hunger. Whoever dies in the winter is gone until the next chapter.';
 const hasText = (stock: Stock, asOf: string) => `The town has, as of ${asOf}: ${stock.food} food, ${stock.wood} firewood, ${stock.warmBeds} warm ${stock.warmBeds === 1 ? 'bed' : 'beds'}.`;
 const COUNTS = `Food counts meals, and wheat, flour, ${some('potato')}, ${some('pumpkin')} and fish as one meal each.`;
-const deadText = (dead: NonNullable<Winter['dead']>) => `Died in the winter: ${dead.map(({ name, day, of }) => `${name}, on day ${day}, ${OF[of]}`).join('; ')}.`;
+export const deadText = (dead: Dead[]) => `Died in the winter: ${dead.map(({ name, day, of }) => `${name}, on day ${day}, ${OF[of]}`).join('; ')}.`;
 
 /** While it is on, `day` days into it. */
 export function winterOnTexts(winter: Winter, day: number, stock: Stock | undefined, asOf: string): { text: string; lines: string[] } {
-  const left = WINTER_DAYS - day + 1;
   const dead = winter.dead ?? [];
-  const people = Math.max(0, winter.people - dead.length);
-  const need = needed({ people }, left);
+  const need = neededFrom(winter, day);
   return {
     text: `The hard winter: day ${day} of ${WINTER_DAYS}. It ends on the morning of day ${winter.day + WINTER_DAYS}.`,
     lines: [
       STOPS,
       KILLS,
       ...(stock ? [hasText(stock, asOf)] : []),
-      ...(people ? [`${people} ${people === 1 ? 'person needs' : 'people need'}, for the days left with today: ${need.food} food, ${need.wood} firewood, a warm bed each.`] : []),
+      ...(need ? [`${need.warmBeds} ${need.warmBeds === 1 ? 'person needs' : 'people need'}, for the days left with today: ${need.food} food, ${need.wood} firewood, a warm bed each.`] : []),
       COUNTS,
       ...(dead.length ? [deadText(dead)] : []),
     ],
@@ -175,7 +180,7 @@ export function winterTexts(winter: Winter, stock: Stock | undefined, asOf: stri
 }
 
 /** What the morning's pointer to the board says of it. */
-export const winterOnBoard = (day: number) => `It also says what the hard winter that comes on day ${day} will bring, and what the town will need.`;
+export const winterOnBoard = (day: number) => `The notice board says what the hard winter that comes on day ${day} will bring, and what the town will need.`;
 /** And while it is on. */
 export const winterOnToday = (day: number) => `It is day ${day} of the hard winter, which lasts ${WINTER_DAYS} days. The notice board says what the town has left for it.`;
 

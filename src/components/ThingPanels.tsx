@@ -24,13 +24,16 @@ import { CROPS, Planted, growingOver, isBare, stageOf, waits } from '../../conve
 import { STACK_KINDS, WOOD, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
 import { isShelter, strawOf } from '../../convex/aiTown/shelter.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
+import { HOUSE_WOOD, isRunDown, woodWanted } from '../../convex/aiTown/publicHouse.ts';
 import { WORN_OUT } from '../../convex/aiTown/wear.ts';
+import { KILLS, STOPS, deadText } from '../../convex/aiTown/winter.ts';
+import type { WinterSection } from '../../convex/aiTown/board.ts';
 import { buildingStage, isBuilding, materialsOf, ownerOf } from '../buildings.ts';
 import { shelvesOn } from '../counters.ts';
 import { PanelPart, panelOf } from '../panels.ts';
 import { CROP_PICTURES } from '../pictures.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
-import { Bar, Coins, Face, Frame, Inset, Label, Slot, Socket, Steps } from './Panel.tsx';
+import { Bar, Coins, Face, Frame, Inset, Label, Slot, Socket, Steps, Under } from './Panel.tsx';
 
 // What a tap on a thing in the town, or on a field, opens (town-3fb.9, town-8lk.17). For watching only: nothing in them buys,
 // sells or takes. A line in one says only what shows nowhere else: not in the picture on the map, the title, or another row.
@@ -212,17 +215,20 @@ function Wares({ game }: Props) {
   const wares = game.world.merchant?.visit?.wares;
   if (!wares) return null;
   return (
-    <Inset className="flex flex-col gap-2">
-      {wares.map(({ kind, price, left }) => (
-        <div key={kind} className="flex gap-3 items-center">
-          <Slot kind={kind} count={left} />
-          <div className="flex flex-grow justify-between items-center min-w-0 text-lg leading-tight">
-            {capital(kind)}
-            {left ? <Coins count={price} /> : <span className="text-sm text-brown-200">Sold out</span>}
+    <>
+      <Under>visiting merchant</Under>
+      <Inset className="flex flex-col gap-2">
+        {wares.map(({ kind, price, left }) => (
+          <div key={kind} className="flex gap-3 items-center">
+            <Slot kind={kind} count={left} />
+            <div className="flex flex-grow justify-between items-center min-w-0 text-lg leading-tight">
+              {capital(kind)}
+              {left ? <Coins count={price} /> : <span className="text-sm text-brown-200">Sold out</span>}
+            </div>
           </div>
-        </div>
-      ))}
-    </Inset>
+        ))}
+      </Inset>
+    </>
   );
 }
 
@@ -313,6 +319,17 @@ function Wear({ thing: { id }, game }: Props) {
   return (
     <Inset label="Condition">
       <Bar part={WORN_OUT - wear} whole={WORN_OUT} />
+    </Inset>
+  );
+}
+
+/** The public house, which is not a thing of its own but while it is run-down (publicHouse.ts): its condition, and what that means. */
+export function PublicHousePanel({ game: { world } }: { game: ServerGame }) {
+  const wanted = woodWanted(world.things);
+  return (
+    <Inset label="Condition">
+      <Bar part={HOUSE_WOOD - wanted} whole={HOUSE_WOOD} />
+      <p className="mt-2">{isRunDown(world.things) ? `Run-down: it holds no heat. ${wanted} of ${HOUSE_WOOD} wood still wanted.` : 'In good repair: warmer while its stove is lit.'}</p>
     </Inset>
   );
 }
@@ -485,23 +502,67 @@ function Goods({ goods }: { goods: Good[] }) {
 
 const WRITTEN_UP = { morning: 'as of this morning', start: 'as of the start of the chapter', end: "at the chapter's end", now: 'as of earlier today' };
 
-// As it is written up, so as characters read it: the coins or good days on it may be older than those on a sheet.
+const WINTER_STOCK = [
+  ['food', 'Food, in meals'],
+  ['wood', 'Firewood'],
+  ['warmBeds', 'Warm beds'],
+] as const;
+
+/** The hard winter (town-eno.39): what the town has of what it needs, and what the winter does. How to get ready is on the board that characters read. */
+function WinterPaper({ section: { text, lines, stock, need, asOf, dead } }: { section: WinterSection }) {
+  return (
+    <div className="ui-paper">
+      <h3>The hard winter</h3>
+      <p>{text}</p>
+      {need && stock && asOf && (
+        <div className="my-2">
+          {WINTER_STOCK.map(([what, name]) => (
+            <div key={what} className="flex justify-between items-center gap-2 py-0.5">
+              {name}
+              <span className="whitespace-nowrap">
+                <b className="font-display text-2xl leading-none font-normal">{stock[what]}</b> of {need[what]}
+              </span>
+            </div>
+          ))}
+          <p className="text-center text-sm mt-1">{WRITTEN_UP[asOf]}</p>
+        </div>
+      )}
+      {(need ? [STOPS, KILLS, ...(dead ? [deadText(dead)] : [])] : lines).map((line) => (
+        <p key={line} className="mt-1 break-words">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+// As it is written up, so as characters read it: the coins on it may be older than those on a sheet.
 function Board({ worldId }: Props) {
   const market = useSteadyQuery(api.world.market, { worldId });
   if (!market) return null;
   return (
     <>
       {market.board.map((section) =>
-        section.kind === 'standings' ? (
+        section.kind === 'day' ? (
+          <div key="day" className="ui-paper">
+            <h3 className="!mb-0">{section.day ? `Day ${section.day} of ${section.days}` : section.text}</h3>
+          </div>
+        ) : section.kind === 'winter' ? (
+          <WinterPaper key="winter" section={section} />
+        ) : section.kind === 'publicHouse' ? (
+          <div key="publicHouse" className="ui-paper">
+            <h3>Public house</h3>
+            <p>{section.text}</p>
+          </div>
+        ) : section.kind === 'standings' ? (
           <div key="standings" className="ui-paper">
-            <h3>{section.day ? `Day ${section.day} of ${section.days}` : section.byGoodDays ? 'Good days' : 'Coins'}</h3>
-            {section.day && section.byGoodDays && <p className="text-right text-sm">Good days</p>}
+            <h3>{section.day ? `Day ${section.day} of ${section.days}` : 'Coins'}</h3>
             {section.standings.map((s) => (
               <div key={s.name} className="flex justify-between items-center gap-2 py-0.5">
                 <span className="truncate">
                   {s.place}. {s.name}
                 </span>
-                {'goodDays' in s ? <span className="font-display text-2xl leading-none">{s.goodDays}</span> : <Coins count={s.coins} />}
+                {'coins' in s && <Coins count={s.coins} />}
               </div>
             ))}
             <p className="text-center text-sm mt-1">{section.asOf ? WRITTEN_UP[section.asOf] : 'Nothing is written up yet.'}</p>
@@ -544,7 +605,6 @@ function Board({ worldId }: Props) {
         ) : (
           <div key="debts" className="ui-paper">
             <h3>Debts</h3>
-            {section.debts.length === 0 && <p className="text-center text-sm">{section.lines[0]}</p>}
             {section.debts.map((d) => (
               <p key={d.number} className={d.state === 'overdue' || d.state === 'unpaid' ? 'ui-late' : undefined}>
                 {boardDebtText(d)}

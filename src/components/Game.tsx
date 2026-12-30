@@ -6,7 +6,7 @@ import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex } from 'convex/react';
 import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
 import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, CharacterTrade, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
-import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
+import { FieldOwner, FieldPanel, ThingPanel, PublicHousePanel } from './ThingPanels.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
 import { followed, opensPanel, showing, titleOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
@@ -103,16 +103,18 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
     ? game.playerDescriptions.get(selectedId)?.name ?? 'Someone'
     : selectedThing
       ? titleOf(selectedThing, game.world.placed, game.worldMap.places)
-      : selectedField && 'Field';
+      : selectedElement?.kind === 'publicHouse'
+        ? 'Public house'
+        : selectedField && 'Field';
   const close = () => setSelectedElement(undefined);
-  const panel = selectedThing ? <ThingPanel thing={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
+  const panel = selectedThing ? <ThingPanel thing={selectedThing} worldId={worldId} game={game} /> : selectedElement?.kind === 'publicHouse' ? <PublicHousePanel game={game} /> : selectedField && <FieldPanel field={selectedField} />;
   // What a panel shows is of one thing or tab, and so is an error in it.
   const guarded = (of: string, shown: ReactNode) => (
     <Boundary key={of} of={`A panel, ${of}`} instead={<p className="ui-inset">This can't be shown just now. It is tried again in a few seconds.</p>}>
       {shown}
     </Boundary>
   );
-  const openId = selectedId ?? selectedThing?.id ?? 'field';
+  const openId = selectedId ?? selectedThing?.id ?? selectedElement?.kind ?? 'field';
   const tabShown = (newestLast?: boolean) =>
     selectedId && guarded(tab, <CharacterTab tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} newestLast={newestLast} />);
   const room = game.worldMap.areas.find((a) => a.id === viewing);
@@ -209,7 +211,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
       )}
       {title && phone && (
         <BottomSheet
-          key={selectedId ?? selectedThing?.id ?? 'field'}
+          key={openId}
           fit={!selectedId}
           top={
             <div className="flex flex-col gap-3">

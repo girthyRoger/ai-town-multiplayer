@@ -10,6 +10,7 @@ import { FIRE_PIT, STOVE } from './fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import { isFurniture, newPieces, isBed, isBetter, isChest } from './furniture';
 import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
+import { RUN_DOWN_HOUSE } from './publicHouse';
 import { FISHING_SPOT, STUMP, TREE } from './reach';
 import { SEATING_KINDS, isSeating } from './seating';
 import { knowsStack } from './stacks';
@@ -33,6 +34,7 @@ export const TOLD: Record<string, { since: string; before?: string }> = {
   [BUILDING_SITE]: { since: TOOLS_CONTRACT },
   [STOVE]: { since: NEW_TOWN_CONTRACT, before: FIRE_PIT },
   [TOWN_MAP]: { since: NEW_TOWN_CONTRACT },
+  [RUN_DOWN_HOUSE]: { since: HOMES_CONTRACT },
   smithy: { since: SMITHY_CONTRACT },
   [FURNACE]: { since: SMITHY_CONTRACT },
   [ANVIL]: { since: SMITHY_CONTRACT },

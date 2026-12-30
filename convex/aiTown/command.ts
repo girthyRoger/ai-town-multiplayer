@@ -64,6 +64,8 @@ export type Town = {
     merchant?: Merchant;
     /** The hard winter announced (winter.ts). */
     winter?: Winter;
+    /** The day of one that is still to be announced (`World.moveClock`). */
+    winterSet?: number;
   };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;
