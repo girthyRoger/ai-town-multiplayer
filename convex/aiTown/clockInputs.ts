@@ -9,6 +9,8 @@ import { townOf } from './command';
 import { permissionsOver } from './permissions';
 import { newDay } from './morning';
 import { announced } from './winter';
+import { endWinter } from './winterWork';
+import { isCold } from './cold';
 import type { NewDay } from './world';
 
 export const clockInputs = {
@@ -86,11 +88,17 @@ export const clockInputs = {
   announceWinter: inputHandler({
     args: { day: v.number(), people: v.number() },
     handler: (game, _now, winter) => {
-      game.world.winter = announced(winter, game.world.winterComing);
+      const before = game.world.winter;
+      game.world.winter = announced(winter, before);
       if (!game.world.winterComing) {
-        delete game.world.winter;
+        game.world.winter = before;
         throw new Error(`No winter can come on day ${winter.day}`);
       }
+      // One that is on is over for now.
+      const coming = game.world.winter;
+      game.world.winter = before;
+      endWinter(game, winter.day);
+      game.world.winter = coming;
       game.writeBoard('now');
       return null;
     },
@@ -98,7 +106,9 @@ export const clockInputs = {
   callOffWinter: inputHandler({
     args: {},
     handler: (game) => {
-      delete game.world.winter;
+      if (isCold(game.world.winter)) endWinter(game);
+      else if (!game.world.winter?.dead) delete game.world.winter;
+      else game.world.winter.over = true;
       return null;
     },
   }),

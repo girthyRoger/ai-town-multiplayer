@@ -74,7 +74,8 @@ import { Takings, withTakings } from './takings';
 import { takingsText } from './takingsWords';
 import { Withered, witheredText } from './withered';
 import { newTradeText } from './practice';
-import { winterOnBoard } from './winter';
+import { WinterNews, winterNewsText, winterOnBoard, winterOnToday } from './winter';
+import { Cause, WarmthState, warmthText } from './cold';
 import { Trade, WORKS, WorkKind } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
@@ -252,15 +253,18 @@ export type EventData =
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
   // where to sleep instead. Only the ground rests a sleeper less than fully. `spirits`: the mood they fell
   // asleep in, which changed how fast they rested (workSpeed.ts).
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind; look?: true; winter?: number }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind; look?: true; winter?: number; winterDay?: number }
   // `look`, here and on waking: the first they are told of a morning of a chapter, so they are pointed to the board (town-eno.38).
-  // `winter`: the day of the one that the board announces (winter.ts).
-  | { kind: 'timeOfDay'; phase: PhaseId; look?: true; winter?: number }
+  // `winter`: the day of the one that the board announces (winter.ts); `winterDay`: which day of it this is.
+  | { kind: 'timeOfDay'; phase: PhaseId; look?: true; winter?: number; winterDay?: number }
+  // In a hard winter: how warm they are is told in another word now (cold.ts), and what everyone is told of it.
+  | { kind: 'warmth'; playerId: string; state: WarmthState; was: WarmthState }
+  | ({ kind: 'winterNews' } & WinterNews)
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
   // `belt`: the tools that were on their belt, by kind, which lie there too (town-p59.6).
-  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean; /** What they are used to still (town-eno.20). */ used?: UsedTo }
+  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean; /** What they are used to still (town-eno.20). */ used?: UsedTo; /** What of; absent: hunger. */ of?: Cause; /** They are out of the town until the next chapter. */ gone?: true }
   | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number; spot?: Point }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
@@ -715,9 +719,9 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
 type Named = { playerId: string; name: string };
 
 /** Said each morning of a chapter. It names no book, building or step: what to do is theirs to find (town-eno.38). */
-const lookAround = ({ look, winter }: { look?: true; winter?: number }, contract: string | undefined) =>
+const lookAround = ({ look, winter, winterDay }: { look?: true; winter?: number; winterDay?: number }, contract: string | undefined) =>
   look && knows(contract, COINS_CONTRACT)
-    ? ["The notice board says what this chapter's goal is.", ...(winter !== undefined && knows(contract, HOMES_CONTRACT) ? [winterOnBoard(winter)] : []), ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
+    ? ["The notice board says what this chapter's goal is.", ...(winter !== undefined && knows(contract, HOMES_CONTRACT) ? [winterOnBoard(winter)] : []), ...(winterDay !== undefined ? [winterOnToday(winterDay)] : []), ...(knows(contract, ECONOMY_CONTRACT) ? ['Knowledge is power, and books hold knowledge.'] : [])]
     : [];
 
 /**
@@ -749,7 +753,7 @@ const SINCE_HIRING = ['allowed', 'job', 'putAway'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown'];
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown', 'warmth', 'winterNews'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -1162,11 +1166,17 @@ export function tellEvent(
       };
     case 'health':
       return { ...base, state: data.state, was: data.was, text: healthText(data.state, data.was) };
+    case 'warmth':
+      return { ...base, state: data.state, was: data.was, text: warmthText(data.state, data.was) };
+    case 'winterNews': {
+      const { kind: _, ...news } = data;
+      return { ...base, ...news, text: winterNewsText(data) };
+    }
     case 'died': {
       const { at: position, coins, talking } = data;
       const drop = dropping(data.dropped);
       const belt = knows(tell.contract, TOOLS_CONTRACT) ? data.belt : undefined;
-      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(belt ? { belt } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText, belt, knows(tell.contract, USED_TO_CONTRACT) ? data.used : undefined) };
+      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(belt ? { belt } : {}), ...(talking ? { talking } : {}), ...(data.of ? { of: data.of } : {}), ...(data.gone ? { gone: data.gone } : {}), text: diedText(data, drop?.droppedText, belt, knows(tell.contract, USED_TO_CONTRACT) ? data.used : undefined) };
     }
     case 'deathSeen': {
       const who = named(data.other);
@@ -1191,7 +1201,9 @@ export function tellEvent(
         // How fast the rest came goes with how rested they are, before the time of day.
         ...withMood(
           [
-            data.reason !== 'rested'
+            data.reason === 'cold'
+              ? 'The cold wakes you.'
+              : data.reason !== 'rested'
               ? 'Hunger wakes you: you are starving.'
               : data.half
                 ? 'You wake up, only half rested due to sleeping on the ground.'

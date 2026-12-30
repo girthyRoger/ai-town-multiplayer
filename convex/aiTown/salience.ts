@@ -81,6 +81,7 @@ export const INTENSITY: Record<string, number> = {
   hunger: 0.5,
   social: 0.5,
   energy: 0.5,
+  warmth: 0.5,
   // Mood going down (town-eno.1); going up wakes nobody (intensityOf).
   mood: 0.5,
   // A feeling that lowers it starting (town-eno.5); one that lifts it wakes nobody either.
@@ -152,6 +153,8 @@ export function proximityAt(d: number): number {
 /** A need band that is critical (starving, very lonely) is a guaranteed break-through, and so are weak and dying (town-0jt.1). */
 const critical = (data: EventData) =>
   (data.kind === 'health' && data.state !== 'healthy') ||
+  (data.kind === 'warmth' && (data.state === 'freezing' || data.was === 'warm')) ||
+  data.kind === 'winterNews' ||
   (data.kind === 'hunger' || data.kind === 'social' || data.kind === 'energy') && CRITICAL_WORDS.has(data.state);
 
 /** A chapter beginning or ending, or told of on coming in, wakes whoever is told (town-3fb.1, town-3fb.7). */
@@ -167,6 +170,8 @@ export function intensityOf(data: EventData): number {
   if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
+  // Warm again wakes whoever does little, as they may be waiting for it; only less cold wakes nobody.
+  if (data.kind === 'warmth' && data.state !== 'warm') return 0;
   if (data.kind === 'health' || data.kind === 'usedTo' || data.kind === 'practice') return 0;
   if (data.kind === 'treat' && (data.what === 'gave' || (data.what === 'tea' && !data.by))) return 0;
   // It is told with whatever comes next, all of it together.
@@ -223,6 +228,8 @@ const OWN = new Set([
   'social',
   'energy',
   'health',
+  'warmth',
+  'winterNews',
   'died',
   'mood',
   'usedTo',

@@ -29,11 +29,14 @@ export const PHASES: readonly PhaseDef[] = [
 export const DAY_MS = PHASES.reduce((sum, p) => sum + p.ms, 0);
 
 // `time`: game time since the start of the first morning. A world from before the clock starts
-// at 0, as a new one does.
-export const clockValidator = v.object({ time: v.number() });
+// at 0, as a new one does. `still`: how much of that time the soil stood still, frozen (cold.ts).
+export const clockValidator = v.object({ time: v.number(), still: v.optional(v.number()) });
 export type Clock = Infer<typeof clockValidator>;
 
 export const newClock = (): Clock => ({ time: 0 });
+
+/** The time that has gone by for the soil and what grows in it, by which its rows are dated (asOf.ts). */
+export const soilTime = (clock: Clock | undefined) => (clock?.time ?? 0) - (clock?.still ?? 0);
 
 export type TimeOfDay = {
   phase: PhaseId;

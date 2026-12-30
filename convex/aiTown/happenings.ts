@@ -305,15 +305,16 @@ const FOLLOWS: Follows = {
   },
   // Who died is told first, and those who saw it; then what it ended is over, for them and for the others in it. They
   // are the same player as before, already somewhere else.
-  died: (game, { playerId, now, from, was: { eating, ...worked }, dropped, lay, belt, coins, seat, used }) => {
+  died: (game, { playerId, now, from, was: { eating, ...worked }, dropped, lay, belt, coins, seat, used, of, gone }) => {
     const player = playerOf(game, playerId)!;
     game.died.add(playerId);
     const talking = !!game.world.activeConversation(player.id);
     const { position, human } = player;
-    game.recordEvent({ kind: 'died', playerId, coins, at: position, ...(dropped ? { dropped } : {}), ...(belt ? { belt: belt.flatMap(({ kind, count }) => Array<string>(count).fill(kind)) } : {}), ...(talking ? { talking } : {}), ...(used ? { used } : {}) }, [playerId]);
+    game.recordEvent({ kind: 'died', playerId, coins, at: position, ...(dropped ? { dropped } : {}), ...(belt ? { belt: belt.flatMap(({ kind, count }) => Array<string>(count).fill(kind)) } : {}), ...(talking ? { talking } : {}), ...(used ? { used } : {}), ...(of === 'hunger' ? {} : { of }), ...(gone ? { gone } : {}) }, [playerId]);
     if (human) game.log({ kind: 'death', playerId, character: human, coins, ...(dropped ? { what: dropped.kind, count: dropped.count } : {}) });
     for (const viewer of game.world.players.values()) {
-      if (viewer.id === playerId || !viewer.human || viewer.outCold || !sameArea(viewer, from) || !canSeePlayer(viewer.position, from.position)) continue;
+      // Everyone is told of one in a hard winter (winterWork.ts).
+      if (gone || viewer.id === playerId || !viewer.human || viewer.outCold || !sameArea(viewer, from) || !canSeePlayer(viewer.position, from.position)) continue;
       game.recordEvent({ kind: 'deathSeen', viewer: viewer.id, other: playerId, ...seenFrom(viewer.position, from.position) }, [viewer.id]);
     }
     if (eating) player.tellAte(game, eating, 'died');

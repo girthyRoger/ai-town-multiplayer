@@ -38,6 +38,8 @@ export type Actor = {
   tilling?: Tilling;
   farming?: Farming;
   crafting?: Crafting;
+  /** How warm they are, while a hard winter is on (cold.ts); absent: warm. */
+  warmth?: { value: number; level?: number };
   /** Of a CLI player: how full they are. */
   hunger?: { value?: number };
   /** What they set out to do, and why. */
