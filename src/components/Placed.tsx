@@ -8,8 +8,9 @@ import { TABLE } from '../../convex/aiTown/furniture.ts';
 import type { Placed as PlacedThing } from '../../convex/aiTown/placed.ts';
 import { strawOf } from '../../convex/aiTown/shelter.ts';
 import type { ThingState } from '../../convex/aiTown/things.ts';
+import { PUBLIC_HOUSE_ID, isRunDown } from '../../convex/aiTown/publicHouse.ts';
 import type { WorldMap } from '../../convex/aiTown/worldMap.ts';
-import { PUBLIC_HOUSE, buildingStage, facingOf, isBuilding, isRunDown } from '../buildings.ts';
+import { buildingStage, facingOf, isBuilding } from '../buildings.ts';
 import { cut } from '../cut.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { BuildingStage, Drawn, FIRE_PICTURES, LIGHTS, STRAW_IN_LEAN_TO, THING_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
@@ -133,10 +134,10 @@ type Props = { map: WorldMap; placed: ReadonlyMap<string, PlacedThing>; states: 
 
 /** All of it in one area: a room's id, or undefined for the town. The nearer is over the further. */
 export function Placed({ map: { things, places, tileDim }, placed, states, area, winter }: Props) {
-  const publicHouse = area === undefined ? places.find((p) => p.id === PUBLIC_HOUSE) : undefined;
+  const publicHouse = area === undefined ? places.find((p) => p.id === PUBLIC_HOUSE_ID) : undefined;
   return (
     <Container>
-      {publicHouse && <PublicHouse cells={publicHouse.cells} runDown={isRunDown(states, things)} tileDim={tileDim} winter={winter} />}
+      {publicHouse && <PublicHouse cells={publicHouse.cells} runDown={isRunDown(states)} tileDim={tileDim} winter={winter} />}
       {things
         .filter((t) => t.area === area && t.kind !== TABLE)
         .map(({ id, kind, cells: [[x, y]] }): Standing => placed.get(id) ?? { id, kind, x, y })
@@ -157,7 +158,7 @@ function PublicHouse({ cells, runDown, tileDim, winter }: { cells: Cells; runDow
   const [left, top] = [Math.min(...cells.map(([x]) => x)), Math.min(...cells.map(([, y]) => y))];
   return (
     <Container x={left * tileDim} y={top * tileDim}>
-      <Building name={winterPicture(PUBLIC_HOUSE + (runDown ? '-run-down' : ''), winter)} stage={runDown ? 'overgrown' : 'standing'} closed={cells.map(([x, y]) => [x - left, y - top])} tileDim={tileDim} />
+      <Building name={winterPicture(PUBLIC_HOUSE_ID + (runDown ? '-run-down' : ''), winter)} stage={runDown ? 'overgrown' : 'standing'} closed={cells.map(([x, y]) => [x - left, y - top])} tileDim={tileDim} />
     </Container>
   );
 }

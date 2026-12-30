@@ -84,8 +84,9 @@ import { fellTree } from './forest';
 import { recipeTold } from './bookOf';
 import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
+import { RUN_DOWN_HOUSE } from './publicHouse';
 import { usePlaced, wearFurniture, wearOf } from './upkeep';
-import { repairOverText } from './upkeepText';
+import { houseOverText, repairOverText } from './upkeepText';
 import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
@@ -1141,7 +1142,7 @@ export class Player {
       if (crafting.doing === 'repairing') {
         const { doing, what: thing, done: count, thingId } = crafting;
         const why = ended as BuildEndReason;
-        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: repairOverText(thing, count, why, wearOf(game.world.things, thingId) > 0, this) }, [this.id]);
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: thing === RUN_DOWN_HOUSE ? houseOverText(count, why, game.world.things) : repairOverText(thing, count, why, wearOf(game.world.things, thingId) > 0, this) }, [this.id]);
         return;
       }
       const thingId = 'thingId' in crafting ? crafting.thingId : undefined;

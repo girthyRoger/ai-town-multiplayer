@@ -569,7 +569,7 @@ and their books, and no chapter begins until you start one:
 ```sh
 npx convex run testing:startAgain '{"confirm":"clear the town"}'   # refused while a CLI player is in the town
 npx convex run testing:startedAgain                                # repeat until "done": true
-npx convex run testing:startChapter                                # when the chapter is to begin (won by good days; '{"score":"coins"}': by coins)
+npx convex run testing:startChapter                                # when the chapter is to begin ('{"winter":45}': with a hard winter on day 45, announced on day 7; '{"score":"coins"}': won by coins)
 ```
 
 With players in the town, add `"withPlayers":true`: they are out of it at once. It makes the new world

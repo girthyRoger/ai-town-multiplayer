@@ -8,6 +8,7 @@ import { handSpeed } from './practice';
 import { freshHealth } from './health';
 import { meterAt } from './needs';
 import { WAKES, tellsAll } from './cold.forTests';
+import { PUBLIC_HOUSE_ID, runDownState } from './publicHouse';
 import { plotOf, sow } from './soil';
 import type { SerializedPlayer } from './player';
 import type { SerializedWorld } from './world';
@@ -44,7 +45,7 @@ describe('places', () => {
   const at = (x: number, extra: object = {}) => ({ position: { x, y: 5 }, ...extra });
 
   test('the shelter and the fires there are say how cold it is, by day and in the dark', () => {
-    const [out, fireplace, stove] = [pit(), { ...pit('house:1'), kind: 'fireplace' }, { ...pit('pub'), kind: 'stove' }];
+    const [out, fireplace, stove] = [pit(), { ...pit('house:1'), kind: 'fireplace' }, { ...pit(PUBLIC_HOUSE_ID), kind: 'stove' }];
     const cases: Array<[object, ThingDef, boolean, Shelter]> = [
       [at(6), out, false, 'open'],
       [at(6), out, true, 'fire'],
@@ -56,14 +57,20 @@ describe('places', () => {
       [at(19, { inside: 'house:1' }), fireplace, true, 'heated'],
       [at(19, { inside: 'house:1:upstairs' }), fireplace, true, 'heated'],
       [at(6, { inside: 'house:2' }), fireplace, true, 'building'],
-      [at(6, { inside: 'pub' }), stove, true, 'publicHouse'],
+      [at(6, { inside: PUBLIC_HOUSE_ID }), stove, true, 'publicHouse'],
     ];
     for (const [who, thing, isLit, shelter] of cases) expect(shelterOf(who as any, [thing], isLit ? lit(thing.id) : new Map())).toBe(shelter);
-    expect(Object.entries(DEGREES).map(([k, { day, dark }]) => `${k} ${day} ${dark}`)).toEqual(['open 0 -15', 'fire 10 -5', 'leanTo 5 -10', 'leanToByFire 15 0', 'building 10 -5', 'publicHouse 10 8', 'heated 18 18']);
-    expect([temperatureTold('open', morningOf(1), true).text, temperatureTold('heated', nightOf(1), true).text]).toEqual(['It is 0 °C here, out in the open.', 'It is 18 °C in here, with a fire lit, and -15 °C out in the open.']);
+    // Run-down, the public house is as cold with its stove lit as any building with no fire.
+    const runDown = new Map([...lit(stove.id), [PUBLIC_HOUSE_ID, runDownState()]]);
+    expect(shelterOf(at(6, { inside: PUBLIC_HOUSE_ID }) as any, [stove], runDown)).toBe('runDown');
+    expect(DEGREES.runDown).toEqual(DEGREES.building);
+    expect(temperatureTold('runDown', nightOf(1), true, runDown).text).toBe('It is -5 °C in here, and -15 °C out in the open. The public house is run-down, and holds no heat until it is repaired. Anyone can repair it from outside with wood and bare hands: 30 in all, 30 still wanted.');
+    const none = new Map();
+    expect(Object.entries(DEGREES).map(([k, { day, dark }]) => `${k} ${day} ${dark}`)).toEqual(['open 0 -15', 'fire 10 -5', 'leanTo 5 -10', 'leanToByFire 15 0', 'building 10 -5', 'publicHouse 10 8', 'runDown 10 -5', 'heated 18 18']);
+    expect([temperatureTold('open', morningOf(1), true, none).text, temperatureTold('heated', nightOf(1), true, none).text]).toEqual(['It is 0 °C here, out in the open.', 'It is 18 °C in here, with a fire lit, and -15 °C out in the open.']);
     // Outside a winter nobody would cool anywhere, and nowhere is colder than out in the open.
     for (const at of ['day', 'dark'] as const) for (const place of Object.values(MILD)) expect(place[at]).toBeGreaterThanOrEqual(Math.max(COMES_BACK_ABOVE, MILD.open[at]));
-    expect(temperatureTold('building', nightOf(1), false).text).toBe('It is 14 °C in here, with no fire lit, and 12 °C out in the open.');
+    expect(temperatureTold('building', nightOf(1), false, none).text).toBe('It is 20 °C in here, with no fire lit, and 18 °C out in the open.');
   });
 
   test('warm people are cold after 13 minutes in the open by day and freezing after 20; a fire indoors warms them in 10; the public house stops them freezing, no more', () => {

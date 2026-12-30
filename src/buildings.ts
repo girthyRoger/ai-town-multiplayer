@@ -1,11 +1,8 @@
 import { FASTENS, stageOf } from '../convex/aiTown/building';
 import { BUILDS, floorAt } from '../convex/aiTown/builds';
-import { STOVE } from '../convex/aiTown/fires';
 import type { Faces } from '../convex/aiTown/fittings';
 import type { Placed } from '../convex/aiTown/placed';
 import { slotCorner } from '../convex/aiTown/rooms';
-import type { ThingDef, ThingState } from '../convex/aiTown/things';
-import { RUN_DOWN } from '../convex/aiTown/upkeep';
 import type { BuildingStage } from './pictures';
 
 // What the page shows of what players put up (epic town-beo): how far it is built, whose it is, and whether anyone looks after it.
@@ -46,9 +43,3 @@ export function facingOf(placed: ReadonlyMap<string, Placed>, { x, y, area }: Pi
   const corner = slotCorner(floor.slot);
   return floor.layout.spots.find(({ at }) => corner.x + at[0] === x && corner.y + at[1] === y)?.faces;
 }
-
-/** The one building of the map's own (data/places.ts), which the page draws, as how it looks changes. */
-export const PUBLIC_HOUSE = 'public-house';
-/** Whether the public building is run-down: by how worn its stove is, which is all there that wears. */
-export const isRunDown = (states: ReadonlyMap<string, ThingState>, things: Array<Pick<ThingDef, 'id' | 'kind'>>) =>
-  things.some(({ id, kind }) => kind === STOVE && (states.get(id)?.wear ?? 0) >= RUN_DOWN);

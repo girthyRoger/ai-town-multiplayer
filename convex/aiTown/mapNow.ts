@@ -1,5 +1,5 @@
 // The map as it is now: the one that is saved, with what players have put on it (placed.ts) joined in and the felled trees
-// taken out (trees.ts). The engine, the player API and the page all read this one, and none of it is ever stored: the
+// taken out (trees.ts), and the public house as a thing to repair while it is run-down (publicHouse.ts). The engine, the player API and the page all read this one, and none of it is ever stored: the
 // rooms of players' buildings are in columns east of the saved map, which exist only here; and the flowers and the stumps on
 // the ground of what they put up are missing only here, and so are there again once it is gone (town-beo).
 //
@@ -14,6 +14,7 @@ import { FURNITURE, TABLE } from './furniture';
 import { standOn, thingsStanding } from './merchantPlace';
 import { aThing } from './names';
 import type { Placed } from './placed';
+import { PUBLIC_HOUSE_ID, withRunDown } from './publicHouse';
 import { Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
 import { isUnderRoof } from './shelter';
 import { DOOR, STAIRS, ThingDef, ThingState } from './things';
@@ -33,11 +34,14 @@ const SITE_HEIGHT = 1;
 const OPEN = -1;
 const CLOSED = 0;
 
+/** Whether the state of a thing is one that the map is put together from. All others may change with the map as it was. */
+export const showsOnMap = ({ id, felledFor }: ThingState) => felledFor !== undefined || id === PUBLIC_HOUSE_ID;
+
 type Room = Pick<Floor, 'slot' | 'layout'>;
 
 /** The map as it is now; the very same one while there is nothing to join. `visitor`: where the merchant stands (merchantPlace.ts), if they do. */
 export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>, visitor?: Point): Saved {
-  const now = joined(map, placed, states);
+  const now = joined(withRunDown(map, states), placed, states);
   return visitor ? { ...now, things: [...(now.things ?? []), ...thingsStanding(visitor)], objectTiles: withClosed(now.objectTiles, standOn(visitor)) } : now;
 }
 function joined<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>): Saved {

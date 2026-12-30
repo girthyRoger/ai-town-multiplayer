@@ -17,6 +17,7 @@ import type { Town } from './command';
 import type { Merchant, TreatOffer } from './merchant';
 import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
 import { aThing, capital } from './names';
+import { RUN_DOWN_HOUSE } from './publicHouse';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
@@ -113,6 +114,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   // building is a place as well, and is found by its name as one: "Bram's smithy".
   ...Object.fromEntries(Object.entries(BUILDS).map(([kind, { names, classId }]) => [kind, classId ? { names: [], height: classProps(classId).height } : { names, height: 1 }])),
   ...Object.fromEntries(Object.entries(FITTINGS).map(([kind, { names }]) => [kind, { names, height: 1 }])),
+  // Found by its name as a place too, and seen from as far as any house.
+  [RUN_DOWN_HOUSE]: { names: [], height: classProps('structure.house').height },
   [BUILDING_SITE]: { names: [BUILDING_SITE, 'building sites', 'site', 'sites'], height: 1 },
   // A pot over a fire (town-b4k.10); and the town on the wall, as tall as a person.
   [STOVE]: { names: [STOVE, 'stoves', 'cooking pot', 'pot'], height: 1 },

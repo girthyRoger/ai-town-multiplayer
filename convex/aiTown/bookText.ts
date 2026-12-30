@@ -59,8 +59,9 @@ import type { SerializedWorldMap } from './worldMap';
 
 /** One part of a book, as `read` tells it. */
 export type BookSection = { kind: 'book'; text: string; lines: string[] };
-/** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. `evenPaced`: mood changes nothing in how fast work goes (`moodSpeedsWork`). */
-export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null; evenPaced?: boolean };
+/** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. `evenPaced`: mood changes nothing in how fast work goes (`moodSpeedsWork`). `winter`: false while no hard winter was announced, and then no book speaks of one. */
+export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null; evenPaced?: boolean; winter?: boolean };
+const inWinter = ({ winter = true }: Reading, line: string) => (winter ? [line] : []);
 
 /** Of the tools for each job: the book of the trade, which tells of them too, beside the one that tells of all; and what they are used on. */
 export const JOBS: Record<Job, { book: BookId; work: string; uses: string }> = {
@@ -285,7 +286,7 @@ function fishing(on: Reading): BookSection[] {
     wants: [`A cook makes cooked fish of it, and fish stew. A baker makes fish tacos of cooked fish.`],
     work: [
       'Patience is most of it. Stand at a fishing spot with nothing in your arms but raw fish, and fish. A spot is for one at a time, and the water never runs out.',
-      'In a hard winter the lake freezes, and nobody can fish.',
+      ...inWinter(on, 'In a hard winter the lake freezes, and nobody can fish.'),
       'A cast is a fish caught, or a try that ends with none.',
       ...armsLine('fishing'),
       `Cooked, a fish is a meal: "${TITLES.cooking}" tells how, at ${fire}.`,
@@ -322,7 +323,7 @@ const farming = (on: Reading): BookSection[] => {
       `The work in one, all in: ${listNames(Object.keys(CROPS).map((kind) => `${aThing(kind)} about ${aboutText(workIn(kind))}`))}, in a field of ${FIELD} by ${FIELD}. That is sowing, watering and harvesting with bare hands; tilling and fetching the water come on top.`,
       `Wheat gives more in a block than in a row: ${FIELD ** 2} cells of ${FIELD} by ${FIELD} give ${harvest('wheat')}, and ${FIELD ** 2} cells in one row give ${harvest('wheat', FIELD ** 2, 1)}.`,
       `Whoever sleeps through the nights eats about ${Math.round(MEALS_A_DAY * 10) / 10} meals a town day, and one ${anyOf(Object.keys(CROPS))} makes one meal, once it is cooked or baked. To feed one person all the time takes about ${cellsText('always')}, watered in time and sown again at each harvest.`,
-      `To feed one person through a hard winter of ${WINTER_DAYS} town days takes about ${cellsText('winter')}, harvested once and kept.`,
+      ...inWinter(on, `To feed one person through a hard winter of ${WINTER_DAYS} town days takes about ${cellsText('winter')}, harvested once and kept.`),
       ...Object.entries(CROPS).map(
         ([kind, { ripensMs, waterLastsMs, withersMs, yields }]) =>
           `${capital(kind)} is ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers. ${yieldText(yields)}`,
@@ -338,7 +339,7 @@ const farming = (on: Reading): BookSection[] => {
     ],
     work: [
       'Water makes a field. A crop grows only while it is watered: newly sown it waits for its first watering, and when a watering runs out it stands still. A ripe one needs none.',
-      'In a hard winter crops stop growing, watered or not.',
+      ...inWinter(on, 'In a hard winter crops stop growing, watered or not.'),
       'Only plain grass out in the town can be tilled.',
       'A whole box can be tilled in one go, and the rest is done a field at a time. What you till is yours to sow and harvest, and anyone may water it. A strip of grass one cell wide stays between one owner\'s field and another\'s.',
       `Soil never planted is grass again after ${timeText(SOIL_LASTS_MS)}, and soil that has given a crop ${timeText(FALLOW_LASTS_MS)} after the harvest.`,
@@ -375,7 +376,7 @@ function woodcutting(on: Reading): BookSection[] {
     ],
     work: [
       `The tree is back after ${timeText(TREE_REGROW_MS)}. It does not grow back while something is built on its ground or in the gap round it, and takes its full time once that is gone.`,
-      'In a hard winter trees can still be cut down, and every fire needs wood.',
+      ...inWinter(on, 'In a hard winter trees can still be cut down, and every fire needs wood.'),
       `Where a sawmill may stand is told in "${TITLES.building}".`,
       ...armsLine('woodcutting'),
     ],
@@ -424,7 +425,7 @@ function cooking(on: Reading): BookSection[] {
       ...(isTold(on, FIREPLACE) ? [`There is a ${STOVE} in ${PUBLIC_HOUSE}.`] : []),
       `Each fills you up, and lifts your spirits: ${listNames(made.map(([makes]) => `${FOODS[makes].one} by ${FEELINGS[FOODS[makes].feeling!].strength}`))}.`,
       `How long food keeps, in a room and out in the town: ${[...made.map(([makes]) => makes), ...found].map((kind) => `${kind}, ${timeText(STACK_KINDS[kind].keepsMs!)} and ${timeText(STACK_KINDS[kind].keepsOutdoorsMs!)}`).join('; ')}. Raw potatoes and pumpkins never spoil.`,
-      'In a hard winter the berry bushes are bare.',
+      ...inWinter(on, 'In a hard winter the berry bushes are bare.'),
     ],
     takes: [
       ...madeLines(on, made, (makes) => ` ${foodText(makes, false)}`),

@@ -24,6 +24,7 @@ import { CROPS, Planted, growingOver, isBare, stageOf, waits } from '../../conve
 import { STACK_KINDS, WOOD, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
 import { isShelter, strawOf } from '../../convex/aiTown/shelter.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
+import { HOUSE_WOOD, isRunDown, woodWanted } from '../../convex/aiTown/publicHouse.ts';
 import { WORN_OUT } from '../../convex/aiTown/wear.ts';
 import { KILLS, STOPS, deadText } from '../../convex/aiTown/winter.ts';
 import type { WinterSection } from '../../convex/aiTown/board.ts';
@@ -322,6 +323,17 @@ function Wear({ thing: { id }, game }: Props) {
   );
 }
 
+/** The public house, which is not a thing of its own but while it is run-down (publicHouse.ts): its condition, and what that means. */
+export function PublicHousePanel({ game: { world } }: { game: ServerGame }) {
+  const wanted = woodWanted(world.things);
+  return (
+    <Inset label="Condition">
+      <Bar part={HOUSE_WOOD - wanted} whole={HOUSE_WOOD} />
+      <p className="mt-2">{isRunDown(world.things) ? `Run-down: it holds no heat. ${wanted} of ${HOUSE_WOOD} wood still wanted.` : 'In good repair: warmer while its stove is lit.'}</p>
+    </Inset>
+  );
+}
+
 /** The straw of a straw bed or a lean-to (town-4rn.19): how much of it is left, or that there is none. */
 function Straw({ thing: { id }, game }: Props) {
   const straw = strawOf(game.world.placed, id);
@@ -537,6 +549,11 @@ function Board({ worldId }: Props) {
           </div>
         ) : section.kind === 'winter' ? (
           <WinterPaper key="winter" section={section} />
+        ) : section.kind === 'publicHouse' ? (
+          <div key="publicHouse" className="ui-paper">
+            <h3>Public house</h3>
+            <p>{section.text}</p>
+          </div>
         ) : section.kind === 'standings' ? (
           <div key="standings" className="ui-paper">
             <h3>{section.day ? `Day ${section.day} of ${section.days}` : 'Coins'}</h3>
