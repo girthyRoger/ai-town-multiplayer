@@ -399,6 +399,19 @@
     { "name": "millRoom", "src": "millRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
     { "name": "upperRoom", "src": "upperRoom", "col": 0, "row": 0, "w": 13, "h": 12 }
   ],
+  "winter": {
+    "_comment": [
+      "How the town looks in a hard winter: what is taken from elsewhere than in the rest of this file, which goes for all else.",
+      "npm run art writes the atlas (tileset-winter.png), the sheets named here and the ui pictures named here once more, as",
+      "<name>-winter.png, every tile and frame in its old place. sources and composites are as those of the file, under names of their own.",
+      "groups: the source and the top left tile of a group's tiles. sheets: a sheet's frames, in order. ui: as ui.images."
+    ],
+    "sources": {},
+    "composites": {},
+    "groups": {},
+    "sheets": {},
+    "ui": {}
+  },
   "sheets": {
     "tiny-waterfall": {
       "_comment": "Summer Waterfall.png: 8 frames of 4x4 tiles side by side in rows 0-3 (rows 4-7 hold a variant).",

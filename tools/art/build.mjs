@@ -18,6 +18,7 @@
 //     atlas index -> column of its frames): tiles that animate in place (the shore's water line)
 //   - public/assets/tiny/characters/<look>.png and data/spritesheets/<look>.ts (committed, frame rects
 //     only): the 8 player looks, walk and idle in 4 directions, left mirrored from right
+//   - public/assets/tiny/{tileset,<sheet>,ui/<name>}-winter.png: how the town looks in a hard winter (manifest "winter")
 //   - public/assets/tiny/ui/<name>.png: the spectator page's pieces (manifest "ui"): the hunger meter's
 //     frame, fill and icon, and a portrait per look. The meter's icon is our own art, committed in
 //     data/art/own/ and copied as it is.
@@ -58,13 +59,20 @@ if (!pack) {
 }
 
 // ---- sources ----
+// The winter's have names of their own: what it takes from the pack is no part of the tables' hash.
+const { winter } = manifest;
+for (const part of ['sources', 'composites']) {
+  for (const name of Object.keys(winter[part])) if (manifest.sources[name] || manifest.composites[name]) fail(`manifest: winter.${part}.${name} has the name of another source`);
+}
+const sources = { ...manifest.sources, ...winter.sources };
+const composites = { ...manifest.composites, ...winter.composites };
 const cache = new Map();
 function source(name) {
   if (cache.has(name)) return cache.get(name);
   let img;
-  if (manifest.composites[name]) img = composite(manifest.composites[name]);
+  if (composites[name]) img = composite(composites[name]);
   else {
-    const rel = manifest.sources[name];
+    const rel = sources[name];
     if (!rel) fail(`manifest: unknown source ${name}`);
     img = packImage(rel);
   }
@@ -106,6 +114,10 @@ function composite(c) {
     if (l.shrinkTo) {
       const part = shrink(crop(source(l.src), l.x, l.y, l.w, l.h), l.shrinkTo[0], l.shrinkTo[1]);
       blit(img, part, 0, 0, part.width, part.height, l.at[0], l.at[1]);
+    } else if (l.swap) {
+      const part = crop(source(l.src), l.x, l.y, l.w, l.h);
+      recolour(part, l.swap);
+      blit(img, part, 0, 0, l.w, l.h, l.at[0], l.at[1]);
     } else blit(img, source(l.src), l.x, l.y, l.w, l.h, l.at[0], l.at[1]);
   }
   return img;
@@ -200,11 +212,14 @@ function writeTables(tables) {
 }
 
 // ---- images ----
-function buildAtlas() {
+/** `places`: where a group's tiles are taken from in place of its own, by its name. */
+function buildAtlas(places = {}) {
   const img = createImage(atlas.pxw, atlas.pxh);
   tiles.forEach((t, i) => {
     if (!t.src) return;
-    blit(img, source(t.src), t.col * T, t.row * T, T, T, (i % atlas.cols) * T, Math.floor(i / atlas.cols) * T, { replace: true });
+    const g = groups.get(t.group);
+    const { src, col, row } = places[t.group] ?? g;
+    blit(img, source(src), (col + t.col - g.col) * T, (row + t.row - g.row) * T, T, T, (i % atlas.cols) * T, Math.floor(i / atlas.cols) * T, { replace: true });
   });
   return img;
 }
@@ -330,7 +345,8 @@ function writeUi() {
   if (!U) return;
   const dir = path.join(OUT_DIR, 'ui');
   fs.mkdirSync(dir, { recursive: true });
-  for (const [name, r] of Object.entries(U.images || {})) {
+  const pictures = [...Object.entries(U.images || {}), ...Object.entries(winter.ui).map(([name, r]) => [`${name}-winter`, r])];
+  for (const [name, r] of pictures) {
     const img = crop(source(r.src), r.x, r.y, r.w, r.h);
     // `minus`: only the pixels that differ from another rect of the same size (berries off a bush,
     // drawn over the bare bush the map already has, so nothing is drawn twice).
@@ -383,6 +399,13 @@ if (!flag('--tables')) {
     fs.writeFileSync(path.join(OUT_DIR, `${sheet.name}.png`), encodePng(buildSheet(sheet)));
     console.log(`sheet: ${sheet.name} ${sheet.frames.length} frames of ${sheet.w}x${sheet.h} -> public/assets/tiny/${sheet.name}.png`);
   }
+  // The same atlas and sheets in winter: every tile and frame where it is in the others, so that one map and one JSON serve both.
+  fs.writeFileSync(path.join(OUT_DIR, 'tileset-winter.png'), encodePng(buildAtlas(winter.groups)));
+  for (const [name, frames] of Object.entries(winter.sheets)) {
+    const sheet = sheets[name];
+    fs.writeFileSync(path.join(OUT_DIR, `${name}-winter.png`), encodePng(buildSheet({ ...sheet, frames: sheet.frames.map((f, i) => ({ ...f, ...frames[i] })) })));
+  }
+  console.log(`winter: tileset ${Object.keys(winter.sheets).join(' ')} -> public/assets/tiny/*-winter.png`);
   for (const sheet of Object.values(sheetLayouts(manifest, 'uiSheets'))) {
     fs.writeFileSync(path.join(OUT_DIR, `${sheet.name}.png`), encodePng(buildSheet(sheet)));
     writeData(`data/animations/${sheet.name}.json`, JSON.stringify(pixiSheetJson(sheet), null, 2) + '\n');

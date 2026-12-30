@@ -5,17 +5,19 @@ import { CROPS, CropStage, Plot, growingOver, isBare, stageOf } from '../../conv
 import { CROP_PICTURES } from '../pictures.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { soilTile } from '../soilTiles.ts';
+import { winterPicture } from '../winterLook.ts';
 
 // Tilled soil (town-ryd.2) and the crops in it (town-ryd.3), in the pack's art (town-ryd.7). The
 // Plain ones are drawn on a machine without the art.
 
 // How soil looks: its plain colours, and what the pack's is tinted with, as the pack has neither of the last two in brown.
 // `overgrown`: close to returning to grass, so paler and greener, with grass coming through. `watered`: dark, under a
-// crop that grows. One that waits for water stands in dry soil (town-8lk.17).
+// crop that grows. One that waits for water stands in dry soil (town-8lk.17). `frozen`: all of it, in a hard winter.
 const LOOKS = {
   dry: { earth: 0x6b4428, furrow: 0x54331d, tint: 0xffffff },
   overgrown: { earth: 0x8a7f4b, furrow: 0x756f3d, tint: 0xc4d890 },
   watered: { earth: 0x452a1f, furrow: 0x352018, tint: 0xaa96af },
+  frozen: { earth: 0x4a5296, furrow: 0x3c4380, tint: 0xffffff },
 };
 type Look = keyof typeof LOOKS;
 const SPROUT = 0x5f9a3c;
@@ -71,7 +73,7 @@ function drawSprouts(g: PIXI.Graphics) {
 /** One tile of soil; `joins(dx, dy)` says whether the tile that far from it looks the same, or is under it all. */
 function SoilTile({ joins, look, tileDim }: { joins: (dx: number, dy: number) => boolean; look: Look; tileDim: number }) {
   const { col, row } = soilTile(joins) ?? { col: 0, row: 3 };
-  const picture = useArt('soil', { x: col * tileDim, y: row * tileDim, w: tileDim, h: tileDim });
+  const picture = useArt(winterPicture('soil', look === 'frozen'), { x: col * tileDim, y: row * tileDim, w: tileDim, h: tileDim });
   const sprouts = useCallback(
     (g: PIXI.Graphics) => {
       g.clear();
@@ -189,7 +191,7 @@ function CropMarker({ kind, stage, tileDim }: { kind: string; stage: CropStage; 
 }
 
 /** The town's soil and what grows in it, with a hand over it, as a click opens its field. There is none in a room. */
-export function Soil({ soil, tileDim }: { soil: Map<string, Plot>; tileDim: number }) {
+export function Soil({ soil, tileDim, winter }: { soil: Map<string, Plot>; tileDim: number; winter: boolean }) {
   const plots = [...soil.values()];
   const cells = (of: Plot[]) => {
     const at = new Set(of.map((p) => `${p.x},${p.y}`));
@@ -202,8 +204,8 @@ export function Soil({ soil, tileDim }: { soil: Map<string, Plot>; tileDim: numb
     <Container>
       {plots.map(({ id, x, y, cell }) => (
         <Container key={id} x={x * tileDim} y={y * tileDim} interactive={true} cursor="pointer" hitArea={hand}>
-          <SoilTile joins={(dx, dy) => tilled(x + dx, y + dy)} look={growingOver(cell) ? 'overgrown' : 'dry'} tileDim={tileDim} />
-          {watered(x, y) && <SoilTile joins={(dx, dy) => watered(x + dx, y + dy)} look="watered" tileDim={tileDim} />}
+          <SoilTile joins={(dx, dy) => tilled(x + dx, y + dy)} look={winter ? 'frozen' : growingOver(cell) ? 'overgrown' : 'dry'} tileDim={tileDim} />
+          {!winter && watered(x, y) && <SoilTile joins={(dx, dy) => watered(x + dx, y + dy)} look="watered" tileDim={tileDim} />}
           {/* A page left open from before a crop was added does not know its stages: bare soil. */}
           {!isBare(cell) && cell.crop in CROPS && <CropMarker kind={cell.crop} stage={stageOf(cell)} tileDim={tileDim} />}
         </Container>
