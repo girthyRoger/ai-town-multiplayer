@@ -6,10 +6,12 @@
 // nothing is marked as changed, so no rule can forget to; and when a host moves the clock without the time
 // passing (`testing:setClock`, `startDay`, `startOver`), the rows no longer come to what there is, and are written afresh.
 //
+// The soil's rows are as of its own time (`soilTime`, clock.ts), which stands still while the ground is frozen, as nothing in it changes then.
+//
 // Pure: the engine, the player API and the page all read rows through here. The database is in rows.ts.
 
 import { v } from 'convex/values';
-import type { Clock } from './clock';
+import { Clock, soilTime } from './clock';
 import { CounterRow, Shelves, counterFields, loadShelves, passedShelf } from './shelves';
 import { Soil } from './fields';
 import { Placed, PlacedRow, passRow, placedFields, unpack } from './placed';
@@ -66,7 +68,7 @@ export function passedBlock({ block, plots, asOf }: SoilBlock, dt: number): Soil
 export function rowsNow({ placed = [], soil = [], stored = [], counters = [] }: Partial<Rows>, clock: Clock | undefined): { soil: Soil; placed: Map<string, Placed>; states: ThingState[]; stores: Store[]; counters: Shelves } {
   const now = clock?.time ?? 0;
   return {
-    soil: Soil.of(soil.flatMap((b) => passedBlock(b, now - b.asOf).plots)),
+    soil: Soil.of(soil.flatMap((b) => passedBlock(b, soilTime(clock) - b.asOf).plots)),
     ...unpack(placed.map((r) => passedPlaced(r, now - r.asOf))),
     stores: storesOfRows(stored.map((r) => passedStored(r, now - r.asOf))),
     counters: loadShelves(counters.map((r) => passedCounter(r, now - r.asOf))),

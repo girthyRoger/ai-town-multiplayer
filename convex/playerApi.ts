@@ -58,7 +58,9 @@ import { NO_STORE } from './aiTown/refusals';
 import { loadKept } from './aiTown/kept';
 import { mayWork } from './aiTown/permissions';
 import { loadPutBy } from './aiTown/putBy';
-import { Chapter, loadChapter } from './aiTown/chapter';
+import { Chapter, chapterId, loadChapter } from './aiTown/chapter';
+import { isCold } from './aiTown/cold';
+import { goneText } from './aiTown/winter';
 import { Remembered } from './aiTown/lately';
 import { Commitment, WaitCondition, checkBecause } from './aiTown/commitment';
 import {
@@ -253,7 +255,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], jobs: [...(world.jobs ?? [])], posts: [...(world.posts ?? [])], allowed: [...(world.allowed ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters, merchant: world.merchant },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], jobs: [...(world.jobs ?? [])], posts: [...(world.posts ?? [])], allowed: [...(world.allowed ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters, merchant: world.merchant, winter: world.winter },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -469,6 +471,7 @@ export function thingsFrom(
     debtActions,
     contract,
     closer,
+    frozen: isCold(world.winter),
     ...(carry
       ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, allowing: carry.town.world, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, merchant: carry.town.world.merchant, putBy: carry.town.world.putBy, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
@@ -541,6 +544,10 @@ export function assertNotPaused(worldStatus: Doc<'worldStatus'>) {
 
 // Authenticate and load the caller's player, which must be in the world.
 export const NOT_IN_TOWN = 'You are not in the town; join first';
+/** That they died in a hard winter of the chapter running, or the last one, and can't come back in it; undefined: they can. */
+export const goneFrom = ({ gone }: Pick<Doc<'characters'>, 'gone'>, world: Pick<WorldDoc, 'chapter'>): string | undefined =>
+  gone && gone.chapter === chapterId(loadChapter(world.chapter)) ? goneText(gone) : undefined;
+export const notInTown = (tokenDoc: Doc<'characters'>, world: Pick<WorldDoc, 'chapter'>) => new ConvexError(goneFrom(tokenDoc, world) ?? NOT_IN_TOWN);
 
 export async function loadPlayer(ctx: MutationCtx, token: string, contract: string | undefined) {
   const tokenDoc = await authenticate(ctx.db, token, contract);
@@ -548,7 +555,7 @@ export async function loadPlayer(ctx: MutationCtx, token: string, contract: stri
   assertNotPaused(worldStatus);
   const me = findMe(world, tokenDoc);
   if (!me) {
-    throw new ConvexError(NOT_IN_TOWN);
+    throw notInTown(tokenDoc, world);
   }
   return { tokenDoc, worldStatus, world, me };
 }

@@ -23,6 +23,7 @@ import {
   DOOR,
   seatingWithinReach,
   STAIRS,
+  ThingDef,
   thingWithinReach,
 } from './things';
 import { eatOne, foodNear } from './tableFood';
@@ -124,9 +125,11 @@ import {
   isFainted,
   upFromFaint,
 } from './hunger';
-import { Level, NEEDS, drain, fill, meterAt, nextLevel, spend, storedLevel } from './needs';
+import { Level, Meter, NEEDS, drain, fill, meterAt, meterValidator, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
-import { Health, HealthState, die, freshHealth, healthState, healthValidator, stepHealth } from './health';
+import { shelterOf, stepWarmth, warmthState, isCold, Cause } from './cold';
+import { goneInWinter, tellDying } from './winterWork';
+import { Health, HealthState, causeOf, die, freshHealth, healthState, healthValidator, stepHealth } from './health';
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, seatValidator, sittersAt } from './seating';
 import { wearStraw } from './shelter';
@@ -250,6 +253,8 @@ export const serializedPlayer = {
   // log has not been given yet.
   health: v.optional(healthValidator),
   unwellFor: v.optional(v.number()),
+  // Likewise, how warm they are, while a hard winter is on (cold.ts); absent: warm.
+  warmth: v.optional(meterValidator),
   // Sitting on a chair (town-7lw.1, seating.ts).
   seat: v.optional(seatValidator),
   // The last meal they ate at a table, by the town's clock, and whom they have been told they shared it with (tableMeals.ts).
@@ -318,6 +323,7 @@ export class Player {
   energy?: Energy;
   sleep?: Sleep;
   health?: Health;
+  warmth?: Meter;
   unwellFor?: number;
   seat?: Seat;
   mealAt?: { thingId: string; at: number; told: string[] };
@@ -357,6 +363,7 @@ export class Player {
     this.sleep = serialized.sleep;
     this.health = serialized.health;
     this.unwellFor = serialized.unwellFor;
+    this.warmth = serialized.warmth;
     this.seat = serialized.seat;
     this.mealAt = serialized.mealAt;
     this.mood = serialized.mood && loadMood(serialized.mood);
@@ -490,24 +497,46 @@ export class Player {
     }
   }
 
+  // Warmth, while a hard winter is on (cold.ts): it goes with where they are, and the fires that are `lit`. Each change of band
+  // is told, and getting worse wakes a sleeper. Only who has health has it.
+  tickWarmth(game: Game, lit: ThingDef[], dt: number) {
+    const { warmth } = this;
+    if (!warmth) return;
+    const was = warmthState(warmth);
+    stepWarmth(warmth, shelterOf(this, lit, game.world.things), game.world.clock, dt);
+    const state = warmthState(warmth);
+    if (state === was) return;
+    // It tells of the feeling too, in its own words.
+    if (state !== 'warm') this.tellsOf(state);
+    const worse = was === 'warm' || state === 'freezing';
+    game.recordEvent({ kind: 'warmth', playerId: this.id, state, was }, [this.id]);
+    if (worse) this.wakeUp(game, 'cold');
+  }
+
   // Health (town-0jt.1), after the needs, so that who ate in time lives: it moves by the hunger they have now
   // (health.ts). Each change of band is told, and getting worse wakes a sleeper, as starving does. At none they die.
   tickHealth(game: Game, now: number, dt: number) {
     const { health, hunger } = this;
     if (!health || !hunger || dt <= 0) return;
     const was = healthState(health);
-    stepHealth(health, hunger, dt);
+    stepHealth(health, hunger, dt, this.warmth);
     if (was !== 'healthy') this.unwellFor = (this.unwellFor ?? 0) + dt;
     if (health.value <= 1e-6) {
       this.logUnwell(game, was);
-      game.happened([die(townOf(game, now), this, arrivalSpot(game, now) ?? undefined, newcomerStats(game.world.clock))]);
+      // In a hard winter nobody comes back into the town: they die where they are, and are gone.
+      const winter = isCold(game.world.winter);
+      const death = die(townOf(game, now), this, winter ? undefined : (arrivalSpot(game, now) ?? undefined), newcomerStats(game.world.clock));
+      game.happened([winter ? { ...death, gone: true } : death]);
+      if (winter) goneInWinter(game, now, this, death);
       return;
     }
     const state = healthState(health);
     if (state === was) return;
     this.logUnwell(game, was);
     game.recordEvent({ kind: 'health', playerId: this.id, state, was }, [this.id]);
-    if (state === 'dying' || was === 'healthy') this.wakeUp(game, 'hungry');
+    if (state !== 'dying' && was !== 'healthy') return;
+    this.wakeUp(game, causeOf(this) === 'cold' ? 'cold' : 'hungry');
+    if (state === 'dying' && isCold(game.world.winter)) tellDying(game, this, causeOf(this));
   }
 
   // For the town's own log: how long they have been weak, or dying, since it was last given. `day`: the town's day it
@@ -1506,6 +1535,8 @@ export class Player {
     goodTime?: number,
     // Their trade as they left, and the work it comes of, likewise.
     practice?: Practice,
+    // How warm they were as they left, if a hard winter was on.
+    warmth?: Meter,
   ) {
     // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
@@ -1554,7 +1585,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(goodNow === undefined ? {} : { goodTime: goodNow }), ...(practiceNow ? { practice: practiceNow } : {}), ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
+          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), ...(warmth && isCold(game.world.winter) && was.chapter?.id === chapterId(game.world.chapterNow) ? { warmth } : {}), coins: held, ...(goodNow === undefined ? {} : { goodTime: goodNow }), ...(practiceNow ? { practice: practiceNow } : {}), ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -1592,7 +1623,8 @@ export class Player {
     return playerId;
   }
 
-  leave(game: Game, now: number) {
+  /** `gone`: they died in a hard winter, and can't come back in this chapter. */
+  leave(game: Game, now: number, gone?: { day: number; of: Cause }) {
     game.happened(tradesLeft(townOf(game, now), this.id));
     this.dropCarried(game);
     this.standUp(game, 'gone');
@@ -1608,7 +1640,7 @@ export class Player {
     // Who died in the step they leave in: their needs and mood as they were before it are not theirs any more.
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.goodTime === undefined ? {} : { goodTime: this.goodTime }), ...(this.practice ? { practice: this.practice } : {}), ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.goodTime === undefined ? {} : { goodTime: this.goodTime }), ...(this.practice ? { practice: this.practice } : {}), ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed, ...(gone ? { gone: { ...gone, chapter: chapterId(game.world.chapterNow) } } : {}) });
     if (this.human) notePurse(game.world, this.human, this.coins ?? 0);
     game.world.players.delete(this.id);
   }
@@ -1629,6 +1661,7 @@ export class Player {
       ...(sleep ? { sleep } : {}),
       ...(this.health ? { health: this.health } : {}),
       ...(this.unwellFor ? { unwellFor: this.unwellFor } : {}),
+      ...(this.warmth ? { warmth: this.warmth } : {}),
       ...(this.seat ? { seat: this.seat } : {}),
       ...(this.mealAt ? { mealAt: this.mealAt } : {}),
       ...(mood ? { mood } : {}),
@@ -1807,6 +1840,8 @@ export const playerInputs = {
       takings: v.optional(v.boolean()),
       // And their health (town-0jt.1), when their CLI knows of it: as saved, or full.
       health: v.optional(healthValidator),
+      // And how warm they are (cold.ts).
+      warmth: v.optional(meterValidator),
       // And the books they have bought (town-0jt.2), whatever their CLI knows.
       books: v.optional(v.array(v.string())),
       // And the tools on their belt (town-p59.6), likewise.
@@ -1835,6 +1870,7 @@ export const playerInputs = {
         args.takings,
         args.goodTime,
         args.practice,
+        args.warmth,
       );
       return null;
     },
@@ -1992,6 +2028,16 @@ export const playerInputs = {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       player?.logUnwell(game);
       delete player?.health;
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setWarmth`), as setHunger, while a hard winter is on (cold.ts).
+  setWarmth: inputHandler({
+    args: { playerId, value: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.health || !isCold(game.world.winter)) throw new Error(`No player with warmth: ${args.playerId}`);
+      player.warmth = meterAt(args.value);
       return null;
     },
   }),

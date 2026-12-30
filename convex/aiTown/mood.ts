@@ -60,12 +60,14 @@ export const USED_OVER_BY = 2;
 export type UsedTo = (typeof USED_TO)[number]['word'];
 
 type NeedMeter = { value: number; level?: number };
-export type Needs = { hunger?: NeedMeter; social?: NeedMeter };
+export type Needs = { hunger?: NeedMeter; social?: NeedMeter; warmth?: NeedMeter };
 /** What a feeling can be held under, from the bands of the needs (needs.ts): level 1 or 2 of each. */
 const CONDITIONS = {
   starving: (n: Needs) => !!n.hunger && storedLevel(n.hunger) === 2,
   lonely: (n: Needs) => !!n.social && storedLevel(n.social) === 1,
   'very lonely': (n: Needs) => !!n.social && storedLevel(n.social) === 2,
+  cold: (n: Needs) => !!n.warmth && storedLevel(n.warmth) === 1,
+  freezing: (n: Needs) => !!n.warmth && storedLevel(n.warmth) === 2,
 };
 export type Condition = keyof typeof CONDITIONS;
 
@@ -90,6 +92,9 @@ export type FeelingDef = {
 export const FEELINGS = {
   sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', strength: -20, living: true, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
   malnourished: { cause: 'malnourished', starts: 'You are malnourished', strength: -25, living: true, while: 'starving' },
+  // In a hard winter (cold.ts).
+  freezing: { cause: 'freezing', starts: 'You are freezing', strength: -25, living: true, while: 'freezing' },
+  cold: { cause: 'cold', starts: 'You are cold', strength: -15, living: true, while: 'cold' },
   veryLonely: { cause: 'very lonely', starts: 'You are very lonely', strength: -25, while: 'very lonely' },
   lonely: { cause: 'lonely', starts: 'You are lonely', strength: -15, while: 'lonely' },
   goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', strength: 5, lastsMs: DAY_MS / 4 },

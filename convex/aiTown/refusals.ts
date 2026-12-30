@@ -323,7 +323,8 @@ export function sawRefusal(plan: MakeRefusal, reader?: Reader): string {
 const named = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 
 const STRIP = "a strip of grass stays between one character's field and another's.";
-type NotNow = { reason: 'already' | 'talking' };
+type NotNow = { reason: 'already' | 'talking' | 'frozen' };
+const frozenText = (work: string) => `The ground is frozen: nothing can be ${work} until the hard winter is over.`;
 const handsFull = (holding: Carrying, what: string) => `You need your hands free to ${what}, and you're carrying ${told(holding)}.`;
 const notYours = ({ name }: Owner, what: string) => `This is ${name}'s field. Only ${name} can ${what} here.`;
 
@@ -381,6 +382,8 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
   const Where = named(where);
   const only = 'Only plain grass can be tilled.';
   switch (plan.reason) {
+    case 'frozen':
+      return frozenText('tilled');
     case 'already':
       return 'You are tilling already.';
     case 'talking':
@@ -426,6 +429,8 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
 
 export function plantRefusal(plan: No<SowPlan> | NotNow | { reason: 'noCrop' }, crop = 'that'): string {
   switch (plan.reason) {
+    case 'frozen':
+      return frozenText('planted');
     case 'already':
       return 'You are planting already.';
     case 'talking':
@@ -444,6 +449,8 @@ export function plantRefusal(plan: No<SowPlan> | NotNow | { reason: 'noCrop' }, 
 /** `who`: whom it is told to, to whom a field of theirs is "your field". */
 export function waterRefusal(plan: No<WaterPlan> | NotNow, who?: { human?: string }): string {
   switch (plan.reason) {
+    case 'frozen':
+      return frozenText('watered');
     case 'already':
       return 'You are watering already.';
     case 'talking':
@@ -462,6 +469,9 @@ export function waterRefusal(plan: No<WaterPlan> | NotNow, who?: { human?: strin
 
 export function harvestRefusal(plan: No<ReapPlan> | NotNow): string {
   switch (plan.reason) {
+    // Never so: what is ripe can be harvested all winter.
+    case 'frozen':
+      return frozenText('harvested');
     case 'already':
       return 'You are harvesting already.';
     case 'talking':
@@ -529,8 +539,10 @@ export function meetingRefusal({ reason, mine, theirs }: { reason: 'bothStay' | 
   }
 }
 
-export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' | 'frozen' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
+    case 'frozen':
+      return 'The lake is frozen: nobody can fish until the hard winter is over.';
     case 'already':
       return 'You are fishing already.';
     case 'talking':

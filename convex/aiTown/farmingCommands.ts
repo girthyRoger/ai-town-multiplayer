@@ -2,6 +2,7 @@
 // what each cell becomes in soil.ts. The player API refuses first, with the reason; the engine's refusal covers what
 // changed in between.
 import { v } from 'convex/values';
+import { isCold } from './cold';
 import { handSpeed } from './practice';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
@@ -23,6 +24,7 @@ const begun = { because: v.optional(v.string()), ...inSpirits };
 function farmer(town: Town, playerId: string, doing: FarmWork) {
   const hands = handsOf(town, playerId);
   if (!hands.ok) return hands;
+  if (doing !== 'harvesting' && isCold(town.world.winter)) return { ok: false as const, reason: 'frozen' as const };
   if (workOf(hands.who) === doing) return { ok: false as const, reason: 'already' as const };
   if (town.inTalk(playerId)) return { ok: false as const, reason: 'talking' as const };
   return hands;
