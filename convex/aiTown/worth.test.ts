@@ -24,7 +24,7 @@ const town = () =>
       // Given up: neither it nor the bed in it is anyone's.
       thing('house:2', 'house', BO, { idleFor: UNUSED.building.ms }),
       thing('bed:2', 'bed', undefined, { area: 'house:2' }),
-      thing('workbench:1', 'workbench', CY),
+      thing('workbench:1', 'workbench', CY, { state: { wear: 20 } }),
     ],
     world: {
       stores: [{ store: 'chest', character: ANN, items: [{ kind: 'wood', count: 7 }, { kind: 'bread', count: 2 }] }],
@@ -36,7 +36,7 @@ const town = () =>
     },
   });
 
-test("a character's own is their coins, what they built, its furniture, the tools on their belt and what they are owed; goods are noted and count for nothing", () => {
+test("a character's own is their coins, what they built, its furniture, the tools on their belt and what they are owed, each for the part that is not worn away; goods are noted and count for nothing", () => {
   const { game } = town();
   const held = [{ character: ANN, coins: 10 }, { character: BO, coins: 1 }, { character: CY, coins: 2 }];
   const characters = [{ _id: ANN }, { _id: BO }, { _id: CY, belt: [{ kind: 'mallet', count: 1 }], gone: { chapter: 5 } }];
@@ -45,10 +45,10 @@ test("a character's own is their coins, what they built, its furniture, the tool
   // 10 + 80.8 + 14.8 + half of 14.2 + 4.
   const [ann, cy, bo] = [
     { ...none, character: ANN, total: 116.7, coins: 10, buildings: 80.8, furniture: 14.8, tools: 7.1, owed: 4, stored: { wood: 10, bread: 2 } },
-    { ...none, character: CY, total: 24.3, coins: 2, buildings: 18.3, tools: 4 },
+    { ...none, character: CY, total: 20.6, coins: 2, buildings: 14.6, tools: 4 },
     { ...none, character: BO, total: 1.9, coins: 1, furniture: 4.9, owes: 4 },
   ];
-  expect(count(6)).toEqual({ town: 142.9, people: [ann, cy, bo] });
+  expect(count(6)).toEqual({ town: 139.2, people: [ann, cy, bo] });
   // Who died in the winter of this chapter is written down, and not in the town's.
   expect(count(5)).toEqual({ town: 118.6, people: [ann, { ...cy, gone: true }, bo] });
 });

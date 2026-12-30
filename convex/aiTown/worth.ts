@@ -36,11 +36,12 @@ type Has = { coins: number; buildings: number; furniture: number; tools: number;
 export type NetWorth = Has & { character: string; total: number; gone?: true };
 
 const nothing = (): Has => ({ coins: 0, buildings: 0, furniture: 0, tools: 0, owed: 0, owes: 0, stored: {} });
-/** Each tool for the part of it that is not worn away. */
-const toolsWorth = (belt: Carrying[] = []) => belt.reduce((sum, { kind, count, wear = 0 }) => sum + worthOf(WORTHS.tools, kind) * count * (1 - Math.min(wear, WORN_OUT) / WORN_OUT), 0);
+/** The part of something that is not worn away. */
+const unworn = (wear = 0) => 1 - Math.min(wear, WORN_OUT) / WORN_OUT;
+const toolsWorth = (belt: Carrying[] = []) => belt.reduce((sum, { kind, count, wear }) => sum + worthOf(WORTHS.tools, kind) * count * unworn(wear), 0);
 
 /** All but the coins held, and the tools of those away. What is being built counts for nothing, nor what is nobody's or given up, or stands in such a building. */
-export function worthNow({ players, placed, stores, kept, counters, debts }: Pick<World, 'players' | 'placed' | 'stores' | 'kept' | 'counters' | 'debts'>): Array<Has & { character: string }> {
+export function worthNow({ players, placed, things, stores, kept, counters, debts }: Pick<World, 'players' | 'placed' | 'things' | 'stores' | 'kept' | 'counters' | 'debts'>): Array<Has & { character: string }> {
   const all = new Map<string, Has>();
   const of = (character: string) => all.get(character) ?? all.set(character, nothing()).get(character)!;
   const store = (character: string, goods: Iterable<Carrying>) => {
@@ -55,8 +56,9 @@ export function worthNow({ players, placed, stores, kept, counters, debts }: Pic
     const building = thing.area === undefined ? undefined : placed.get(buildingOf(thing.area)!);
     const owner = thing.owner ?? building?.owner;
     if (!owner || thing.site || givenUp(building ?? thing)) continue;
-    if (building) of(owner.character).furniture += worthOf(WORTHS.furniture, thing.kind);
-    else of(owner.character).buildings += worthOf(WORTHS.buildings, thing.kind);
+    const left = unworn(things.get(thing.id)?.wear);
+    if (building) of(owner.character).furniture += worthOf(WORTHS.furniture, thing.kind) * left;
+    else of(owner.character).buildings += worthOf(WORTHS.buildings, thing.kind) * left;
   }
   for (const { character, items } of [...stores.values(), ...kept.values()]) store(character, items);
   for (const shelf of counters.values()) {
