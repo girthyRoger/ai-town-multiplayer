@@ -8,6 +8,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { EMBEDDING_DIMENSION } from '../util/llm';
 import { storedImportance } from './importance';
+import { planFields } from '../aiTown/planFields';
 
 export const playerMemoryTables = {
   playerMemories: defineTable({
@@ -46,7 +47,17 @@ export const playerMemoryTables = {
     closedBy: v.optional(v.id('playerMemories')),
     closedAt: v.optional(v.number()),
     closes: v.optional(v.number()),
-  }).index('player', ['player']),
+  })
+    .index('player', ['player'])
+    // Those of a commitment: the open ones are read at every look.
+    .index('open', ['player', 'open']),
+
+  // The steps of commitments, and those for a step of another's plan (town-w80.8, aiTown/plans.ts).
+  plans: defineTable(planFields)
+    .index('open', ['player', 'open'])
+    .index('n', ['player', 'n'])
+    .index('takes', ['takes.plan'])
+    .index('pinnedIn', ['pinnedIn']),
 
   // A memory's embedding, written just after it is kept, for recall by meaning.
   playerMemoryEmbeddings: defineTable({

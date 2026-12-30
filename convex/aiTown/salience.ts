@@ -105,6 +105,8 @@ export const INTENSITY: Record<string, number> = {
   lapsed: 0.5,
   // My notice comes down soon (town-7wv).
   noticeEnding: 0.5,
+  // Something came of a plan of mine, or of one that I took a step of (town-w80.8).
+  plan: 0.5,
   // My tool is nearly worn out, or broke (town-p59): over the shield of work, which is what I am at.
   toolWorn: 0.5,
   toolBroke: 0.5,
@@ -254,6 +256,7 @@ const OWN = new Set([
   'built',
   'lapsed',
   'noticeEnding',
+  'plan',
   'toolWorn',
   'toolBroke',
   'spoiled',

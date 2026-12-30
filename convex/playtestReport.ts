@@ -145,6 +145,13 @@ export const report = internalQuery({
           .collect()
       ).filter((m) => m.open !== undefined);
       const within = (at: number | undefined) => at !== undefined && at >= from && at <= to;
+      // Plans (town-w80.8): commitments with steps, and those for a step of another's plan. Counts only, likewise.
+      const plans = await ctx.db
+        .query('plans')
+        .withIndex('n', (q) => q.eq('player', character._id))
+        .collect();
+      const withSteps = plans.filter((p) => p.steps.length);
+      const takenByOthers = (await Promise.all(withSteps.map((p) => ctx.db.query('plans').withIndex('takes', (q) => q.eq('takes.plan', p._id)).collect()))).flat();
       delete time.away;
       const present = Object.values(time).reduce((a, b) => a + b, 0);
       const minutes = Object.fromEntries(Object.entries(time).map(([k, ms]) => [k, Math.round(ms / MIN)]));
@@ -207,6 +214,14 @@ export const report = internalQuery({
           closed: pledged.filter((m) => within(m.closedAt)).length,
           openAtEnd: pledged.filter((m) => m.keptAt <= to && (m.closedAt === undefined || m.closedAt > to)).length,
           idleNoneOpenMinutes: Math.round(idleWithNoneOpen(idle, pledged) / MIN),
+        },
+        plans: {
+          opened: withSteps.filter((p) => within(p.openedAt)).length,
+          stepsDone: withSteps.flatMap((p) => p.steps).filter((step) => within(step.doneAt)).length,
+          // Steps of their plans that others took, and steps of others' plans that they took.
+          stepsTakenByOthers: takenByOthers.filter((p) => within(p.openedAt)).length,
+          stepsTaken: plans.filter((p) => p.takes && within(p.openedAt)).length,
+          closed: withSteps.filter((p) => within(p.closedAt)).length,
         },
         longestGapMinutes: Math.round(longestGap / MIN),
         commands: mine.length,

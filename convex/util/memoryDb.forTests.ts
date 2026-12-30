@@ -39,7 +39,7 @@ export function memoryDb() {
         lte: (a, b) => a === undefined || a <= b,
       };
       for (const [op, test] of Object.entries(ops)) {
-        q[op] = (field: string, value: any) => (conditions.push((d) => test(d[field], value)), q);
+        q[op] = (field: string, value: any) => (conditions.push((d) => test(field.split('.').reduce((at, part) => at?.[part], d), value)), q);
       }
       // .filter((q) => q.eq(q.field('x'), value)): comparisons of fields and values.
       type Expr = (d: any) => any;

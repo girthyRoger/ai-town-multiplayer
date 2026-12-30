@@ -2,11 +2,12 @@
 // of, what is on it (boardNews.ts), and to the writer of a notice that it is about to come down (notices.ts).
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { NOTICES_CONTRACT, POSTS_CONTRACT, knows } from '../contract';
+import { NOTICES_CONTRACT, PLANS_CONTRACT, POSTS_CONTRACT, knows } from '../contract';
 import { boardNews, onBoard } from './boardNews';
 import type { CounterAt } from './counterWords';
 import { countersNow } from './countersNow';
 import { RecordedEvent, makeEvent } from './eventLog';
+import { plansUp } from './plans';
 import { NOT_AGAIN, isUp, noticesUp, tellAtFor, titleOf } from './notices';
 
 const seenBy = (db: DatabaseReader, worldId: Id<'worlds'>, character: string) =>
@@ -21,7 +22,7 @@ async function saveSeen(db: DatabaseWriter, was: Doc<'boardSeen'> | null, row: P
 }
 
 const allOnBoard = async (db: DatabaseReader, world: Doc<'worlds'>, counters?: CounterAt[]) =>
-  onBoard(await noticesUp(db, world._id, world.clock?.time ?? 0), counters ?? (await countersNow(db, world)), world.posts);
+  onBoard(await noticesUp(db, world._id, world.clock?.time ?? 0), counters ?? (await countersNow(db, world)), world.posts, await plansUp(db, world._id));
 
 /** They read the board: nothing that is on it now is new to them. */
 export async function noteBoardRead(db: DatabaseWriter, world: Doc<'worlds'>, character: string, counters: CounterAt[]) {
@@ -40,8 +41,8 @@ export async function tellOnBoard(db: DatabaseWriter, worldId: Id<'worlds'>, eve
     if (!character || !knows(character.contract, NOTICES_CONTRACT)) continue;
     all ??= await allOnBoard(db, (await db.get(worldId))!);
     const was = await seenBy(db, worldId, character._id);
-    // An older CLI can't take a job here.
-    const known = knows(character.contract, POSTS_CONTRACT) ? all : all.filter((o) => o.of !== 'job');
+    // An older CLI can't take a job here, or a step of a plan.
+    const known = all.filter((o) => (o.of !== 'job' || knows(character.contract, POSTS_CONTRACT)) && (o.of !== 'plan' || knows(character.contract, PLANS_CONTRACT)));
     const news = boardNews(known, was ?? { read: [], told: [] }, character._id);
     if (!news) continue;
     data.board = news;

@@ -14,7 +14,7 @@
 import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, MERCHANT_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, SAWMILL_CONTRACT, knows, PRACTICE_CONTRACT } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, JOBS_CONTRACT, MERCHANT_CONTRACT, NOTICES_CONTRACT, POSTS_CONTRACT, SAWMILL_CONTRACT, knows, PRACTICE_CONTRACT, PLANS_CONTRACT } from '../contract';
 import { Chapter, NO_CHAPTER, StoredMark, byGoodDays, chapterId, coinsAway, coinsText, countsText, dayOf, goodDaysOf, goodDaysText, goodTimeAway, hasVisited, loadChapter, wasIn, practiceAway } from './chapter';
 import type { Clock } from './clock';
 import { CounterAt, CountersSection, countersSection } from './counterWords';
@@ -24,6 +24,7 @@ import { BoardJob, BoardPost, boardJobValidator } from './job';
 import { postsOnBoard } from './jobPosts';
 import { boardJobText, boardPostText } from './jobWords';
 import { HomeWord, homeText } from './comfort';
+import { PlanOnBoard, PlansSection, plansSection } from './plans';
 import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notices';
 import { cellText } from './cells';
 import { comesIn, nextVisit } from './merchant';
@@ -174,7 +175,7 @@ type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: Array<Om
 export type JobsToTakeSection = { kind: 'jobsToTake'; text: string; lines: string[]; trust: 'untrusted'; jobs: BoardPost[] };
 /** When the visiting merchant comes next, or that they are there (town-3fb.18); nothing in a chapter that they don't come in. */
 type MerchantSection = { kind: 'merchant'; text: string; lines: string[]; here?: true; next?: number };
-export type Section = WinterSection | GoalSection | MerchantSection | StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection;
+export type Section = WinterSection | GoalSection | MerchantSection | StandingsSection | TradesSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection | PlansSection;
 
 /** What the sections are told from. */
 export type BoardOn = WrittenOn & { counters: CounterAt[] };
@@ -191,6 +192,8 @@ type WrittenOn = {
   merchant?: { here: boolean; next?: number };
   /** As it is read, not as it was written up (`bedsOnBoard`, homes.ts: this module is loaded before that one can be). Absent: not asked for. */
   beds?: BedToLet[];
+  /** Those that characters put up; absent: not asked for. */
+  plans?: PlanOnBoard[];
 };
 /** All of that as it is now; `reader`: the character who reads it. */
 export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?: string): Promise<WrittenOn> {
@@ -322,6 +325,7 @@ const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefine
   { since: JOBS_CONTRACT, told: jobsSection },
   { since: SAWMILL_CONTRACT, told: ({ counters }) => countersSection(counters) },
   { since: NOTICES_CONTRACT, told: ({ notices }) => noticesSection(notices) },
+  { since: PLANS_CONTRACT, told: plansSection },
   { since: HOMES_CONTRACT, told: bedsSection },
 ];
 export const boardSections = (on: BoardOn, contract: string | undefined): Section[] => SECTIONS.filter((s) => knows(contract, s.since)).flatMap((s) => s.told(on) ?? []);

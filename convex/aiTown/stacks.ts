@@ -71,7 +71,7 @@ export const STACK_KINDS: Record<string, StackKind> = {
   [COOKED_FISH]: { limit: 5, names: [COOKED_FISH], ...keeps(4, 2), tradeable: true, contract: FIRE_CONTRACT },
   [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
   potato: { limit: 25, names: ['potato', 'potatoes'], tradeable: true, contract: FIELDS_CONTRACT },
-  pumpkin: { limit: 10, names: ['pumpkin', 'pumpkins'], tradeable: true, contract: FIELDS_CONTRACT },
+  pumpkin: { limit: 25, names: ['pumpkin', 'pumpkins'], tradeable: true, contract: FIELDS_CONTRACT },
   [BERRIES]: { limit: 10, names: [BERRIES, 'berry'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
   [BAKED_POTATO]: { limit: 5, names: [BAKED_POTATO, 'baked potatoes'], ...keeps(4, 2), tradeable: true, contract: FOODS_CONTRACT },
   [PUMPKIN_SOUP]: { limit: 5, names: [PUMPKIN_SOUP, 'pumpkin soups', 'soup'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },

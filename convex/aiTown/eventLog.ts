@@ -28,7 +28,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT, PLANS_CONTRACT } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -312,6 +312,8 @@ export type EventData =
   | { kind: 'movedAside'; playerId: string; why: keyof typeof MOVED_ASIDE }
   // Their notice comes down from the board soon, or did while they were away (town-7wv).
   | { kind: 'noticeEnding'; playerId: string; title: string; gone: boolean }
+  // Something came of a commitment of theirs that has steps, or is for a step of another's (town-w80.8, plans.ts), told in `says`.
+  | { kind: 'plan'; playerId: string; commitment: number; says: string }
   // Something was taken down that was theirs, or in which something of theirs was that is kept for them since (kept.ts).
   | ({ kind: 'takenDown'; playerId: string } & Omit<TakenDownTold, 'news'>)
   // What they were paid, or was brought for them (takings.ts); `there`: while they were in the town.
@@ -743,6 +745,7 @@ const SINCE_FOODS = ['ateFood'];
 const SINCE_USED_TO = ['usedTo'];
 const SINCE_PRACTICE = ['practice'];
 const SINCE_NOTICES = ['noticeEnding'];
+const SINCE_PLANS = ['plan'];
 const SINCE_SAWMILL = ['takings', 'withered'];
 const SINCE_MERCHANT = ['merchant', 'merchantPlays', 'treat'];
 // These came later, with no contract of their own: such a CLI prints their `text`.
@@ -773,6 +776,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FOODS.map((k) => [k, FOODS_CONTRACT]),
   ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
   ...SINCE_NOTICES.map((k) => [k, NOTICES_CONTRACT]),
+  ...SINCE_PLANS.map((k) => [k, PLANS_CONTRACT]),
   ...SINCE_USED_TO.map((k) => [k, USED_TO_CONTRACT]),
   ...SINCE_PRACTICE.map((k) => [k, PRACTICE_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
@@ -1286,6 +1290,8 @@ export function tellEvent(
       return { ...base, why: data.why, text: MOVED_ASIDE[data.why] };
     case 'noticeEnding':
       return { ...base, title: data.title, gone: data.gone, text: endingText(data.title, data.gone, knows(tell.contract, TITLES_CONTRACT)) };
+    case 'plan':
+      return { ...base, commitment: data.commitment, text: data.says };
     case 'takenDown': {
       const { kind: _, playerId: __, ...told } = data;
       return { ...base, ...told, text: takenDownText(told) };
