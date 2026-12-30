@@ -4,7 +4,8 @@
 //   npm run art                        writes data/art/tables.json and public/assets/tiny/*.png
 //   npm run art -- --tables            writes only data/art/tables.json
 //   npm run art -- --preview <out.png> renders data/town-map.js from the built art (for checking only;
-//                                      write it outside the repo, it holds the pack's pixels)
+//                                      write it outside the repo, it holds the pack's pixels); with --winter,
+//                                      as it is in a hard winter
 //
 // The pack is read from $TOWN_ART_PACK, or <repo root>/../assets/Farm RPG - Tiny Asset Pack - (All in One)
 // (in a git worktree, also next to its main checkout; tools/art/pack.mjs). npm run art:auto (run before
@@ -441,7 +442,9 @@ async function preview(out) {
     return decodePng(fs.readFileSync(file), file);
   };
   const D = map.tiledim;
-  const tileset = load(path.join(rootDir, 'public', map.tilesetpath.replace(/^\/ai-town\//, '')));
+  const winterSheets = Object.keys(loadManifest().manifest.winter.sheets);
+  const png = (name, inWinter) => `${name}${flag('--winter') && inWinter ? '-winter' : ''}.png`;
+  const tileset = load(path.join(rootDir, 'public', png(map.tilesetpath.replace(/^\/ai-town\//, '').replace(/\.png$/, ''), true)));
   const cols = map.tilesetpxw / D;
   const img = createImage(map.mapwidth * D, map.mapheight * D);
   // Same order as src/components/PixiStaticMap.tsx: each cell's bg layers then object layers,
@@ -460,7 +463,7 @@ async function preview(out) {
     if (!sheetCache.has(sheet)) {
       sheetCache.set(sheet, {
         json: JSON.parse(fs.readFileSync(path.join(rootDir, 'data', 'animations', sheet), 'utf8')),
-        img: load(path.join(OUT_DIR, sheet.replace(/\.json$/, '.png'))),
+        img: load(path.join(OUT_DIR, png(sheet.replace(/\.json$/, ''), winterSheets.includes(sheet.replace(/\.json$/, ''))))),
       });
     }
     return sheetCache.get(sheet);
