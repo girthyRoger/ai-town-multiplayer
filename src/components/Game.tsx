@@ -21,14 +21,21 @@ import { api } from '../../convex/_generated/api';
 import { useWorldHeartbeat } from '../hooks/useWorldHeartbeat.ts';
 import { useHistoricalTime } from '../hooks/useHistoricalTime.ts';
 import { DebugTimeManager } from './DebugTimeManager.tsx';
-import { useServerGame } from '../hooks/serverGame.ts';
+import { useServerGame, type ServerGame } from '../hooks/serverGame.ts';
 import { useTownPicture } from '../hooks/useTownPicture.ts';
 import { useReplay } from '../hooks/useReplay.ts';
-import TownClock from './TownClock.tsx';
+import TownClock, { Temperature } from './TownClock.tsx';
+import { COMES_BACK_ABOVE, degreesAt, isCold, shelterIn } from '../../convex/aiTown/cold.ts';
 import { SCROLL_BAR } from '../scrollBar.ts';
 
 // Phones get the bottom sheet; wider screens the panel at the right (town-f51).
 export const PHONE_QUERY = '(max-width: 767px)';
+
+/** How cold it is (cold.ts) in the room that is open, or else out in the town. */
+function temperatureShown({ world, worldMap }: ServerGame, room: string | undefined): Temperature {
+  const degrees = degreesAt(room === undefined ? 'open' : shelterIn(room, worldMap.things, world.things), world.clock, isCold(world.winter));
+  return { degrees, where: room === undefined ? 'outside' : 'inside', state: degrees > COMES_BACK_ABOVE ? 'warm' : degrees >= 0 ? 'cold' : 'freezing' };
+}
 
 // The town fills the window (town-f51). A character, once tapped or clicked, gets a panel at the
 // right on desktop, or a bottom sheet on a phone; so do the things of panels.ts
@@ -132,8 +139,8 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           </ConvexProvider>
         </Stage>
       </div>
-      {/* At the top right, where a panel goes: hidden while one is open. */}
-      {!title && <TownClock clock={game.world.clock} />}
+      {/* At the top right, where a panel goes: hidden while one is open, but for a building, which opens with its panel: then it goes beside that. */}
+      {(!title || room) && <TownClock clock={game.world.clock} temperature={temperatureShown(game, room?.id)} beside={!!title && !phone} />}
       {room && (
         // Says where the page is; like a tap outside the room, it goes back to the town.
         <button

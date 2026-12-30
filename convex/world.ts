@@ -14,6 +14,7 @@ import { Carrying, Shown, shown } from './aiTown/stacks';
 import type { Store } from './aiTown/stores';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
+import { isCold } from './aiTown/cold';
 import { loadCounters, loadPlaced, loadSoil, loadStored } from './aiTown/rows';
 import { isOldEdition } from './aiTown/edition';
 import { startEdition } from './startAgain';
@@ -160,10 +161,11 @@ export const worldState = query({
       throw new Error(`Invalid engine ID: ${worldStatus.engineId}`);
     }
     const chapter = loadChapter(world.chapter);
+    // Of a hard winter only that it is on (cold.ts), for the temperatures; what is to come, and who died, is on the board.
     // Who put down what is for the town's own log only (town-3fb.10); who has paid a day's fee, for them alone (town-0jt.3).
-    const { putBy: _, debts: __, rents: _rents, allowed: _allowed, jobs: _jobs, posts: _posts, winter: _winter, kept, merchant, ...rest } = world;
+    const { putBy: _, debts: __, rents: _rents, allowed: _allowed, jobs: _jobs, posts: _posts, winter, kept, merchant, ...rest } = world;
     // What each saw a moment ago is for them alone (town-9uw), and so are the books they have bought (town-0jt.2).
-    const shownWorld = { ...rest, ...(merchant ? { merchant: merchantShown(merchant) } : {}), players: world.players.map(({ lately: ___, books: _books, ...p }) => p) };
+    const shownWorld = { ...rest, ...(merchant ? { merchant: merchantShown(merchant) } : {}), ...(winter && isCold(winter) ? { winter: { day: winter.day, people: winter.people, begun: true } } : {}), players: world.players.map(({ lately: ___, books: _books, ...p }) => p) };
     return {
       world: shownWorld,
       engine,

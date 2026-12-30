@@ -187,7 +187,7 @@ export type WinterNews =
   | { what: 'dying' | 'died'; name: string; where: string; of: Cause };
 export function winterNewsText(news: WinterNews): string {
   if (news.what === 'came') {
-    const [day, night] = [{ time: 0 }, { time: DAY_MS - 1 }].map((clock) => degreesAt('open', clock));
+    const [day, night] = [{ time: 0 }, { time: DAY_MS - 1 }].map((clock) => degreesAt('open', clock, true));
     return `The hard winter has come, and lasts ${WINTER_DAYS} days. Out in the open it is ${day} °C by day and ${night} °C at night. The ground and the lake are frozen, nothing grows, and the berry bushes are bare.`;
   }
   if (news.what === 'over') return `The hard winter ${news.next === undefined ? 'is over' : `has lifted for now, and comes again on day ${news.next}`}. The ground and the lake have thawed, crops grow on, and the bushes have berries again.`;

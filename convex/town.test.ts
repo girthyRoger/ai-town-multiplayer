@@ -15,7 +15,7 @@ import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { invitesWake } from './aiTown/commitment';
-import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
+import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FEWER_REQUESTS_CONTRACT, HOMES_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
 import { BOOKS } from './aiTown/books';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
@@ -3053,7 +3053,8 @@ describe('the board (town-3fb.6)', () => {
     // Their CLI knows of health from now on.
     await t.heard('Tess', HOMES_CONTRACT);
     await t.host(announceWinter, { day: 45, people: 2 });
-    expect([(await current('Tess', look)).me.temperature, (await current('Tess', character)).warmth]).toEqual([undefined, undefined]);
+    expect([(await current('Tess', look)).me.temperature, (await current('Tess', character)).warmth, (await t.page()).world.winter]).toEqual([undefined, undefined, undefined]);
+    expect((await t.on(FEWER_REQUESTS_CONTRACT)('Tess', look)).me.temperature).toEqual({ here: 18, outside: 18, text: 'It is 18 °C here, out in the open.' });
     expect((await morning(44)).map((e: any) => e.text)).toContain('The hard winter has come, and lasts 14 days. Out in the open it is 0 °C by day and -15 °C at night. The ground and the lake are frozen, nothing grows, and the berry bushes are bare.');
     expect(await first()).toEqual({
       kind: 'winter',
@@ -3070,6 +3071,8 @@ describe('the board (town-3fb.6)', () => {
     });
     const me = (await current('Tess', look)).me;
     expect([me.temperature, me.needs.warmth, (await current('Tess', character)).warmth]).toEqual([{ here: 0, outside: 0, text: 'It is 0 °C here, out in the open.' }, 'warm', { state: 'warm' }]);
+    // The page is sent that it is on, for the temperatures, and nothing more of it.
+    expect((await t.page()).world.winter).toEqual({ day: 45, people: 2, begun: true });
     await expect(current('Tess', till)).rejects.toThrow('The ground is frozen: nothing can be tilled until the hard winter is over.');
     expect((await morning(47)).find((e: any) => e.kind === 'timeOfDay').text).toBe("It is morning. The notice board says what this chapter's goal is. It is day 4 of the hard winter, which lasts 14 days. The notice board says what the town has left for it. Knowledge is power, and books hold knowledge.");
   });
