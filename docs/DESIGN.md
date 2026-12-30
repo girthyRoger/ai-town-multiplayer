@@ -389,7 +389,7 @@ While a hard winter is on (see A hard winter, under the board; `Winter.begun` an
 - **On the page** (`src/components/`): the card of the time of day has a line with the temperature, out in the town or in the building that is open (`TownClock.tsx`; it then stays, beside the building's panel), and a character's sheet a fourth
   meter, warmth, with a mark where cold and where freezing begins and the colour of the word (`NeedMeter.tsx`). The thermometer is our own pixels (`Thermometer.tsx`). The page is sent `world.winter` only while it is on.
 - **The town in snow** (`src/winterLook.ts`): while a winter is on the page draws the same map with the pack's winter pieces in the places of the others: snow, packed snow on the roads, ice and a frozen waterfall with no shoreline that moves and no
-  ripples of fishing spots, snowy and bare trees, snowy bushes, rocks and stumps, tufts for flowers, frozen soil, all of it in one look, and snow on the roofs of the buildings that stand, abandoned or not. A building site, a room, a lean-to, the
+  ripples of fishing spots, snowy and bare trees, snowy bushes, rocks and stumps, tufts for flowers, frozen soil, all of it in one look, and snow on the roofs of the buildings that stand, abandoned or not. A light blue lies over it all (`Frost`, `Sky.tsx`), under the night's dark. A building site, a room, a lean-to, the
   stand, the board, the bridge and what grows in a field look as they always do. It comes and goes by itself with `isCold`.
 - For development, `testing:setWarmth '{"name":"Sam","value":30}'` sets a player's warmth while a winter is on.
 

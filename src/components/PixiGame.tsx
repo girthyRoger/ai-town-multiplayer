@@ -21,7 +21,7 @@ import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
-import { Sky } from './Sky.tsx';
+import { Frost, Sky } from './Sky.tsx';
 import { panelAt, stairsIn } from '../panels.ts';
 import { isCold } from '../../convex/aiTown/cold.ts';
 import { isLit } from '../../convex/aiTown/fires.ts';
@@ -187,6 +187,7 @@ export const PixiGame = (props: {
         <Fires layer="over" things={map.things} burns={burns} area={room?.id} tileDim={tileDim} players={players} />
         <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>
+      {winter && <Frost />}
       {/* The day's light, over the town and everyone in it (town-4rn.11). A room is lit. */}
       {!room && <Sky clock={props.game.world.clock} />}
       {/* In the town a fire lights what is round it, so its light is over the night, which would put it out. The town's corner is the view's. */}
