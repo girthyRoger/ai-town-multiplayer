@@ -293,6 +293,7 @@ import {
   WOOD_CONTRACT,
   FIRE_CONTRACT,
   HEALTH_CONTRACT,
+  FEWER_REQUESTS_CONTRACT,
   ECONOMY_CONTRACT,
   SAWMILL_CONTRACT,
   FIELDS_CONTRACT,
@@ -774,8 +775,8 @@ export const look = query({
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // In a room (town-4rn.4): which building's; and where there are two floors, on which (town-1cf.1).
               ...(me.inside && !onStairs ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside), ...homeNow(me.inside, carry) } } : {}),
-              // How cold it is here, and outside, while a hard winter is on (cold.ts).
-              ...(isCold(world.winter) && lookMap && carry && knows(args.contract, HEALTH_CONTRACT) ? { temperature: temperatureTold(shelterOf(me, lookMap.things ?? [], carry.states), world.clock) } : {}),
+              // How cold it is here, and outside (cold.ts). A CLI from before that is told it only while a hard winter is on.
+              ...(lookMap && carry && knows(args.contract, isCold(world.winter) ? HEALTH_CONTRACT : FEWER_REQUESTS_CONTRACT) ? { temperature: temperatureTold(shelterOf(me, lookMap.things ?? [], carry.states), world.clock, isCold(world.winter)) } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),

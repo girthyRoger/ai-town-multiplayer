@@ -58,7 +58,7 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
         {/* Health for those who have it (town-0jt.1), energy for players who rest (town-4rn.8), and hunger: with three they are a size smaller, so that the top is no taller. */}
         {NEED_METERS.map((need) => {
           const value = need.value(player);
-          return value === undefined ? null : <NeedMeter key={need.id} need={need} value={value} scale={compact || meters > 2 ? 3 : 4} />;
+          return value === undefined ? null : <NeedMeter key={need.id} need={need} player={player} value={value} scale={compact || meters > 2 ? 3 : 4} />;
         })}
         {compact && player.mood && <Mood mood={player.mood} />}
         {/* What counts in a chapter that is won by them (town-3fb.17), so far. */}

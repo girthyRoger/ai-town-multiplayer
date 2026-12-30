@@ -2,7 +2,7 @@
 // stops, and dying in it, run by the engine.
 import { changedRows, SOIL_BLOCKS, byKey } from './asOf';
 import { DAY_MS, phaseStart } from './clock';
-import { DEGREES, Shelter, shelterOf, stepWarmth, temperatureTold, warmthState } from './cold';
+import { COMES_BACK_ABOVE, DEGREES, MILD, Shelter, shelterOf, stepWarmth, temperatureTold, warmthState } from './cold';
 import { coinsTown } from './coinsTown.forTests';
 import { handSpeed } from './practice';
 import { freshHealth } from './health';
@@ -60,7 +60,10 @@ describe('places', () => {
     ];
     for (const [who, thing, isLit, shelter] of cases) expect(shelterOf(who as any, [thing], isLit ? lit(thing.id) : new Map())).toBe(shelter);
     expect(Object.entries(DEGREES).map(([k, { day, dark }]) => `${k} ${day} ${dark}`)).toEqual(['open 0 -15', 'fire 10 -5', 'leanTo 5 -10', 'leanToByFire 15 0', 'building 10 -5', 'publicHouse 10 8', 'heated 18 18']);
-    expect([temperatureTold('open', morningOf(1)).text, temperatureTold('heated', nightOf(1)).text]).toEqual(['It is 0 °C here, out in the open.', 'It is 18 °C in here, with a fire lit, and -15 °C out in the open.']);
+    expect([temperatureTold('open', morningOf(1), true).text, temperatureTold('heated', nightOf(1), true).text]).toEqual(['It is 0 °C here, out in the open.', 'It is 18 °C in here, with a fire lit, and -15 °C out in the open.']);
+    // Outside a winter nobody would cool anywhere, and nowhere is colder than out in the open.
+    for (const at of ['day', 'dark'] as const) for (const place of Object.values(MILD)) expect(place[at]).toBeGreaterThanOrEqual(Math.max(COMES_BACK_ABOVE, MILD.open[at]));
+    expect(temperatureTold('building', nightOf(1), false).text).toBe('It is 14 °C in here, with no fire lit, and 12 °C out in the open.');
   });
 
   test('warm people are cold after 13 minutes in the open by day and freezing after 20; a fire indoors warms them in 10; the public house stops them freezing, no more', () => {

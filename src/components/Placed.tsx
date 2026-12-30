@@ -14,6 +14,7 @@ import { cut } from '../cut.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { BuildingStage, Drawn, FIRE_PICTURES, LIGHTS, STRAW_IN_LEAN_TO, THING_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
 import { Fire } from './Fires.tsx';
+import { winterPicture } from '../winterLook.ts';
 import { MAP_SHEETS, SPRITE_SPEED } from './PixiStaticMap.tsx';
 import { loadSpritesheet } from './spritesheets.ts';
 
@@ -103,12 +104,12 @@ function UnderLeanTo({ id, placed }: { id: string; placed: ReadonlyMap<string, P
   );
 }
 
-function Look({ thing, placed, states, tileDim }: { thing: Standing; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; tileDim: number }) {
+function Look({ thing, placed, states, tileDim, winter }: { thing: Standing; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; tileDim: number; winter: boolean }) {
   const { kind, site } = thing;
   if (isBuilding(kind)) {
     const stage = buildingStage(thing);
     return (
-      <Building name={buildingPicture(kind, stage)} stage={stage} closed={closedBy({ kind, x: 0, y: 0 })} tileDim={tileDim}>
+      <Building name={winterPicture(buildingPicture(kind, stage), winter)} stage={stage} closed={closedBy({ kind, x: 0, y: 0 })} tileDim={tileDim}>
         {/* An abandoned one has them in its picture, and they stand still. */}
         {kind === MILL && stage === 'standing' && <Sails />}
       </Building>
@@ -128,14 +129,14 @@ function Look({ thing, placed, states, tileDim }: { thing: Standing; placed: Rea
 
 const bottomOf = ({ kind, y }: Standing) => y + ((BUILDS[kind] ?? FITTINGS[kind])?.size[1] ?? 1);
 
-type Props = { map: WorldMap; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; area: string | undefined };
+type Props = { map: WorldMap; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; area: string | undefined; winter: boolean };
 
 /** All of it in one area: a room's id, or undefined for the town. The nearer is over the further. */
-export function Placed({ map: { things, places, tileDim }, placed, states, area }: Props) {
+export function Placed({ map: { things, places, tileDim }, placed, states, area, winter }: Props) {
   const publicHouse = area === undefined ? places.find((p) => p.id === PUBLIC_HOUSE) : undefined;
   return (
     <Container>
-      {publicHouse && <PublicHouse cells={publicHouse.cells} runDown={isRunDown(states, things)} tileDim={tileDim} />}
+      {publicHouse && <PublicHouse cells={publicHouse.cells} runDown={isRunDown(states, things)} tileDim={tileDim} winter={winter} />}
       {things
         .filter((t) => t.area === area && t.kind !== TABLE)
         .map(({ id, kind, cells: [[x, y]] }): Standing => placed.get(id) ?? { id, kind, x, y })
@@ -144,7 +145,7 @@ export function Placed({ map: { things, places, tileDim }, placed, states, area 
         .sort((a, b) => bottomOf(a) - bottomOf(b) || Number(!isBuilding(a.kind)) - Number(!isBuilding(b.kind)))
         .map((thing) => (
           <Container key={thing.id} x={thing.x * tileDim} y={thing.y * tileDim}>
-            <Look thing={thing} placed={placed} states={states} tileDim={tileDim} />
+            <Look thing={thing} placed={placed} states={states} tileDim={tileDim} winter={winter} />
           </Container>
         ))}
     </Container>
@@ -152,11 +153,11 @@ export function Placed({ map: { things, places, tileDim }, placed, states, area 
 }
 
 /** The public building (town-b4k.10), as well kept as it is. */
-function PublicHouse({ cells, runDown, tileDim }: { cells: Cells; runDown: boolean; tileDim: number }) {
+function PublicHouse({ cells, runDown, tileDim, winter }: { cells: Cells; runDown: boolean; tileDim: number; winter: boolean }) {
   const [left, top] = [Math.min(...cells.map(([x]) => x)), Math.min(...cells.map(([, y]) => y))];
   return (
     <Container x={left * tileDim} y={top * tileDim}>
-      <Building name={PUBLIC_HOUSE + (runDown ? '-run-down' : '')} stage={runDown ? 'overgrown' : 'standing'} closed={cells.map(([x, y]) => [x - left, y - top])} tileDim={tileDim} />
+      <Building name={winterPicture(PUBLIC_HOUSE + (runDown ? '-run-down' : ''), winter)} stage={runDown ? 'overgrown' : 'standing'} closed={cells.map(([x, y]) => [x - left, y - top])} tileDim={tileDim} />
     </Container>
   );
 }

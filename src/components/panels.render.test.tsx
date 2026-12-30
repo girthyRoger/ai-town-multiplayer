@@ -268,6 +268,17 @@ test('good days are in place of coins on the board, and beside them on the sheet
   expect(read(sheet({}))).not.toContain('good day');
 });
 
+test('a character has a gauge of their warmth only while there is one, with where cold and freezing begin marked, in the colour of the word', async () => {
+  const { CharacterTop } = await import('./PlayerDetails');
+  const top = (own: object) => renderToStaticMarkup(<CharacterTop game={gameOf([person('p:1', 5, 5, own as any)])} playerId={'p:1' as any} />);
+  const gauge = (value: number, level: number) => /aria-label="Warmth".*/.exec(top({ warmth: { value, level } }))![0];
+  expect(top({})).not.toContain('Warmth');
+  for (const [value, level, colour] of [[90, 0, '#ef8f3c'], [40, 1, '#8fd0f0'], [10, 2, '#4d8fe0']] as const) {
+    expect(gauge(value, level)).toContain(`background:${colour}`);
+    expect(gauge(value, level).match(/bg-white/g)).toHaveLength(2);
+  }
+});
+
 test('a character has their trade under their name, and the board has everyone’s (town-3fb.21)', async () => {
   const { CharacterTrade } = await import('./PlayerDetails');
   const under = (practice?: object) => read(renderToStaticMarkup(<CharacterTrade game={gameOf([person('p:1', 5, 5, { practice } as any)])} playerId={'p:1' as any} />));

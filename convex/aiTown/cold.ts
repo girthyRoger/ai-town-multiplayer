@@ -1,5 +1,5 @@
 // The cold of a hard winter (winter.ts): how warm each place is, and how warm that keeps whoever is there. Only while the winter
-// is on (`isCold`): the rest of the time no place has a temperature, and nobody has a meter for it.
+// is on (`isCold`) does anyone get cold: the rest of the time it is mild everywhere (MILD), and nobody has a meter for it.
 //
 // A place's temperature follows from whether it is dark, from what is over it and from the fires that burn there (DEGREES). Each
 // player's `warmth` is a meter from 100 to 0 in the bands of the needs (needs.ts), warm, cold and freezing: it falls below
@@ -14,7 +14,7 @@ import type { Point } from '../util/types';
 import { buildingOf } from './areas';
 import { Clock, timeOfDay } from './clock';
 import { STOVE, hasFire, isLit, litFireNear } from './fires';
-import { Meter, fill, spend, storedLevel } from './needs';
+import { CRITICAL_AT, LOW_AT, Meter, fill, spend, storedLevel } from './needs';
 import type { ThingDef, ThingState } from './things';
 import type { Winter } from './winter';
 
@@ -40,6 +40,16 @@ export const DEGREES = {
   heated: { day: 18, dark: 18 },
 } as const;
 export type Shelter = keyof typeof DEGREES;
+/** The same outside a winter: nowhere so cold that anyone would cool, and nowhere under a roof or by a fire colder than in the open. */
+export const MILD: Record<Shelter, { day: number; dark: number }> = {
+  open: { day: 18, dark: 12 },
+  fire: { day: 20, dark: 16 },
+  leanTo: { day: 18, dark: 13 },
+  leanToByFire: { day: 20, dark: 17 },
+  building: { day: 18, dark: 14 },
+  publicHouse: { day: 20, dark: 18 },
+  heated: { day: 20, dark: 18 },
+};
 
 type Who = { position: Point; inside?: string; sleep?: { on: string } };
 /** Those of the things in the town whose fire is lit: all that `shelterOf` needs of them. */
@@ -57,7 +67,8 @@ export function shelterIn(room: string, things: ThingDef[], states: Map<string, 
   const lit = things.filter((t) => t.area !== undefined && buildingOf(t.area) === buildingOf(room) && hasFire(t.kind) && isLit(states, t));
   return !lit.length ? 'building' : lit.some((t) => t.kind !== STOVE) ? 'heated' : 'publicHouse';
 }
-export const degreesAt = (shelter: Shelter, clock: Clock | undefined): number => DEGREES[shelter][timeOfDay(clock).dark ? 'dark' : 'day'];
+/** `winter`: that a hard one is on (`isCold`). */
+export const degreesAt = (shelter: Shelter, clock: Clock | undefined, winter: boolean): number => (winter ? DEGREES : MILD)[shelter][timeOfDay(clock).dark ? 'dark' : 'day'];
 
 /** A berry bush in the frost: bare for as long as that lasts (`World.tickThings`). */
 export const freezesBush = (states: Map<string, ThingState>, id: string) => void states.set(id, { id, berries: 0, frozen: true });
@@ -67,6 +78,8 @@ export const freezesBush = (states: Map<string, ThingState>, id: string) => void
 // ---------------------------------------------------------------------------
 
 export const WARMTH_WORDS = ['warm', 'cold', 'freezing'] as const;
+/** At which each begins (needs.ts). */
+export const [COLD_AT, FREEZING_AT] = [LOW_AT, CRITICAL_AT];
 export type WarmthState = (typeof WARMTH_WORDS)[number];
 /** No meter, as outside a winter: warm. */
 export const warmthState = (warmth: Meter | undefined): WarmthState => WARMTH_WORDS[warmth ? storedLevel(warmth) : 0];
@@ -80,10 +93,10 @@ export const REGAINS = 10;
 /** As warm as one gets in the public house: no longer freezing, and cold still. */
 export const REFUGE = 45;
 
-/** `dt` of game time passes for someone at such a place. */
+/** `dt` of game time passes in a hard winter for someone at such a place. */
 export function stepWarmth(warmth: Meter, shelter: Shelter, clock: Clock | undefined, dt: number) {
   const minutes = dt / MINUTE;
-  const degrees = degreesAt(shelter, clock);
+  const degrees = degreesAt(shelter, clock, true);
   const loss = Math.max(0, COMES_BACK_ABOVE - degrees) * LOSES * minutes;
   if (shelter === 'publicHouse') {
     if (warmth.value < REFUGE) fill(warmth, Math.min(REFUGE - warmth.value, REGAINS * minutes));
@@ -111,8 +124,8 @@ const AT: Record<Shelter, string> = {
   heated: 'in here, with a fire lit',
 };
 /** How cold it is where someone is, and outside. */
-export function temperatureTold(shelter: Shelter, clock: Clock | undefined): { here: number; outside: number; text: string } {
-  const [here, outside] = [degreesAt(shelter, clock), degreesAt('open', clock)];
+export function temperatureTold(shelter: Shelter, clock: Clock | undefined, winter: boolean): { here: number; outside: number; text: string } {
+  const [here, outside] = [degreesAt(shelter, clock, winter), degreesAt('open', clock, winter)];
   return { here, outside, text: `It is ${degreesText(here)} ${AT[shelter]}${shelter === 'open' ? '' : `, and ${degreesText(outside)} out in the open`}.` };
 }
 
