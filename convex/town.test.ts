@@ -6352,7 +6352,7 @@ describe('foods (town-eno.9)', () => {
     expect(await does(grab, { kind: 'potato', count: 3 })).toEqual({ kind: 'potato', taken: 3, told: '3 potatoes', left: 15, holding: { kind: 'potato', count: 3, told: '3 potatoes' } });
     expect((await does(look)).me.carrying).toMatchObject({ told: '3 potatoes' });
     expect(await does(deposit, { count: 1 })).toMatchObject({ deposited: 1, told: '1 potato', store: { count: 1, told: '1 potato' }, holding: { told: '2 potatoes' } });
-    expect((await does(store)).items).toEqual(expect.arrayContaining([{ kind: 'potato', count: 1, told: '1 potato', holds: 75 }, { kind: 'pumpkin', count: 0, told: '0 pumpkins', holds: 30 }]));
+    expect((await does(store)).items).toEqual(expect.arrayContaining([{ kind: 'potato', count: 1, told: '1 potato', holds: 75 }, { kind: 'pumpkin', count: 0, told: '0 pumpkins', holds: 75 }]));
     expect(await does(withdraw, { kind: 'potato' })).toMatchObject({ withdrawn: 1, told: '1 potato' });
     expect(await does(sell, { count: 1 })).toMatchObject({ sold: 1, told: '1 potato' });
     expect(await does(leaveWorld)).toMatchObject({ dropped: { kind: 'potato', count: 2, told: '2 potatoes' } });

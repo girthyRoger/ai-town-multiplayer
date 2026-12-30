@@ -678,10 +678,10 @@ describe('crops (town-eno.9)', () => {
     t.input('drop', { playerId: 'p:1' });
     t.input('harvest', { playerId: 'p:1' });
     t.work('p:1');
-    expect(t.p('p:1').carrying).toEqual({ kind: 'pumpkin', count: 10 });
-    expect(t.told()).toEqual(['You harvested 9 cells: 18 potatoes. No ripe potatoes are left in your field.', 'You harvested 2 cells: 10 pumpkins. Your arms have no room for more.']);
+    expect(t.p('p:1').carrying).toEqual({ kind: 'pumpkin', count: 25 });
+    expect(t.told()).toEqual(['You harvested 9 cells: 18 potatoes. No ripe potatoes are left in your field.', 'You harvested 5 cells: 25 pumpkins. Your arms have no room for more.']);
     t.pass(30 * DAY_MS);
-    expect([...t.game.world.stacks.values()]).toMatchObject([{ kind: 'potato', count: 18 }, { kind: 'pumpkin', count: 10 }]);
+    expect([...t.game.world.stacks.values()]).toMatchObject([{ kind: 'potato', count: 18 }, { kind: 'pumpkin', count: 25 }]);
   });
 });
 
