@@ -16,6 +16,7 @@ import { Clock, timeOfDay } from './clock';
 import { STOVE, hasFire, isLit, litFireNear } from './fires';
 import { CRITICAL_AT, LOW_AT, Meter, fill, spend, storedLevel } from './needs';
 import type { ThingDef, ThingState } from './things';
+import { PUBLIC_HOUSE_ID, isRunDown, runDownText } from './publicHouse';
 import type { Winter } from './winter';
 
 const MINUTE = 60_000;
@@ -37,18 +38,21 @@ export const DEGREES = {
   building: { day: 10, dark: -5 },
   // The public house with its stove lit: too large for the one stove.
   publicHouse: { day: 10, dark: 8 },
+  // And run-down (publicHouse.ts): it holds no heat, lit or not, and is as any building with no fire.
+  runDown: { day: 10, dark: -5 },
   heated: { day: 18, dark: 18 },
 } as const;
 export type Shelter = keyof typeof DEGREES;
 /** The same outside a winter: nowhere so cold that anyone would cool, and nowhere under a roof or by a fire colder than in the open. */
 export const MILD: Record<Shelter, { day: number; dark: number }> = {
-  open: { day: 18, dark: 12 },
-  fire: { day: 20, dark: 16 },
-  leanTo: { day: 18, dark: 13 },
-  leanToByFire: { day: 20, dark: 17 },
-  building: { day: 18, dark: 14 },
-  publicHouse: { day: 20, dark: 18 },
-  heated: { day: 20, dark: 18 },
+  open: { day: 24, dark: 18 },
+  fire: { day: 26, dark: 22 },
+  leanTo: { day: 24, dark: 19 },
+  leanToByFire: { day: 26, dark: 23 },
+  building: { day: 24, dark: 20 },
+  publicHouse: { day: 26, dark: 24 },
+  runDown: { day: 24, dark: 20 },
+  heated: { day: 26, dark: 24 },
 };
 
 type Who = { position: Point; inside?: string; sleep?: { on: string } };
@@ -64,6 +68,7 @@ export function shelterOf(who: Who, things: ThingDef[], states: Map<string, Thin
 }
 /** What is in a building, by one of its rooms: a fire on either floor warms both. */
 export function shelterIn(room: string, things: ThingDef[], states: Map<string, ThingState>): Shelter {
+  if (room === PUBLIC_HOUSE_ID && isRunDown(states)) return 'runDown';
   const lit = things.filter((t) => t.area !== undefined && buildingOf(t.area) === buildingOf(room) && hasFire(t.kind) && isLit(states, t));
   return !lit.length ? 'building' : lit.some((t) => t.kind !== STOVE) ? 'heated' : 'publicHouse';
 }
@@ -121,12 +126,13 @@ const AT: Record<Shelter, string> = {
   leanToByFire: 'here in the lean-to by the fire',
   building: 'in here, with no fire lit',
   publicHouse: 'in here, with the stove lit',
+  runDown: 'in here',
   heated: 'in here, with a fire lit',
 };
 /** How cold it is where someone is, and outside. */
-export function temperatureTold(shelter: Shelter, clock: Clock | undefined, winter: boolean): { here: number; outside: number; text: string } {
+export function temperatureTold(shelter: Shelter, clock: Clock | undefined, winter: boolean, states: ReadonlyMap<string, ThingState>): { here: number; outside: number; text: string } {
   const [here, outside] = [degreesAt(shelter, clock, winter), degreesAt('open', clock, winter)];
-  return { here, outside, text: `It is ${degreesText(here)} ${AT[shelter]}${shelter === 'open' ? '' : `, and ${degreesText(outside)} out in the open`}.` };
+  return { here, outside, text: `It is ${degreesText(here)} ${AT[shelter]}${shelter === 'open' ? '' : `, and ${degreesText(outside)} out in the open`}.${shelter === 'runDown' ? ` ${runDownText(states)}` : ''}` };
 }
 
 /** That someone's warmth is in another band now. */

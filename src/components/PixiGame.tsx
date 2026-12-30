@@ -25,6 +25,7 @@ import { Frost, Sky } from './Sky.tsx';
 import { panelAt, stairsIn } from '../panels.ts';
 import { isCold } from '../../convex/aiTown/cold.ts';
 import { isLit } from '../../convex/aiTown/fires.ts';
+import { PUBLIC_HOUSE_ID } from '../../convex/aiTown/publicHouse.ts';
 import { Region, felledTrees } from '../ground.ts';
 import { DOOR, type ThingDef } from '../../convex/aiTown/things.ts';
 import { plotId } from '../../convex/aiTown/soil.ts';
@@ -110,6 +111,8 @@ export const PixiGame = (props: {
         const building = map.areas.find((a) =>
           map.places.find((p) => p.id === a.id)?.cells.some(([cx, cy]) => cx === x && cy === y),
         );
+        // The public house has a card too, with its condition: what players built has one as a thing.
+        if (building?.id === PUBLIC_HOUSE_ID) setSelectedElement({ kind: 'publicHouse' });
         if (building) setViewing(building.id);
         return;
       }

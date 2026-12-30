@@ -15,6 +15,7 @@ import type { Point } from '../convex/util/types';
 import { isBuilding } from './buildings';
 import { FURNITURE, TABLE, isBed, isChest } from '../convex/aiTown/furniture';
 import type { Selected } from './components/Player.tsx';
+import { PUBLIC_HOUSE_ID } from '../convex/aiTown/publicHouse';
 import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 // The things a tap opens a panel for (town-3fb.9, town-8lk.17), and where on the map each is tapped. What is in the panels is in
@@ -91,7 +92,7 @@ export function showing(shown: Shown, change: { card: Selected | undefined } | {
   const { room } = change;
   if (room === shown.room) return shown;
   const { card } = shown;
-  return { room, card: card?.kind === 'player' || (card?.kind === 'thing' && card.id === buildingOf(room)) ? card : undefined };
+  return { room, card: card?.kind === 'player' || (card?.kind === 'thing' && card.id === buildingOf(room)) || (card?.kind === 'publicHouse' && room === PUBLIC_HOUSE_ID) ? card : undefined };
 }
 
 export const rowsAbove = (kind: string) => panelOf(kind)?.rowsAbove ?? 0;

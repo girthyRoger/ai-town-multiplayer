@@ -11,6 +11,7 @@ import { tellNews } from './happenings';
 import { spend } from './needs';
 import { fittingsOf, numberOf } from './placed';
 import type { Player } from './player';
+import { PUBLIC_HOUSE_ID, isRunDown } from './publicHouse';
 import { isStore, openToAnyone } from './stores';
 import { isPutAway } from './putAway';
 import { giveBack } from './refunds';
@@ -39,8 +40,15 @@ export function tickRepairing(game: Game, player: Player, dt: number, work: Repa
     player.practise(game, 'repairing', PIECE_MS);
     repairPiece(states, thing, player);
     careFor(placed, thing.id);
+    // With its last piece the public house is no thing to repair any more (mapNow.ts). Whoever else is at work on it is done too.
+    const isMended = thing.id === PUBLIC_HOUSE_ID && !isRunDown(states);
     if (repairOf(thing.kind)!.tool) player.useTool(game, 'hammering');
     if (player.energy) player.tellEnergy(game, spend(player.energy, PIECE_ENERGY));
+    if (isMended) {
+      for (const other of [...game.world.players.values()]) if (other !== player && other.crafting?.doing === 'repairing' && other.crafting.thingId === thing.id) other.stopWork(game, 'done');
+      game.rejoin('opened');
+      return 'done';
+    }
     work.left = repairTime(thing.kind, player, work);
     // At 0 they fall asleep on the next tick, as ever.
     if (player.energy && player.energy.value <= 0) return undefined;

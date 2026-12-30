@@ -20,6 +20,7 @@ import { FIRE_PIT, OVEN, STOVE } from './fires';
 import { ANVIL, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import { LASTS, isBetter, isFurniture } from './furniture';
 import type { Placed } from './placed';
+import { HOUSE_WOOD, PUBLIC_HOUSE_ID, RUN_DOWN_HOUSE } from './publicHouse';
 import { RECIPES } from './recipeTable';
 import { Carrying, WOOD } from './stacks';
 import type { ThingDef, ThingState } from './things';
@@ -35,10 +36,6 @@ type AllPlaced = Map<string, Placed>;
 
 /** How much of equipment one thing made at it uses up, and of a building one town day on which something in it is used, in percent. Trial numbers (town-beo.2). */
 export const WEARS = { make: 1, day: 1 };
-/** The public building's stove as the town starts, in percent: it works, and wants repair (town-b4k.10). A trial number. */
-export const STOVE_WORN = 50;
-/** From here on the public building is drawn run-down, and below it mended: by its stove, which is all there that wears. */
-export const RUN_DOWN = 50;
 
 export const wearOf = (states: ReadonlyMap<string, ThingState>, id: string) => states.get(id)?.wear ?? 0;
 
@@ -93,7 +90,8 @@ export function setWearCarried(states: States, id: string, { wear, mended }: Car
 export function wornOutAt(states: ReadonlyMap<string, ThingState>, { id, kind, area, near }: Pick<ThingDef, 'id' | 'kind' | 'area' | 'near'>): 'thing' | 'building' | undefined {
   if (!isFurniture(kind) && wearOf(states, id) >= WORN_OUT) return 'thing';
   // `near`: what is fitted under a building's roof, and not into a room, is by that building (mapNow.ts).
-  return [buildingOf(area), near].some((building) => building !== undefined && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
+  // The public house while it is run-down is used all the same (publicHouse.ts).
+  return [buildingOf(area), near].some((building) => building !== undefined && building !== PUBLIC_HOUSE_ID && wearOf(states, building) >= WORN_OUT) ? 'building' : undefined;
 }
 
 /** Nobody has left a thing now, nor the building it is in. */
@@ -143,6 +141,8 @@ const EQUIPMENT = (): Record<string, Repair> => ({
 export function repairOf(kind: string): Repair | undefined {
   // Straw is laid anew, and what is over it never wears.
   if (kind === FIRE_PIT || isShelter(kind)) return undefined;
+  // Told in full wherever it is told, so it is in no book (`repairs`).
+  if (kind === RUN_DOWN_HOUSE) return { takes: { [WOOD]: HOUSE_WOOD } };
   const built = isFurniture(kind) ? { takes: RECIPES[kind].takes, tool: 'hammer' as const } : BUILDS[kind];
   if (!built) return EQUIPMENT()[kind];
   return { takes: Object.fromEntries(Object.entries(built.takes).map(([goods, count]) => [goods, Math.ceil(count * REPAIR_SHARE)])), ...(built.tool ? { tool: built.tool } : {}) };

@@ -42,6 +42,7 @@ export const clockInputs = {
         // Nor is the merchant there.
         delete game.world.merchant;
         delete game.world.winter;
+        delete game.world.winterSet;
         game.rejoin('opened');
         newDayCome = { ended: before.day, chapter: [] };
       } else if (before.dayProgress > 0) {
@@ -99,6 +100,7 @@ export const clockInputs = {
       game.world.winter = before;
       endWinter(game, winter.day);
       game.world.winter = coming;
+      delete game.world.winterSet;
       game.writeBoard('now');
       return null;
     },
@@ -106,6 +108,7 @@ export const clockInputs = {
   callOffWinter: inputHandler({
     args: {},
     handler: (game) => {
+      delete game.world.winterSet;
       if (isCold(game.world.winter)) endWinter(game);
       else if (!game.world.winter?.dead) delete game.world.winter;
       else game.world.winter.over = true;

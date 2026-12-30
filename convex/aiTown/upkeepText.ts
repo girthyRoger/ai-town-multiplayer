@@ -6,6 +6,8 @@ import type { BuildEndReason } from './buildText';
 import { BUILDS } from './builds';
 import { CUT_SHORT } from './farming';
 import { STOVE } from './fires';
+import { PUBLIC_HOUSE_ID, RUN_DOWN_HOUSE, houseWorkText } from './publicHouse';
+import type { ThingState } from './things';
 import type { RepairRefused } from './upkeep';
 
 const nameOf = (kind: string) => BUILDS[kind]?.names[0] ?? kind;
@@ -27,6 +29,7 @@ export function repairRefusal(plan: RepairRefused, reader?: Reader): string {
     case 'notWorn':
       return `The ${nameOf(plan.kind)} is as good as new: it wants no repair.`;
     case 'noMaterials':
+      if (plan.kind === RUN_DOWN_HOUSE) return 'The public house is repaired with wood, and you carry none.';
       return `${plan.kind === STOVE ? 'The stove is repaired with logs, and you carry none.' : `You carry nothing that the ${nameOf(plan.kind)} is repaired with.`} ${booked(plan.kind, reader)}`;
     case 'enough':
       return `The ${nameOf(plan.kind)} wants no more of what you carry, but something else. ${booked(plan.kind, reader)}`;
@@ -48,3 +51,6 @@ export function repairOverText(kind: string, count: number, reason: BuildEndReas
   if (!isWorn && reason !== 'gone') return `${did}: it is as good as new.`;
   return `${did}.${reason === 'done' ? '' : ` ${WHY[reason]}`}${reason === 'gone' ? '' : ' It wants more repair.'}${reason === 'done' || reason === 'noMaterials' ? ` ${booked(kind, reader)}` : ''}`;
 }
+/** And of work on the public house while it is run-down, whose wood is told in full (publicHouse.ts). */
+export const houseOverText = (count: number, reason: BuildEndReason, states: ReadonlyMap<string, ThingState>) =>
+  `${houseWorkText(count, states)}${reason === 'done' || !states.has(PUBLIC_HOUSE_ID) ? '' : ` ${reason === 'noMaterials' ? 'You carry no more wood.' : WHY[reason]}`}`;

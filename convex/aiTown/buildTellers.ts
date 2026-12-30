@@ -6,6 +6,7 @@ import { whereText } from './cells';
 import { homeWordOf } from './comfort';
 import { bedsToLet, toLetText } from './homes';
 import { aThing, capital } from './names';
+import { runDownText } from './publicHouse';
 import { withinReach } from './reach';
 import { maySleepBy } from './rents';
 import { bareLeanToAt, canBeRoofed, strawOf } from './shelter';
@@ -42,6 +43,8 @@ export const tellUpkeep = (thing: ThingDef, { viewer, states, placed, hands, fre
     ],
   };
 };
+/** The public house while it is run-down: what it wants is in the sentence. */
+export const tellRunDown: Teller = (thing, on) => ({ text: runDownText(on.states), actions: tellUpkeep(thing, on).actions });
 const MAY_GO = 'anyone may take it down';
 
 /**

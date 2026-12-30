@@ -6,7 +6,7 @@ import { CROPS } from '../convex/aiTown/soil';
 import { GUTTED_FISH, RAW_FISH, STACK_KINDS } from '../convex/aiTown/stacks';
 import { TOOLS } from '../convex/aiTown/tools';
 import manifest from '../data/art/manifest.json';
-import { PUBLIC_HOUSE } from './buildings';
+import { PUBLIC_HOUSE_ID } from '../convex/aiTown/publicHouse';
 import { FURNITURE } from '../convex/aiTown/furniture';
 import { BuildingStage, CHAIRS, CROP_PICTURES, FIRE_PICTURES, LIGHTS, THING_PICTURES, buildingPicture, goodsPicture, goodsSize, onTable, thingPicture } from './pictures';
 
@@ -55,7 +55,7 @@ test('all with a fire has its picture out and burning, of the size it is drawn, 
 
 test('all that is fitted into a building is drawn, as is the public building, run-down and mended', () => {
   expect(Object.keys(FITTINGS).filter((kind) => !THING_PICTURES[kind] && !FIRE_PICTURES[kind])).toEqual([]);
-  for (const name of [PUBLIC_HOUSE, `${PUBLIC_HOUSE}-run-down`]) expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w: 80, h: 96 });
+  for (const name of [PUBLIC_HOUSE_ID, `${PUBLIC_HOUSE_ID}-run-down`]) expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w: 80, h: 96 });
 });
 
 test('a rock is rubble while its ore is gone', () => {

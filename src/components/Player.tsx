@@ -21,7 +21,7 @@ import { gesture } from './gesture.ts';
 import { STRAW_IN_LEAN_TO } from '../pictures.ts';
 
 /** What the page has a panel open for: a character, a thing by its id, or the field that a cell of soil is in (ThingPanels.tsx). */
-export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; id: string } | { kind: 'field'; plot: string } | { kind: 'draughts'; id: string };
+export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; id: string } | { kind: 'field'; plot: string } | { kind: 'publicHouse' } | { kind: 'draughts'; id: string };
 export type SelectElement = (element?: Selected) => void;
 
 // Where someone is placed, px from the first cell of the straw they sleep on, so that the lying body is across the middle of it.

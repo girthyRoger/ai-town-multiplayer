@@ -273,7 +273,7 @@ import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/told
 import { townMapSections } from './aiTown/townMap';
 import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, goesIn, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, meetingRefusal, millRefusal, nothingToCook, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
-import { Chapter, StoredChapter, beganWhileAway, byGoodDays, coinsAway, coinsText, goodDaysOf, goodTimeAway, hasVisited, loadChapter, practiceAway, standingView } from './aiTown/chapter';
+import { Chapter, StoredChapter, beganWhileAway, byGoodDays, coinsAway, coinsText, hasVisited, loadChapter, practiceAway, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
 import { SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, invitesWake, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
@@ -776,7 +776,7 @@ export const look = query({
               // In a room (town-4rn.4): which building's; and where there are two floors, on which (town-1cf.1).
               ...(me.inside && !onStairs ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside), ...homeNow(me.inside, carry) } } : {}),
               // How cold it is here, and outside (cold.ts). A CLI from before that is told it only while a hard winter is on.
-              ...(lookMap && carry && knows(args.contract, isCold(world.winter) ? HEALTH_CONTRACT : FEWER_REQUESTS_CONTRACT) ? { temperature: temperatureTold(shelterOf(me, lookMap.things ?? [], carry.states), world.clock, isCold(world.winter)) } : {}),
+              ...(lookMap && carry && knows(args.contract, isCold(world.winter) ? HEALTH_CONTRACT : FEWER_REQUESTS_CONTRACT) ? { temperature: temperatureTold(shelterOf(me, lookMap.things ?? [], carry.states), world.clock, isCold(world.winter), carry.states) } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
@@ -944,8 +944,6 @@ export const character = query({
       ...(knows(args.contract, TOOLS_CONTRACT) ? { belt: beltTold((me ? carry?.carrierOf(me.id) : tokenDoc) ?? {}) } : {}),
       // My coins (town-3fb.2), those I left with while out of the town.
       ...(knows(args.contract, COINS_CONTRACT) ? { coins: me ? myCoins(me, carry) : coinsAway(loadChapter(world.chapter), withWaiting([tokenDoc], coinsWaiting(world.kept ?? []))[0]) } : {}),
-      // And my good days, where they count (town-3fb.17).
-      ...(knows(args.contract, COINS_CONTRACT) && byGoodDays(loadChapter(world.chapter)) ? { goodDays: goodDaysOf(me ? myCount(me, carry).goodTime : goodTimeAway(loadChapter(world.chapter), tokenDoc)) } : {}),
       // And my trade, where there are trades (town-3fb.21).
       ...myTrade(world, me ?? { practice: practiceAway(loadChapter(world.chapter), tokenDoc) }, args.contract),
       ...(doing ? { doing } : {}),
@@ -2234,7 +2232,7 @@ async function readBook(ctx: MutationCtx, contract: string | undefined, world: W
   if (!plan.ok) throw new ConvexError(shelfRefusal(contract, plan, world, me, map, carry));
   const { book, title } = plan;
   await logNow(ctx.db, world, { kind: 'bookRead', playerId: me.id, character: mine.human!, book });
-  return { kind: BOOKSHELF, book, title, sections: writeBook(book, { contract, map, evenPaced: !moodSpeedsWork(carry.town.world.chapterNow) }) };
+  return { kind: BOOKSHELF, book, title, sections: writeBook(book, { contract, map, evenPaced: !moodSpeedsWork(carry.town.world.chapterNow), winter: !!world.winter }) };
 }
 
 const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState) =>
@@ -3071,7 +3069,7 @@ const debtActionsOf = (me: WorldPlayer, carry: CarryState | undefined, contract:
 const myTrade = (world: { chapter?: StoredChapter }, { practice }: Pick<WorldPlayer, 'practice'>, contract: string | undefined) =>
   knows(contract, PRACTICE_CONTRACT) && byGoodDays(loadChapter(world.chapter)) ? { trade: tradeTold(practice ?? {}) } : {};
 
-/** My own standing (contract 0.4.10, town-3fb.7): my coins and the chapter's day, and my good days where they count. Of nobody else, and not my place. */
+/** My own standing (contract 0.4.10, town-3fb.7): my coins and the chapter's day. Of nobody else, and not my place. */
 const standingNow = (world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) =>
   knows(contract, COINS_CONTRACT) ? { standing: standingView(myCount(me, carry), loadChapter(world.chapter), world.clock) } : {};
 

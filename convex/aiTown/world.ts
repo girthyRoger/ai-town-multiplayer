@@ -36,6 +36,7 @@ import { tickFires } from './fires';
 import { tickRocks } from './mining';
 import { tickTrees } from './trees';
 import { heldIn, tickHeld } from './containers';
+import { EVERY_DAYS } from './merchant';
 import { Winter, dayOfWinter, stillToCome, winterValidator } from './winter';
 import { Clock, PhaseId, advance, clockValidator, newClock, soilTime, timeOfDay } from './clock';
 import { isCold } from './cold';
@@ -89,6 +90,8 @@ export const serializedWorld = {
   merchant: v.optional(merchantValidator),
   // The hard winter that a host has announced for the chapter running (winter.ts); absent: none.
   winter: v.optional(winterValidator),
+  // The day of one that nobody is told of yet: it is announced on the merchant's first visit (`moveClock`).
+  winterSet: v.optional(v.number()),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
@@ -126,6 +129,7 @@ export class World {
   chapterNow: Chapter;
   merchant?: Merchant;
   winter?: Winter;
+  winterSet?: number;
   clock: Clock;
 
   /** `saved`: the rows beside the world document. */
@@ -157,6 +161,7 @@ export class World {
     this.chapterNow = loadChapter(serialized.chapter);
     this.merchant = serialized.merchant && structuredClone(serialized.merchant);
     this.winter = serialized.winter && structuredClone(serialized.winter);
+    this.winterSet = serialized.winterSet;
 
     if (historicalLocations) {
       this.historicalLocations = new Map();
@@ -254,7 +259,19 @@ export class World {
     const coming = { time: this.clock.time + Math.max(0, dt) };
     const overdue = overdueNow(this.debts);
     const newDay = timeOfDay(coming).day === ended ? undefined : { ended, ...(overdue.length ? { overdue } : {}), chapter: chapterMorning({ world: this, players: () => this.players.values() }, coming) };
-    return { phase: advance(this.clock, dt), newDay };
+    const phase = advance(this.clock, dt);
+    if (newDay) this.announceWinterSet();
+    return { phase, newDay };
+  }
+
+  /** On the morning of the merchant's first visit the town is told of the winter set for this chapter, for as many as are there then; with nobody there, on the next. It is on the board from then on. */
+  private announceWinterSet() {
+    const { winterSet: day, today } = this;
+    if (day === undefined || !today || today.day < EVERY_DAYS) return;
+    const people = [...this.players.values()].filter((p) => p.human).length;
+    if (!people) return;
+    delete this.winterSet;
+    if (today.day < day) this.winter = { day, people };
   }
 
   // Who is eating at a thing, if anyone.
@@ -303,6 +320,7 @@ export class World {
       ...(chapter ? { chapter } : {}),
       ...(this.merchant ? { merchant: structuredClone(this.merchant) } : {}),
       ...(this.winter ? { winter: structuredClone(this.winter) } : {}),
+      ...(this.winterSet === undefined ? {} : { winterSet: this.winterSet }),
       clock: this.clock,
     };
   }

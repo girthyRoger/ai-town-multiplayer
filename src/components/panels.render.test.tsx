@@ -22,11 +22,11 @@ const answers: Record<string, unknown> = { counters: [], stored: [] };
 jest.unstable_mockModule('../hooks/useSteadyQuery.ts', () => ({ useSteadyQuery: (name: string, args: unknown) => (args === 'skip' ? undefined : answers[name]) }));
 jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', countersNow: 'counters', gameDescriptions: 'descriptions', storedIn: 'stored', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
 let Conversation = {} as typeof import('../../convex/aiTown/conversation').Conversation;
-let { CharacterGear, CharacterTab, FieldPanel, ThingPanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
+let { CharacterGear, CharacterTab, FieldPanel, ThingPanel, PublicHousePanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
 // They bring in the whole page, which takes long to compile the first time.
 beforeAll(async () => {
   ({ CharacterGear, CharacterTab } = await import('./PlayerDetails'));
-  ({ FieldPanel, ThingPanel } = await import('./ThingPanels'));
+  ({ FieldPanel, ThingPanel, PublicHousePanel } = await import('./ThingPanels'));
   ({ Conversation } = await import('../../convex/aiTown/conversation'));
 }, 600_000);
 
@@ -256,6 +256,12 @@ const onMap = (kind: string) => {
   const thing = { id: `${kind}:1`, kind, cells: [[1, 1]] };
   return renderToStaticMarkup(<ThingPanel thing={thing} worldId={worldId} game={game} />);
 };
+
+test('the public house shows its condition: run-down, with the wood still wanted, or in good repair (town-eno.42)', () => {
+  const card = (things: object[]) => read(renderToStaticMarkup(<PublicHousePanel game={{ ...gameOf([]), world: { things: new Map(things.map((x: any) => [x.id, x])) } } as any} />));
+  expect(card([{ id: 'public-house', wear: 40 }])).toContain('Run-down: it holds no heat. 12 of 30 wood still wanted.');
+  expect(card([])).toContain('In good repair: warmer while its stove is lit.');
+});
 
 test('the board has the day, then the hard winter with what the town has of what it needs; good days are neither there nor on a sheet', async () => {
   const { CharacterTop } = await import('./PlayerDetails');
