@@ -29,6 +29,9 @@ test.each<[string, Way]>([
   ['laid on the ground where one lies already, as they leave the town', { start: { rosa: { carrying: axe(40) }, stacks: [lies(9, 5, 70)] }, does: [['leave', { playerId: 'p:1' }]], after: { ground: [40, 70] } }],
   ['put into a store that has two', { start: { rosa: { carrying: axe(40) }, stores: [chest('p:1', axe(70), axe(10))] }, does: [['deposit', { playerId: 'p:1', store: 'chest' }]], after: { stored: [10, 40, 70] } }],
   ['taken out of a store, the least worn first, one at a time', { start: { rosa: { belt: [axe(20)] }, stores: [chest('p:1', axe(70), axe(10), axe(40))] }, does: [['withdraw', { playerId: 'p:1', store: 'chest', kind: AXE }]], after: { rosa: { belt: [20, 10] }, stored: [40, 70] } }],
+  ['swapped with the one in the arms: the most worn comes off', { start: { rosa: { carrying: axe(20), belt: [axe(70), axe(40)] } }, does: [['equip', { playerId: 'p:1', tool: AXE }]], after: { rosa: { belt: [40, 20], arms: 70 } } }],
+  ['swapped with the least worn in a store, whatever the arms hold', { start: { rosa: { carrying: axe(30), belt: [axe(70), axe(40)] }, stores: [chest('p:1', axe(60), axe(10))] }, does: [['equip', { playerId: 'p:1', tool: AXE, swap: AXE, store: 'chest' }]], after: { rosa: { belt: [40, 10], arms: 30 }, stored: [60, 70] } }],
+  ['swapped with one on the ground, whatever the arms hold', { start: { rosa: { carrying: axe(30), belt: [axe(70), axe(40)] }, stacks: [lies(10, 5, 10)] }, does: [['equip', { playerId: 'p:1', tool: AXE, swap: AXE, stack: 'stack:10,5' }]], after: { rosa: { belt: [40, 10], arms: 30 }, ground: [70] } }],
   ['traded out of the arms, before the belt', { start: { rosa: { carrying: axe(40), belt: [axe(10)] }, bo: { belt: [axe(20)], coins: 3 }, offers: [{ ...OFFER, give: [one], want: [coins] }] }, does: [accept], after: { rosa: { belt: [10] }, bo: { belt: [20, 40] } } }],
   ['traded off the belt, before the store', { start: { rosa: { belt: [axe(40)] }, bo: { belt: [axe(20)], coins: 3 }, stores: [chest('p:1', axe(10))], offers: [{ ...OFFER, give: [one], want: [coins] }] }, does: [accept], after: { bo: { belt: [20, 40] }, stored: [10] } }],
   ['traded out of a store, into the arms', { start: { bo: { belt: [axe(20), axe(30)], coins: 3 }, stores: [chest('p:1', axe(70), axe(10))], offers: [{ ...OFFER, give: [one], want: [coins] }] }, does: [accept], after: { bo: { belt: [20, 30], arms: 10 }, stored: [70] } }],
@@ -142,6 +145,13 @@ test('with no place for it, a tool stays where it is, and what is in the way is 
   expect(t.attempt('unequip', { playerId: 'p:1', tool: AXE })).toBe("Can't unequip: armsFull");
   expect(t.attempt('equip', { playerId: 'p:1', tool: AXE })).toBe("Can't equip: already");
   expect(t.where()).toEqual(before);
+});
+
+test('what a swap leaves on the ground is theirs, as what they put down is, and it lies where the other lay', () => {
+  const t = wornTown({ rosa: { belt: [axe(70), axe(40)] }, stacks: [lies(10, 5, 10)] });
+  t.input('equip', { playerId: 'p:1', tool: AXE, swap: AXE, stack: 'stack:10,5' });
+  expect([...t.game.world.stacks.values()]).toEqual([lies(10, 5, 70)]);
+  expect([...t.game.world.putBy.values()]).toEqual([{ id: 'stack:10,5', what: AXE, shares: [{ character: 'human p:1', count: 1 }] }]);
 });
 
 test('arms full of goods are no reason to leave a tool: it goes on the belt', () => {

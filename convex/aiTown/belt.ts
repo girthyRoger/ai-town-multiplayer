@@ -62,22 +62,6 @@ export function offBelt({ belt = [] }: Belted, kind: string): { tool: Carrying; 
   return tool && { tool, belt: belt.filter((t) => t !== tool) };
 }
 
-export type EquipPlan =
-  | { ok: true; tool: Carrying }
-  // Why not: no such tool in the arms; it is on the belt already; there is no free place on it.
-  | { ok: false; reason: 'notHeld'; holding?: Carrying }
-  | { ok: false; reason: 'already' }
-  | { ok: false; reason: 'beltFull'; belt: Carrying[] };
-/** What hanging a tool that they carry in their arms on their belt would do. */
-export function planEquip({ carrying, belt = [] }: Hands, kind: string): EquipPlan {
-  if (carrying?.kind !== kind) return belt.some((t) => t.kind === kind) ? { ok: false, reason: 'already' } : { ok: false, reason: 'notHeld', ...(carrying ? { holding: carrying } : {}) };
-  return belt.length < BELT ? { ok: true, tool: carrying } : { ok: false, reason: 'beltFull', belt };
-}
-export function applyEquip(who: Hands, { tool }: EquipPlan & { ok: true }) {
-  delete who.carrying;
-  takeTool(who, tool);
-}
-
 export type UnequipPlan =
   | { ok: true; tool: Carrying; belt: Carrying[] }
   // Why not: no such tool on the belt; the arms hold something.
@@ -99,6 +83,10 @@ const speedOf = ({ kind }: Carrying) => TIERS[TOOLS[kind].tier].speed;
 /** The tool that someone does a job with: the fastest for it on their belt; undefined: their bare hands. */
 export const toolFor = ({ belt = [] }: Belted, job: Job): Carrying | undefined =>
   belt.filter(({ kind }) => isTool(kind) && TOOLS[kind].job === job).reduce<Carrying | undefined>((best, tool) => (best && speedOf(best) >= speedOf(tool) ? best : tool), undefined);
+
+/** The tool on their belt that a better one for the job would take the place of: the slowest for it, and of those the most worn. */
+export const slowestFor = ({ belt = [] }: Belted, job: Job): Carrying | undefined =>
+  belt.filter(({ kind }) => isTool(kind) && TOOLS[kind].job === job).sort((a, b) => speedOf(a) - speedOf(b) || (b.wear ?? 0) - (a.wear ?? 0))[0];
 
 /** How many times as fast as bare hands they do it. */
 export function toolSpeed(who: Belted, job: Job): number {

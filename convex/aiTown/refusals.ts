@@ -9,7 +9,8 @@ import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
 import { isTool } from './tools';
 import { Carrying, DropPlan, GUTTED_FISH, GrabPlan, WATER, WOOD, areSeveral, isOneThing, pileTold, some, told } from './stacks';
-import type { EquipPlan, UnequipPlan } from './belt';
+import type { UnequipPlan } from './belt';
+import type { EquipPlan } from './equip';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
 import { fieldName } from './fields';
@@ -257,6 +258,10 @@ export function equipRefusal(plan: No<EquipPlan>, tool: string): string {
       return `Your ${tool} is on your belt already.`;
     case 'beltFull':
       return `Your belt is full: ${listNames(plan.belt.map(({ kind }) => aThing(kind)))}.`;
+    case 'notWorn':
+      return `There's no ${plan.off} on your belt.`;
+    case 'storeFull':
+      return `There's no room in your store for another ${plan.off}, so it stays on your belt.`;
   }
 }
 

@@ -1,8 +1,8 @@
 // What a player is told of tools, and the commands for them (epic town-p59), as a CLI that knows of tools is answered.
 import { jest } from '@jest/globals';
-import { character, collect, deposit, drop, equip, grab, join, look, make, trade, unequip, withdraw } from '../town';
+import { character, collect, deposit, drop, equip, grab, join, look, make, store, trade, unequip, withdraw } from '../town';
 import { BUSY_NOW, busySpot } from '../aiTown/busySpot.forTests';
-import { TOOLS_CONTRACT } from '../contract';
+import { SWAP_CONTRACT, TOOLS_CONTRACT } from '../contract';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(BUSY_NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -13,7 +13,7 @@ const hoe = (wear?: number) => ({ ...axe(wear), kind: 'wooden hoe' });
 async function tess(own: Parameters<Awaited<ReturnType<typeof busySpot>>['change']>[1]) {
   const spot = await busySpot();
   await spot.change('Tess', own);
-  return { ...spot, tell: (fn: any, args: object = {}) => spot.on(TOOLS_CONTRACT)('Tess', fn, args) };
+  return { ...spot, newest: (fn: any, args: object = {}) => spot.on(SWAP_CONTRACT)('Tess', fn, args), tell: (fn: any, args: object = {}) => spot.on(TOOLS_CONTRACT)('Tess', fn, args) };
 }
 const refused = (told: string) => ({ data: told });
 
@@ -64,7 +64,7 @@ test('equip and unequip say where the tool is now', async () => {
 test.each<[string, object, any, object, string | RegExp]>([
   ['what is no tool', {}, equip, { tool: 'wheat' }, '"wheat" is no tool.'],
   ['a tool not in the arms', {}, equip, { tool: 'wooden axe' }, /wooden axe/],
-  ['a belt that is full', { carrying: axe(), belt: [hoe(), axe(9)] }, equip, { tool: 'wooden axe' }, /belt is full/],
+  ['a belt that is full', { carrying: axe(), belt: [hoe(), hoe(9)] }, equip, { tool: 'wooden axe' }, /belt is full/],
   ['a tool not on the belt', { carrying: undefined }, unequip, { tool: 'wooden axe' }, /wooden axe.*belt/],
   ['arms that are full', { belt: [axe()] }, unequip, { tool: 'wooden axe' }, /3 wheat/],
   ['a food', { carrying: { kind: 'wood', count: 4 } }, make, { what: 'bread' }, /^You can't make "bread"\. What can be made at a workbench: /],
@@ -73,6 +73,64 @@ test.each<[string, object, any, object, string | RegExp]>([
   const { tell, sent } = await tess(own);
   await expect(tell(fn, args)).rejects.toMatchObject({ data: typeof told === 'string' ? told : expect.stringMatching(told) });
   expect(await sent()).toEqual([]);
+});
+
+// Swaps (town-p59.25).
+const pickaxe = { kind: 'copper pickaxe', count: 1 };
+const lying = (tool: { kind: string; count: number }) => ({ stacks: [{ id: 'stack:39,21', x: 39, y: 21, ...tool }] });
+/** Tess at the chest in the old town's bakery, with some tools in it. */
+async function atChest(own: Parameters<typeof tess>[0], items: Array<{ kind: string; count: number; wear?: number }>) {
+  const spot = await tess({ ...own, inside: 'bakery', position: { x: 104, y: 5 } });
+  await spot.setWorld({ stores: [{ store: 'chest', character: spot.characterOf('Tess'), items }] });
+  return spot;
+}
+
+test('on a full belt the tool for the same job is swapped by itself, and the answer says where it is', async () => {
+  const { tell, newest } = await tess({ carrying: { ...axe(), kind: 'iron axe' }, belt: [axe(80), hoe()] });
+  expect((await newest(look)).me.carrying.actions).toEqual(['equip iron axe --swap wooden axe']);
+  expect(await tell(equip, { tool: 'iron axe' })).toMatchObject({ belt: [{ kind: 'wooden hoe' }, { kind: 'iron axe' }], holding: { kind: 'wooden axe' }, off: { kind: 'wooden axe' }, from: 'arms', text: expect.stringMatching(/^The iron axe is on your belt\. With it you cut.* The wooden axe is in your arms now\.$/) });
+});
+
+test('no other tool comes off unasked: the refusal has each command that would do it, for a CLI that has them', async () => {
+  const { tell, newest, sent } = await tess({ carrying: pickaxe, belt: [axe(), hoe()] });
+  const why = 'Your belt is full: a wooden axe and a wooden hoe.';
+  await expect(tell(equip, { tool: 'copper pickaxe' })).rejects.toMatchObject(refused(why));
+  await expect(newest(equip, { tool: 'copper pickaxe' })).rejects.toMatchObject(refused(`${why} To swap it for one on your belt: town equip copper pickaxe --swap wooden axe, or town equip copper pickaxe --swap wooden hoe.`));
+  await expect(newest(equip, { tool: 'copper pickaxe', swap: 'mallet' })).rejects.toMatchObject({ data: expect.stringMatching(/^There's no mallet on your belt\. To swap it/) });
+  expect(await sent()).toEqual([]);
+  expect((await newest(look)).me.carrying.actions).toEqual(['equip copper pickaxe --swap wooden axe', 'equip copper pickaxe --swap wooden hoe']);
+  expect((await tell(look)).me.carrying).not.toHaveProperty('actions');
+  expect(await newest(equip, { tool: 'copper pickaxe', swap: 'wooden hoe' })).toMatchObject({ belt: [{ kind: 'wooden axe' }, { kind: 'copper pickaxe' }], holding: { kind: 'wooden hoe' } });
+});
+
+test('one in the store changes places with one on the belt, and the arms keep what they hold; the store lists how', async () => {
+  const { newest, tell, sent } = await atChest({ belt: [axe(), hoe()] }, [pickaxe, { kind: 'wheat', count: 4 }]);
+  const actionsOf = async (as: typeof newest) => (await as(store)).items.filter((i: { count: number }) => i.count).map((i: { kind: string; actions?: string[] }) => [i.kind, i.actions]);
+  expect(await actionsOf(newest)).toEqual(expect.arrayContaining([['copper pickaxe', ['equip copper pickaxe --swap wooden axe', 'equip copper pickaxe --swap wooden hoe']], ['wheat', undefined]]));
+  expect(await actionsOf(tell)).toEqual(expect.arrayContaining([['copper pickaxe', undefined]]));
+  await expect(newest(withdraw, { kind: 'copper pickaxe' })).rejects.toMatchObject({ data: expect.stringContaining('town equip copper pickaxe --swap wooden hoe') });
+  expect(await newest(equip, { tool: 'copper pickaxe', swap: 'wooden hoe' })).toMatchObject({ holding: { kind: 'wheat', count: 3 }, from: 'store', text: expect.stringContaining('The wooden hoe is in your store now.') });
+  // The next command goes by what it leaves.
+  expect((await actionsOf(newest)).map(([kind]: [string]) => kind).sort()).toEqual(['wheat', 'wooden hoe']);
+  expect(await sent()).toMatchObject([{ name: 'equip', args: { tool: 'copper pickaxe', swap: 'wooden hoe', store: 'chest' } }]);
+});
+
+test('a store with no room for the one that comes off keeps the other', async () => {
+  const { newest, sent } = await atChest({ belt: [axe(), hoe()] }, [pickaxe, hoe(), hoe(), hoe()]);
+  await expect(newest(equip, { tool: 'copper pickaxe', swap: 'wooden hoe' })).rejects.toMatchObject(refused("There's no room in your store for another wooden hoe, so it stays on your belt."));
+  expect(await sent()).toEqual([]);
+});
+
+test('one on the ground is hung on the belt, or changes places with one there', async () => {
+  const { newest, setWorld } = await tess({ belt: [axe(), hoe()] });
+  await setWorld(lying(pickaxe));
+  const lies = (await newest(look)).things.find((t: { kind: string }) => t.kind === 'copper pickaxe');
+  expect(lies.actions).toEqual(['equip copper pickaxe --swap wooden axe', 'equip copper pickaxe --swap wooden hoe']);
+  await expect(newest(grab, { kind: 'copper pickaxe' })).rejects.toMatchObject({ data: expect.stringContaining('town equip copper pickaxe --swap wooden axe') });
+  expect(await newest(equip, { tool: 'copper pickaxe', swap: 'wooden axe' })).toMatchObject({ holding: { kind: 'wheat' }, from: 'ground', text: expect.stringContaining('The wooden axe is on the ground now.') });
+  const other = await tess({ belt: [hoe()] });
+  await other.setWorld(lying(pickaxe));
+  expect(await other.newest(equip, { tool: 'copper pickaxe' })).toMatchObject({ belt: [{ kind: 'wooden hoe' }, { kind: 'copper pickaxe' }], holding: { kind: 'wheat' } });
 });
 
 const BENCH = { id: 'workbench:39,20', kind: 'workbench', x: 39, y: 20 };

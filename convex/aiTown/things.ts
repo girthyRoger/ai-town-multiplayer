@@ -19,7 +19,7 @@ import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
 import { aThing, capital } from './names';
 import { RUN_DOWN_HOUSE } from './publicHouse';
 import type { Place } from './worldMap';
-import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, SWAP_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, planTakeBack, waterSource } from './containers';
@@ -42,6 +42,8 @@ import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { tellUpkeep } from './buildTellers';
 import { TELLERS } from './tellers';
 import { toolDoes } from './toolWords';
+import { BELT } from './belt';
+import { waysToEquip } from './equip';
 import { isTool } from './tools';
 import { kindName, whereTold } from './telling';
 import { classProps } from './tileClasses';
@@ -495,6 +497,8 @@ export function thingsInView(opts: {
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
+      // With a free place on the belt, `grab` hangs it there.
+      const canSwap = hands && isTool(stack.kind) && (viewer.belt?.length ?? 0) >= BELT && knows(opts.contract, SWAP_CONTRACT);
       const canEat = hands && !opts.meeting && isFood(stack.kind) && withinReach(opts.from, thing);
       const looks = freshness(stack);
       own = {
@@ -503,7 +507,7 @@ export function thingsInView(opts: {
         ...toldTo(opts.contract, stack),
         ...(looks ? { freshness: looks } : {}),
         ...(isTool(stack.kind) ? { text: toolDoes(stack.kind) } : {}),
-        actions: [...(canGrab ? ['grab'] : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
+        actions: [...(canGrab ? ['grab'] : []), ...(canSwap ? waysToEquip(viewer, stack.kind, { arms: false, near: [], stores: new Map(), stacks: [stack] }) : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
       };
     } else if (thing.kind === WATER) {
       own = { actions: hands && opts.water?.inReach && planFill(opts.states, viewer, {}).ok ? ['grab'] : [] };
