@@ -8,7 +8,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { EMBEDDING_DIMENSION } from '../util/llm';
 import { storedImportance } from './importance';
-import { holdingFields, planFields } from '../aiTown/planFields';
+import { planFields } from '../aiTown/planFields';
 
 export const playerMemoryTables = {
   playerMemories: defineTable({
@@ -58,8 +58,6 @@ export const playerMemoryTables = {
     .index('n', ['player', 'n'])
     .index('takes', ['takes.plan'])
     .index('pinnedIn', ['pinnedIn']),
-  // What counts towards a step for each character, as the engine last saved it.
-  holdings: defineTable(holdingFields).index('character', ['character']),
 
   // A memory's embedding, written just after it is kept, for recall by meaning.
   playerMemoryEmbeddings: defineTable({

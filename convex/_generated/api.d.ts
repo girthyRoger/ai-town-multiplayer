@@ -131,7 +131,6 @@ import type * as aiTown_permissions from "../aiTown/permissions.js";
 import type * as aiTown_picking from "../aiTown/picking.js";
 import type * as aiTown_placed from "../aiTown/placed.js";
 import type * as aiTown_placedInputs from "../aiTown/placedInputs.js";
-import type * as aiTown_planCounts from "../aiTown/planCounts.js";
 import type * as aiTown_planFields from "../aiTown/planFields.js";
 import type * as aiTown_planSteps from "../aiTown/planSteps.js";
 import type * as aiTown_plans from "../aiTown/plans.js";
@@ -394,7 +393,6 @@ declare const fullApi: ApiFromModules<{
   "aiTown/picking": typeof aiTown_picking;
   "aiTown/placed": typeof aiTown_placed;
   "aiTown/placedInputs": typeof aiTown_placedInputs;
-  "aiTown/planCounts": typeof aiTown_planCounts;
   "aiTown/planFields": typeof aiTown_planFields;
   "aiTown/planSteps": typeof aiTown_planSteps;
   "aiTown/plans": typeof aiTown_plans;

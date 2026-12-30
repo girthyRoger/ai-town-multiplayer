@@ -151,6 +151,7 @@ export const report = internalQuery({
         .withIndex('n', (q) => q.eq('player', character._id))
         .collect();
       const withSteps = plans.filter((p) => p.steps.length);
+      const takenByOthers = (await Promise.all(withSteps.map((p) => ctx.db.query('plans').withIndex('takes', (q) => q.eq('takes.plan', p._id)).collect()))).flat();
       delete time.away;
       const present = Object.values(time).reduce((a, b) => a + b, 0);
       const minutes = Object.fromEntries(Object.entries(time).map(([k, ms]) => [k, Math.round(ms / MIN)]));
@@ -218,7 +219,7 @@ export const report = internalQuery({
           opened: withSteps.filter((p) => within(p.openedAt)).length,
           stepsDone: withSteps.flatMap((p) => p.steps).filter((step) => within(step.doneAt)).length,
           // Steps of their plans that others took, and steps of others' plans that they took.
-          stepsTakenByOthers: withSteps.flatMap((p) => p.steps).reduce((all, step) => all + step.takers.length, 0),
+          stepsTakenByOthers: takenByOthers.filter((p) => within(p.openedAt)).length,
           stepsTaken: plans.filter((p) => p.takes && within(p.openedAt)).length,
           closed: withSteps.filter((p) => within(p.closedAt)).length,
         },

@@ -1,5 +1,5 @@
 // The player API's commands for plans (town-w80.8): a commitment with steps, or for a step of another's plan; a step of one's own closed;
-// a plan put on the notice board; and one of one's own read in whole. Their rules are aiTown/planCounts.ts's, aiTown/plans.ts's and aiTown/plansSaved.ts's.
+// a plan put on the notice board; and one of one's own read in whole. Their rules are aiTown/planSteps.ts's, aiTown/plans.ts's and aiTown/plansSaved.ts's.
 // Registered in convex/town.ts, which stamps what is remembered (`Stamp`).
 import { ConvexError, ObjectType, v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
@@ -10,10 +10,9 @@ import { appendEvents, listKey } from '../aiTown/eventLog';
 import { loadMap } from '../aiTown/loadMap';
 import { SOMEONE } from '../aiTown/names';
 import { NO_BOARD, inOneLine } from '../aiTown/notices';
-import { newStep } from '../aiTown/planCounts';
-import { MAX_STEPS, STEP_LENGTH, doneOf, doneText, stepWords } from '../aiTown/planSteps';
-import { Plan, openPlans, planOf, planWhole, plansUp, quoted, stepQuoted } from '../aiTown/plans';
-import { PlanNews, allDoneText, commitmentsFor, countAgain, counted, toldOrWaiting } from '../aiTown/plansSaved';
+import { MAX_STEPS, STEP_LENGTH, doneOf, doneText, quoted } from '../aiTown/planSteps';
+import { Plan, openPlans, planOf, planWhole, plansUp } from '../aiTown/plans';
+import { PlanNews, commitmentsFor, toldOrWaiting } from '../aiTown/plansSaved';
 import { scorer } from '../aiTown/salience';
 import { handsReach } from '../aiTown/trades';
 import { mayWakeIn } from '../aiTown/mayWake';
@@ -45,27 +44,10 @@ async function tell(ctx: MutationCtx, world: World, news: PlanNews[]) {
   await appendEvents(ctx.db, world._id, events, keyOf, scorer(ctx.db, world._id, world, Date.now()), mayWakeIn(world));
 }
 
-/** "5.1", "5.1 and 5.3", "5.1 to 5.4 and 5.6". */
-function listSteps(n: number, at: number[]): string {
-  const runs: number[][] = [];
-  for (const i of at) {
-    const last = runs[runs.length - 1];
-    if (last && i === last[1] + 1) last[1] = i;
-    else runs.push([i, i]);
-  }
-  const parts = runs.flatMap(([from, to]) => (to > from + 1 ? [`${n}.${from} to ${n}.${to}`] : from === to ? [`${n}.${from}`] : [`${n}.${from}`, `${n}.${to}`]));
-  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
-}
+const allDoneText = (n: number) => `Every step of commitment ${n} is done. It stays open until you close it: town close ${n} "<what happened>".`;
 
-/** Which of the steps the town counts, and how the others are closed. */
-function countingText({ n, steps }: Pick<Plan, 'n' | 'steps'>): string {
-  const at = (is: boolean) => steps.flatMap((s, i) => (!!s.counts === is ? [i + 1] : []));
-  const [byTown, own] = [at(true), at(false)];
-  return [
-    byTown.length ? `The town counts ${listSteps(n, byTown)}.` : 'The town counts none of these. It counts a step written as a number and goods ("20 wheat"), or as a building ("sawmill", "3 houses").',
-    ...(own.length ? [`To close a step yourself: town close ${n}.${own.find((i) => steps[i - 1].doneAt === undefined) ?? own[0]} "<what happened>".`] : []),
-  ].join(' ');
-}
+/** How the steps of a plan are closed. */
+const closingText = ({ n, steps }: Pick<Plan, 'n' | 'steps'>) => `Only you close a step, when you say it is over: town close ${n}.${steps.findIndex((s) => s.doneAt === undefined) + 1} "<what happened>".`;
 
 /** The number of a step, as it is written: "5.4". */
 function readStep(step: string): { n: number; i: number } {
@@ -93,7 +75,7 @@ async function stepToTake(ctx: MutationCtx, token: string, contract: string | un
     throw new ConvexError(pointing(contract, `You take a step of a plan next to the notice board, or next to whose plan it is. ${NO_BOARD}`, board));
   }
   if (!plan) throw new ConvexError(`${name.trim()} has no plan on the notice board.`);
-  if (plan.n !== n || !plan.steps[i - 1]) throw new ConvexError(`${plan.name}'s plan on the notice board has the steps ${listSteps(plan.n, plan.steps.map((_, at) => at + 1))}, and no ${n}.${i}.`);
+  if (plan.n !== n || !plan.steps[i - 1]) throw new ConvexError(`${plan.name}'s plan on the notice board has the steps ${plan.n}.1 to ${plan.n}.${plan.steps.length}, and no ${n}.${i}.`);
   if (plan.steps[i - 1].doneAt !== undefined) throw new ConvexError(`Step ${n}.${i} of ${plan.name}'s plan is done already.`);
   const mine = (await openPlans(ctx.db, tokenDoc._id)).find((p) => p.takes?.plan === plan._id && p.takes.step === i);
   if (mine) throw new ConvexError(`You have taken step ${n}.${i} of ${plan.name}'s plan already: it is your commitment ${mine.n}.`);
@@ -123,7 +105,7 @@ export const plansDefs = ({ stamp, checkWords }: Lent) => ({
       const now = Date.now();
       const texts = (args.steps ?? []).map(inOneLine);
       for (const text of texts) checkMessage(text, STEP_LENGTH, 'A step');
-      const added = texts.map(newStep);
+      const added = texts.map((text) => ({ text, takers: [] }));
       const tooMany = (all: number) => {
         if (all > MAX_STEPS) throw new ConvexError(`A plan has at most ${MAX_STEPS} steps; this would be ${all}. Nothing was kept.`);
       };
@@ -133,12 +115,12 @@ export const plansDefs = ({ stamp, checkWords }: Lent) => ({
         if (!added.length) throw new ConvexError(`Say the step: town commit ${args.n} --step "<step>".`);
         const commitment = await commitmentOf(ctx.db, tokenDoc._id, args.n);
         const was = await planOf(ctx.db, tokenDoc._id, args.n);
-        const { steps } = await counted(ctx.db, { player: tokenDoc._id, steps: [...(was?.steps ?? []), ...added] }, now);
+        const steps = [...(was?.steps ?? []), ...added];
         tooMany(steps.length);
         if (was) await ctx.db.patch(was._id, { steps });
         else await ctx.db.insert('plans', { player: tokenDoc._id, n: args.n, text: commitment.text, open: true, openedAt: now, steps });
         const plan = (await planOf(ctx.db, tokenDoc._id, args.n))!;
-        return { did: 'added' as const, n: plan.n, text: commitment.text, plan: planWhole(plan), told: countingText(plan) };
+        return { did: 'added' as const, n: plan.n, text: commitment.text, plan: planWhole(plan), told: closingText(plan) };
       }
 
       const problem = checkWords(args.text ?? '', "Nothing to commit to: say what you'll do, in your own words.");
@@ -147,18 +129,14 @@ export const plansDefs = ({ stamp, checkWords }: Lent) => ({
       if ('problem' in given) throw new ConvexError(given.problem);
       tooMany(added.length);
       const to = args.for && (await stepToTake(ctx, args.token, args.contract, args.for.name, args.for.step));
-      const { steps } = await counted(ctx.db, { player: tokenDoc._id, steps: added }, now);
       const kept = await openCommitment(ctx.db, ctx.scheduler, { ...(await stamp(ctx, tokenDoc, args.text!)), importance: given.importance });
-      const takes = to && { plan: to.plan._id, step: to.i, n: to.plan.n, owner: to.plan.name, what: stepQuoted(to.plan.steps[to.i - 1]) };
-      const row = { player: tokenDoc._id as string, n: kept.n, text: kept.text, open: true, openedAt: now, steps, ...(takes ? { takes } : {}) };
-      if (steps.length || takes) await ctx.db.insert('plans', row);
+      const takes = to && { plan: to.plan._id, step: to.i, n: to.plan.n, owner: to.plan.name, what: quoted(to.plan.steps[to.i - 1].text) };
+      const row = { player: tokenDoc._id as string, n: kept.n, text: kept.text, open: true, openedAt: now, steps: added, ...(takes ? { takes } : {}) };
+      if (added.length || takes) await ctx.db.insert('plans', row);
       if (to && takes) {
         const others = to.plan.steps[to.i - 1].takers.filter((t) => t.character !== tokenDoc._id);
         await ctx.db.patch(to.plan._id, { steps: to.plan.steps.map((s, at) => (at === to.i - 1 ? { ...s, takers: [...others, { character: tokenDoc._id as string, name: tokenDoc.name }] } : s)) });
-        const at = `${to.plan.n}.${to.i}`;
-        // Then what the taker has already counts too.
-        const reached = await countAgain(ctx.db, (await ctx.db.get(to.plan._id))!, now, [tokenDoc._id]);
-        await tell(ctx, world, [{ to: to.plan.player, n: to.plan.n, text: `${tokenDoc.name} has taken step ${at} of your plan, ${stepWords(to.plan.steps[to.i - 1])}.` }, ...reached]);
+        await tell(ctx, world, [{ to: to.plan.player, n: to.plan.n, text: `${tokenDoc.name} has taken step ${to.plan.n}.${to.i} of your plan, ${takes.what}.` }]);
       }
       return {
         did: 'opened' as const,
@@ -170,7 +148,7 @@ export const plansDefs = ({ stamp, checkWords }: Lent) => ({
         people: kept.people,
         open: kept.open,
         plan: planWhole(row),
-        told: [...(steps.length ? [countingText(row)] : []), ...(takes ? [`${takes.owner} is told.`] : [])].join(' '),
+        told: [...(added.length ? [closingText(row)] : []), ...(takes ? [`${takes.owner} is told, and will be when you close it.`] : [])].join(' '),
       };
     },
   },
@@ -193,9 +171,9 @@ export const plansDefs = ({ stamp, checkWords }: Lent) => ({
       if (step.doneAt !== undefined) throw new ConvexError(`Step ${n}.${i} is done already; nothing was kept.`);
       const steps = plan.steps.map((s, at) => (at === i - 1 ? { ...s, doneAt: Date.now(), closedWith: words } : s));
       await ctx.db.patch(plan._id, { steps });
-      await tell(ctx, world, (await commitmentsFor(ctx.db, plan._id, i)).map((p) => ({ to: p.player, n: p.n, text: `${tokenDoc.name} closed step ${n}.${i} of their plan, ${stepQuoted(step)}: ${quoted(words)}. Your commitment ${p.n} was for it, and stays open until you close it.` })));
+      await tell(ctx, world, (await commitmentsFor(ctx.db, plan._id, i)).map((p) => ({ to: p.player, n: p.n, text: `${tokenDoc.name} closed step ${n}.${i} of their plan, ${quoted(step.text)}: ${quoted(words)}. Your commitment ${p.n} was for it, and stays open until you close it.` })));
       const all = steps.every((s) => s.doneAt !== undefined);
-      return { did: 'closedStep' as const, n, step: `${n}.${i}`, what: stepWords(step), text: words, commitment: plan.text, plan: planWhole({ ...plan, steps }), told: all ? allDoneText(n) : `${doneText(doneOf(steps))}.` };
+      return { did: 'closedStep' as const, n, step: `${n}.${i}`, what: quoted(step.text), text: words, commitment: plan.text, plan: planWhole({ ...plan, steps }), told: all ? allDoneText(n) : `${doneText(doneOf(steps))}.` };
     },
   },
 
@@ -258,12 +236,9 @@ export async function closePlan(ctx: MutationCtx, tokenDoc: Doc<'characters'>, n
   const at = plan.takes ? plan.takes.step - 1 : 0;
   const step = theirs?.open ? theirs.steps[at] : undefined;
   if (theirs && step && step.doneAt === undefined) {
-    // What they have goes with them, but the buildings that they put up for it stand, and count.
-    const left = step.counts?.of === 'building' ? (await counted(ctx.db, { player: tokenDoc._id, steps: [{ ...step, counts: { ...step.counts, number: Infinity }, takers: [] }] }, now)).steps[0].have! : 0;
-    const takers = step.takers.flatMap((t) => (t.character !== tokenDoc._id ? [t] : left ? [{ ...t, left }] : []));
-    await ctx.db.patch(theirs._id, { steps: theirs.steps.map((s, i) => (i === at ? { ...s, takers } : s)) });
-    news.push({ to: theirs.player, n: theirs.n, text: `${tokenDoc.name} closed the commitment they had for step ${theirs.n}.${at + 1} of your plan, ${stepWords(step)}, and no longer has it.` });
-    news.push(...(await countAgain(ctx.db, (await ctx.db.get(theirs._id))!, now)));
+    await ctx.db.patch(theirs._id, { steps: theirs.steps.map((s, i) => (i === at ? { ...s, takers: s.takers.filter((t) => t.character !== tokenDoc._id) } : s)) });
+    // Not what they say of it: those words are their own.
+    news.push({ to: theirs.player, n: theirs.n, text: `${tokenDoc.name} closed the commitment they had for step ${theirs.n}.${at + 1} of your plan, ${quoted(step.text)}, whether it was done or dropped. The step stays open until you close it.` });
   }
   await tell(ctx, world, news);
 }

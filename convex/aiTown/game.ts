@@ -8,9 +8,7 @@ import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
 import { mayWakeIn } from './mayWake';
-import { changedHoldings, holdings } from './planCounts';
-import { holdingFields } from './planFields';
-import { savePlans } from './plansSaved';
+import { plansWaited } from './plansSaved';
 import { ConvexError, Infer, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import {
@@ -128,8 +126,6 @@ const gameStateDiff = v.object({
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
   board: v.optional(boardWritingValidator),
-  // What characters have that counts towards a step of a plan (planCounts.ts), of those of whom it changed.
-  holdings: v.optional(v.array(v.object(holdingFields))),
   // Events recorded during the step (eventLog.ts), written with it.
   events: v.optional(v.array(recordedEvent)),
 });
@@ -178,9 +174,6 @@ export class Game extends AbstractGame {
   world: World;
   /** The rows beside the world document as they are saved, with which those of now are compared. */
   savedRows: ReturnType<typeof rowsByKey>;
-
-  /** What each character has that counts towards a step of a plan, as it was last saved; of nobody, as the engine starts. */
-  savedHoldings = new Map<string, string>();
 
   historicalLocations: Map<GameId<'players'>, HistoricalObject<Location>>;
 
@@ -599,8 +592,6 @@ export class Game extends AbstractGame {
     }
     this.historicalLocations.clear();
     this.perceive();
-    const { players, stores, placed } = this.world;
-    const has = changedHoldings(this.savedHoldings, holdings({ players: players.values(), stores, placed }));
 
     const result: GameStateDiff = {
       world: { ...this.world.serialize(), historicalLocations },
@@ -611,7 +602,6 @@ export class Game extends AbstractGame {
       ...(this.keptCoins.length ? { keptCoins: this.keptCoins } : {}),
       ...(this.endedOffers.length ? { trades: this.endedOffers } : {}),
       ...(this.boardWriting ? { board: this.boardWriting } : {}),
-      ...(has.length ? { holdings: has } : {}),
       ...(this.events.length ? { events: this.events } : {}),
       ...this.takeChangedRows(),
     };
@@ -754,7 +744,7 @@ export class Game extends AbstractGame {
     await appendEvents(
       ctx.db,
       worldId,
-      [...events, ...(await noticesEnding(ctx.db, worldId, existingWorld, newWorld)), ...(await savePlans(ctx.db, existingWorld, newWorld, diff.holdings ?? [], Date.now())), ...visionEvents(existingWorld, newWorld)],
+      [...events, ...(await noticesEnding(ctx.db, worldId, existingWorld, newWorld)), ...(await plansWaited(ctx.db, existingWorld, newWorld)), ...visionEvents(existingWorld, newWorld)],
       (playerId) => keys.get(playerId),
       scorer(ctx.db, worldId, newWorld, Date.now()),
       // By what each is doing as this step leaves them.
