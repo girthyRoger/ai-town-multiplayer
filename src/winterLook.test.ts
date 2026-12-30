@@ -16,7 +16,7 @@ test('the page draws just the winter pictures and sheets that the art build make
   expect(Object.keys(winter.sheets).map((name) => `${name}.json`)).toEqual([...WINTER_SHEETS]);
 });
 
-test("each takes the place of one that is there, and is as big, so nothing in the town moves as the winter comes", () => {
+test('each takes the place of one that is there, and is as big, so nothing in the town moves as the winter comes', () => {
   for (const [name, { w, h }] of Object.entries(winter.ui)) expect({ name, w, h }).toEqual({ name, w: ui.images[name]?.w, h: ui.images[name]?.h });
   expect(Object.keys(winter.groups).filter((name) => !groups.some((g) => g.name === name))).toEqual([]);
   for (const [name, frames] of Object.entries(winter.sheets)) expect({ name, frames: frames.length }).toEqual({ name, frames: sheets[name].frames.length });

@@ -388,7 +388,7 @@ While a hard winter is on (see A hard winter, under the board; `Winter.begun` an
   they can come back in the next chapter; `look` and `character` say so in `gone`. A host can let one back: `testing:letBack '{"name":"Ada"}'`.
 - **On the page** (`src/components/`): the card of the time of day has a line with the temperature, out in the town or in the building that is open (`TownClock.tsx`; it then stays, beside the building's panel), and a character's sheet a fourth
   meter, warmth, with a mark where cold and where freezing begins and the colour of the word (`NeedMeter.tsx`). The thermometer is our own pixels (`Thermometer.tsx`). The page is sent `world.winter` only while it is on.
-- **The town in snow** (`src/winterLook.ts`): while a winter is on the page draws the same map with the pack's winter pieces in the places of the others: snow, packed snow on the roads, ice with no shoreline that moves and no
+- **The town in snow** (`src/winterLook.ts`): while a winter is on the page draws the same map with the pack's winter pieces in the places of the others: snow, packed snow on the roads, ice and a frozen waterfall with no shoreline that moves and no
   ripples of fishing spots, snowy and bare trees, snowy bushes, rocks and stumps, tufts for flowers, frozen soil, all of it in one look, and snow on the roofs of the buildings that stand, abandoned or not. A building site, a room, a lean-to, the
   stand, the board, the bridge and what grows in a field look as they always do. It comes and goes by itself with `isCold`.
 - For development, `testing:setWarmth '{"name":"Sam","value":30}'` sets a player's warmth while a winter is on.
@@ -3057,7 +3057,7 @@ without pixels: `data/art/tables.json` (each edge tile's neighbour signature), t
 data (`data/spritesheets/f1.ts`-`f8.ts`; `npm run art:characters` writes these alone, without the
 pack, from the sheet layout in `tools/art/characters.mjs`) and the UI and tile-animation sheets' JSON. The manifest's `winter` says
 what is taken from elsewhere for a hard winter: `npm run art` then writes the atlas, the trees and some of the page's pieces once more, as
-`<name>-winter.png`, each tile and frame in the same place, so that the map and the sheets' JSON serve both (its sources are no part of the hash in `tables.json`, as nothing there depends on them). It also writes
+`<name>-winter.png`, each tile and frame in the same place, so that the map and the sheets' JSON serve both (its sources are no part of the hash in `tables.json`, as nothing there depends on them; if the pack lacks one of its files, the build says so and the town looks in winter as it always does). It also writes
 the page's pieces to `public/assets/tiny/ui/` (the manifest's `ui`): the need meters' frame and
 fill, the clock's six dials, a portrait per look, the health meter's heart and red fill and the energy meter's lightning bolt (the pack's) and the hunger meter's casserole. The casserole is our own art, drawn by the
 town's host, not the pack's: it is committed in `data/art/own/` and copied as it is, so a fork that

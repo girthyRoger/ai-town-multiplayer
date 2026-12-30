@@ -212,6 +212,11 @@ function writeTables(tables) {
 }
 
 // ---- images ----
+// A pack without one of the winter's files (an older or a partial copy): the town looks in winter as it always does. The page asks
+// for the winter's images whatever the pack has, and no build may fail for them.
+const notInPack = Object.values(winter.sources).filter((rel) => !packFile(rel));
+if (notInPack.length) console.warn(`winter: the pack has no ${notInPack.join(', ')}, so there is no snow in winter`);
+const inSnow = notInPack.length === 0;
 /** `places`: where a group's tiles are taken from in place of its own, by its name. */
 function buildAtlas(places = {}) {
   const img = createImage(atlas.pxw, atlas.pxh);
@@ -345,7 +350,7 @@ function writeUi() {
   if (!U) return;
   const dir = path.join(OUT_DIR, 'ui');
   fs.mkdirSync(dir, { recursive: true });
-  const pictures = [...Object.entries(U.images || {}), ...Object.entries(winter.ui).map(([name, r]) => [`${name}-winter`, r])];
+  const pictures = [...Object.entries(U.images || {}), ...Object.entries(winter.ui).map(([name, r]) => [`${name}-winter`, inSnow ? r : U.images[name]])];
   for (const [name, r] of pictures) {
     const img = crop(source(r.src), r.x, r.y, r.w, r.h);
     // `minus`: only the pixels that differ from another rect of the same size (berries off a bush,
@@ -400,10 +405,10 @@ if (!flag('--tables')) {
     console.log(`sheet: ${sheet.name} ${sheet.frames.length} frames of ${sheet.w}x${sheet.h} -> public/assets/tiny/${sheet.name}.png`);
   }
   // The same atlas and sheets in winter: every tile and frame where it is in the others, so that one map and one JSON serve both.
-  fs.writeFileSync(path.join(OUT_DIR, 'tileset-winter.png'), encodePng(buildAtlas(winter.groups)));
+  fs.writeFileSync(path.join(OUT_DIR, 'tileset-winter.png'), encodePng(buildAtlas(inSnow ? winter.groups : {})));
   for (const [name, frames] of Object.entries(winter.sheets)) {
-    const sheet = sheets[name];
-    fs.writeFileSync(path.join(OUT_DIR, `${name}-winter.png`), encodePng(buildSheet({ ...sheet, frames: sheet.frames.map((f, i) => ({ ...f, ...frames[i] })) })));
+    const sheet = inSnow ? { ...sheets[name], frames: sheets[name].frames.map((f, i) => ({ ...f, ...frames[i] })) } : sheets[name];
+    fs.writeFileSync(path.join(OUT_DIR, `${name}-winter.png`), encodePng(buildSheet(sheet)));
   }
   console.log(`winter: tileset ${Object.keys(winter.sheets).join(' ')} -> public/assets/tiny/*-winter.png`);
   for (const sheet of Object.values(sheetLayouts(manifest, 'uiSheets'))) {
