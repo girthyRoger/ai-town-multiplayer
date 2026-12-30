@@ -26,7 +26,7 @@ import { feesPaid } from './aiTown/coinsTown.forTests';
 import { memoryDb } from './util/memoryDb.forTests';
 import { TOWN_EDITION } from './aiTown/edition';
 import { characterDay } from './playtestDays';
-import { report } from './playtestReport';
+import { netWorth, report } from './playtestReport';
 import init from './init';
 import { defaultWorldMap, queueRefresh } from './map';
 
@@ -4327,7 +4327,7 @@ describe('deals (town-g8u)', () => {
 });
 
 describe('the log and the report (town-3fb.10)', () => {
-  const LOG = ['sold', 'saleRefused', 'traded', 'offerEnded', 'storePut', 'storeTaken', 'boardRead', 'putDown', 'pickedUp', 'loafBaked', 'dayEnded'];
+  const LOG = ['sold', 'saleRefused', 'traded', 'offerEnded', 'storePut', 'storeTaken', 'boardRead', 'putDown', 'pickedUp', 'loafBaked', 'dayEnded', 'netWorth'];
   const HOUR = 60 * 60_000;
   // Rosa at (5, 5) and Bo next to them, with a stand, a chest, a board and an oven in reach of both, and
   // Cy far off.
@@ -4394,6 +4394,10 @@ describe('the log and the report (town-3fb.10)', () => {
     await t.does('Cy', leaveWorld);
     await t.host(startDay);
     expect(t.last('dayEnded')).toEqual({ kind: 'dayEnded', day: 1, next: 2, coins: [{ character: t.rosa, coins: 17 }, { character: t.bo, coins: 3 }, { character: t.cy, coins: 6 }] });
+    // What everyone is worth is written down beside it, for the host alone.
+    expect(t.rows('gameEvents').filter((e) => e.kind === 'netWorth').map((e) => e.data)).toMatchObject([{ day: 1, town: 26, people: [{ character: t.rosa, total: 17, stored: { wheat: 5 } }, { character: t.cy, total: 6 }, { character: t.bo, total: 3, stored: { wheat: 5 } }] }]);
+    expect(t.last('netWorth')).not.toHaveProperty('now');
+    expect(await (netWorth as any)._handler({ db: t.db }, {})).toMatchObject([{ day: 1, called: 'town day 1', town: 26, people: [{ name: 'Rosa', total: 17 }, { name: 'Cy' }, { name: 'Bo' }] }]);
   });
 
   test('nobody is told any of it, awake or as they come in, and the page is not sent who put what down (criterion 3)', async () => {
@@ -4424,7 +4428,7 @@ describe('the log and the report (town-3fb.10)', () => {
     for (const name of ['Rosa', 'Bo', 'Cy']) {
       const { events, wake } = await t.heard(name);
       expect((events ?? []).filter((e: any) => LOG.includes(e.kind))).toEqual([]);
-      expect(JSON.stringify([events, wake])).not.toMatch(/dayEnded|coins":\[/);
+      expect(JSON.stringify([events, wake])).not.toMatch(/dayEnded|netWorth|coins":\[/);
     }
   });
 

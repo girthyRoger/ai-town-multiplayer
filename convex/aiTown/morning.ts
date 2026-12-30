@@ -9,6 +9,7 @@ import type { Game } from './game';
 import { merchantMorning } from './merchantVisit';
 import { settleWinter } from './winterWork';
 import type { NewDay } from './world';
+import { worthNow } from './worth';
 
 export function newDay(game: Game, { ended, chapter, overdue }: NewDay, now: number) {
   // For the town's own log (town-3fb.10). The coins of those away are added as the step is saved.
@@ -16,6 +17,7 @@ export function newDay(game: Game, { ended, chapter, overdue }: NewDay, now: num
   // Each day's own share of how long someone was weak, or dying.
   for (const player of game.world.players.values()) player.logUnwell(game, undefined, ended);
   game.events.push(makeEvent({ kind: 'dayEnded', day: ended, next, coins: heldNow(game.world.players.values()), ...game.coinsWaiting(), ...(overdue ? { overdue } : {}) }, []));
+  game.events.push(makeEvent({ kind: 'netWorth', day: ended, now: worthNow(game.world) }, []));
   for (const player of game.world.players.values()) player.settleTrade(game);
   game.happened(chapter);
   // The merchant comes, or leaves (town-3fb.18).
