@@ -8,6 +8,7 @@ import { v } from 'convex/values';
 import { internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { dayCalled, loadChapter } from './aiTown/chapter';
+import type { NetWorth } from './aiTown/worth';
 import { characterDay, limitsReached, townDays } from './playtestDays';
 
 const MIN = 60_000;
@@ -252,5 +253,32 @@ export const report = internalQuery({
       });
     }
     return { from, to, days: days.map((d) => ({ day: d.day, called: dayCalled(chapter, d.day), from: d.from, to: d.to, whole: d.whole, limits: limitsReached(d) })), players };
+  },
+});
+
+/** What each character's own was worth at the end of each town day, by name, and the town's (aiTown/worth.ts), the last `days` of them, oldest first. Told to nobody in the town. */
+export const netWorth = internalQuery({
+  args: { days: v.optional(v.number()) },
+  handler: async (ctx, { days = 14 }) => {
+    const worldStatus = await ctx.db
+      .query('worldStatus')
+      .filter((q) => q.eq(q.field('isDefault'), true))
+      .first();
+    if (!worldStatus) return [];
+    const { worldId } = worldStatus;
+    const chapter = loadChapter((await ctx.db.get(worldId))?.chapter);
+    const names = new Map((await ctx.db.query('characters').collect()).map((c) => [c._id as string, c.name]));
+    const rows = await ctx.db
+      .query('gameEvents')
+      .withIndex('kind', (q) => q.eq('worldId', worldId).eq('kind', 'netWorth'))
+      .order('desc')
+      .take(days);
+    return rows.reverse().map(({ at, data }) => ({
+      day: data.day as number,
+      called: dayCalled(chapter, data.day),
+      at,
+      town: data.town as number,
+      people: (data.people as NetWorth[]).map(({ character, ...has }) => ({ name: names.get(character) ?? character, ...has })),
+    }));
   },
 });

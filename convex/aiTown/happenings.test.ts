@@ -17,8 +17,8 @@ function script(t: Town) {
   const written = (data: unknown) => JSON.stringify(data).replace(/\{"what":"(\w+)","count":(\d+),"when":"now"\}/g, '<$2 $1>');
   const say = (what: string) => {
     const { events = [], trades = [], board, keptCoins = [], world } = t.game.takeDiff();
-    // Needs run down by themselves, and have nothing to do with it.
-    const told = events.filter(({ data }) => !['hunger', 'energy', 'social', 'mood', 'feeling'].includes(data.kind));
+    // Needs run down by themselves, and what everyone is worth has a test of its own (worth.test.ts): neither has anything to do with it.
+    const told = events.filter(({ data }) => !['hunger', 'energy', 'social', 'mood', 'feeling', 'netWorth'].includes(data.kind));
     lines.push(
       `# ${what}`,
       ...told.map(({ data, to }) => `[${to.join(' ')}] ${written(data)}`),

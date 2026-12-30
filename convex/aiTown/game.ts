@@ -62,7 +62,7 @@ import { noticesEnding, tellOnBoard } from './boardSaved';
 import { debtsUp } from './debts';
 import { jobsUp } from './jobs';
 import { coinsWaiting } from './kept';
-import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
+import { StoredMark, chapterId, chapterMarkValidator, loadChapter } from './chapter';
 import { hungerValidator } from './hunger';
 import { socialValidator } from './social';
 import { energyValidator } from './energy';
@@ -73,6 +73,7 @@ import { standsAt } from './merchant';
 import { tickMerchant } from './merchantVisit';
 import { Practice, practiceValidator } from './practice';
 import { newDay } from './morning';
+import { netWorth } from './worth';
 import { Gone, goneValidator, stockOf } from './winter';
 import { settleWinter, tickCold } from './winterWork';
 import { isCold } from './cold';
@@ -733,12 +734,22 @@ export class Game extends AbstractGame {
       keys.set(player.id, listKey(player));
     }
     const events = (diff.events ?? []) as RecordedEvent[];
+    let dayOver: { held: Array<{ character: string; coins: number }>; characters: Doc<'characters'>[]; inTown: Set<string>; chapter: number } | undefined;
     for (const { data } of events) {
       // Told to its player even if they had left before it: they hear of it as they come back.
       if (data.kind === 'notDone') keys.set(data.playerId, data.character);
-      if (data.kind !== 'dayEnded') continue;
-      data.coins = everyonesCoins(withWaiting(await ctx.db.query('characters').collect(), data.waiting), data.coins, loadChapter(newWorld.chapter));
-      delete data.waiting;
+      if (data.kind === 'dayEnded') {
+        const [characters, chapter] = [await ctx.db.query('characters').collect(), loadChapter(newWorld.chapter)];
+        const inTown = new Set((data.coins as BoardWriting['held']).map((c) => c.character));
+        data.coins = everyonesCoins(withWaiting(characters, data.waiting), data.coins, chapter);
+        delete data.waiting;
+        dayOver = { held: data.coins, characters, inTown, chapter: chapterId(chapter) };
+      }
+      // It comes right after the end of its day (morning.ts).
+      if (data.kind === 'netWorth' && data.now && dayOver) {
+        Object.assign(data, netWorth(data.now, dayOver.held, dayOver.characters, dayOver.inTown, dayOver.chapter));
+        delete data.now;
+      }
     }
     await tellOnBoard(ctx.db, worldId, events, (playerId) => keys.get(playerId));
     await appendEvents(

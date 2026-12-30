@@ -83,6 +83,7 @@ export const PLAYER_EVENTS_KEPT = 500;
 /** A listener that has not renewed its lease for this long is gone. */
 export { LISTENER_LEASE } from './lease';
 import { LISTENER_LEASE } from './lease';
+import type { NetWorth, worthNow } from './worth';
 // A one-shot started this soon after the stream woke the player is told so, rather than waiting
 // for something newer: the player may not have seen that wake yet (town-hld.23).
 export const STREAM_JUST_WOKE = 10_000;
@@ -168,7 +169,10 @@ export type LogData =
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
-  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number; goodTime?: number; trade?: Trade }>; waiting?: Waiting; overdue?: Overdue };
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number; goodTime?: number; trade?: Trade }>; waiting?: Waiting; overdue?: Overdue }
+  // Beside it, what each character's own was worth as it ended, and the town's (worth.ts). `now`: until the step is saved, what is
+  // known of it in the step; `town` and `people` from then on. Told to nobody.
+  | { kind: 'netWorth'; now?: ReturnType<typeof worthNow>; town?: number; people?: NetWorth[] };
 
 /** What a trade with a side owed was written down as, to one of the two; `mine`: they owe it. */
 export type DebtMade = { number: number; mine: boolean; what: string; count: number; by: number };
@@ -1389,6 +1393,7 @@ export function tellEvent(
     case 'furniturePlaced':
     case 'furnitureTakenUp':
     case 'dayEnded':
+    case 'netWorth':
       return base;
     case 'tradeOffer': {
       const { offer, give, want, job, inPlaceOf } = data;
