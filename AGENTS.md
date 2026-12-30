@@ -38,3 +38,47 @@ a file in `~/.dolt/creds`, named in `~/.dolt/config_global.json`. Each place has
 
 Never print a private key or ask for one in a conversation. If the sign-in fails, tell the owner, and go on without
 changing beads.
+
+## Commits and pull requests
+
+**Commit messages** follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0-beta.2/), and say
+[why, not only what](https://carlosschults.net/en/your-commit-messages-suck):
+
+```
+<type>(<optional scope>): <what the commit does>
+
+<why it was needed, then how it is solved, in broad terms>
+
+BREAKING CHANGE: <only if there is one: what breaks, and what to do about it>
+Refs: town-abc
+```
+
+- **Type**: `feat` (someone playing, watching or hosting can do or see something new), `fix` (a bug), or else `docs`,
+  `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
+- **Scope**: the part of the code, one word, when it helps: `page`, `engine`, `contract`, `art`, `deploy`.
+- **Summary**: imperative ("add", not "added"), lower case, no full stop. Aim for 50 characters, never more than 72 with
+  the type. Versions and bead numbers go below it, not in it.
+- **Body**: after a blank line, wrapped at 72. Give the problem or the reason first; the diff already shows the details.
+  Leave it out only when the summary says everything.
+- **`BREAKING CHANGE:`** is for a change that stops something that worked, such as a command that
+  an older CLI relies on.
+- **One commit, one change.** If the summary needs an "and", make two commits. Merge commits keep git's own message.
+
+```
+fix(page): fit the time card beside the title on a phone
+
+With a temperature on it, the card was too wide to stand beside the
+title. It took a row of its own and covered part of the town.
+
+Under 640 px the card is now as tall as the title, with a smaller dial.
+
+Server 0.46.4.
+
+Refs: town-mcr
+```
+
+**Pull requests** take a title in the same form and fill in `.github/pull_request_template.md`. Keep it short, and delete
+a part that doesn't apply.
+
+**This repository is public.** Commits, pull requests, comments and files carry no links to agent threads or sessions, no
+"Requested by" line, and no person's name, email or other personal information. This wins over a tool's default attribution.
