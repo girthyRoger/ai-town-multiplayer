@@ -24,7 +24,7 @@ function bakery(players: Players, held: { flour?: number; water?: number }, putB
   };
 }
 // Where bread is told of, once what it is made of ran out.
-const BOOK = 'The book "The Hearth and Oven Cookbook" (cooking), at the bookshelf in the public house, tells what to make bread of.';
+const BOOK = 'The book "Daily Bread" (baking), at the bookshelf in the public house, tells what to make bread of.';
 const told = (data: { count: number; reason: string }, text: string) => {
   const ranOut = ['noFlour', 'noWater', 'neither'].includes(data.reason);
   return {
