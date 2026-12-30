@@ -4,8 +4,8 @@ import { WarmthState } from '../../convex/aiTown/cold.ts';
 import { artUrl } from '../art.ts';
 import Thermometer from './Thermometer.tsx';
 
-// The time of day (town-4rn.8), at the top right of the page (`beside`: left of the panel that is open there; on a phone under the title;
-// Game.tsx): the art pack's scene dial (a little landscape
+// The time of day (town-4rn.8, town-mcr), at the top right of the page (`beside`: left of the panel that is open there; on a phone it is small, to fit beside the title,
+// and the narrowest have no dial; Game.tsx): the art pack's scene dial (a little landscape
 // under the sky of that hour) and the word players are told, with no number; and the temperature
 // of what the page shows: out in the town, or in the building that is open. The dials are built by
 // npm run art into one strip, ui/clock.png, six 32x32 pictures side by side: sunrise, midday, late
@@ -13,6 +13,8 @@ import Thermometer from './Thermometer.tsx';
 const STRIP = '/ai-town/assets/tiny/ui/clock.png';
 const FRAME = 32;
 const FRAMES = 6;
+// Art pixels at the card's scale, --k: 1x on a phone, 2x on wider screens.
+const size = (px: number) => `calc(${px} * var(--k))`;
 
 // Which pictures a time of day uses, in order across it: a new time of day, or a different
 // picture, is a change to this table only.
@@ -31,34 +33,35 @@ export default function TownClock({ clock, temperature, beside }: { clock: Clock
   const time = timeOfDay(clock);
   const dials = DIALS[time.phase] ?? [0];
   const frame = dials[Math.min(dials.length - 1, Math.floor(time.phaseProgress * dials.length))];
-  const k = 2;
   return (
     <div
-      className={`town-panel absolute top-[68px] sm:top-4 ${beside ? 'right-[440px]' : 'right-3 sm:right-4'} z-10 flex items-center gap-2 px-2 py-1 pointer-events-none`}
+      className={`town-panel absolute top-3 h-[46px] sm:top-4 sm:h-auto ${beside ? 'right-[440px]' : 'right-3 sm:right-4'} z-10 flex items-center gap-1.5 px-1.5 sm:gap-2 sm:px-2 sm:py-1 [--k:1px] sm:[--k:2px] pointer-events-none`}
       role="status"
       aria-label={`Time of day: ${time.phase}, ${temperature.degrees} °C ${temperature.where}`}
     >
       {art && (
-        <div className="overflow-hidden shrink-0" style={{ width: FRAME * k, height: FRAME * k }}>
+        <div className="overflow-hidden shrink-0 max-[349px]:hidden" style={{ width: size(FRAME), height: size(FRAME) }}>
           <img
             src={artUrl(STRIP)}
             alt=""
             onError={() => setArt(false)}
             style={{
               imageRendering: 'pixelated',
-              width: FRAME * FRAMES * k,
-              height: FRAME * k,
+              width: size(FRAME * FRAMES),
+              height: size(FRAME),
               maxWidth: 'none',
-              marginLeft: -frame * FRAME * k,
+              marginLeft: size(-frame * FRAME),
             }}
           />
         </div>
       )}
-      <div className="pr-1">
-        <span className="block font-display text-xl sm:text-2xl leading-none tracking-wide capitalize text-brown-100">{time.phase}</span>
-        <span className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap font-body text-base leading-none text-white">
+      <div className="sm:pr-1">
+        <span className="block font-display text-base sm:text-2xl leading-none tracking-wide capitalize text-brown-100">{time.phase}</span>
+        <span className="mt-0.5 sm:mt-1.5 flex items-center gap-1.5 whitespace-nowrap font-body text-base leading-none text-white">
           <Thermometer state={temperature.state} scale={2} />
-          {temperature.degrees} °C {temperature.where}
+          <span>
+            {temperature.degrees} °C<span className="hidden sm:inline"> {temperature.where}</span>
+          </span>
         </span>
       </div>
     </div>
