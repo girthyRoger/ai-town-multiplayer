@@ -87,8 +87,8 @@ export const spotIn = (bed: { kind: string } | undefined) => (!bed ? 'ground' : 
 /** Where someone sleeps, as a CLI is told it: one from before rough shelter knows only the ground and a bed. */
 export const spotFor = (on: SleepSpotId, contract: string | undefined): SleepSpotId => (on === 'ground' || knows(contract, SHELTER_CONTRACT) ? on : 'bed');
 
-/** Why a sleeper woke by themselves: rested (energy full), or hungry (they became starving). */
-export type WokeUpReason = 'rested' | 'hungry';
+/** Why a sleeper woke by themselves: rested (energy full), hungry (they became starving), or cold (they became cold, or freezing). */
+export type WokeUpReason = 'rested' | 'hungry' | 'cold';
 
 export type OutCold = 'fainted' | 'asleep';
 export type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: unknown };

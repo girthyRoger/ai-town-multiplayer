@@ -495,8 +495,8 @@ export const setEnergy = internalMutation({
 });
 
 // Development only: set a CLI player's health (town-0jt.1), as setHunger: `npx convex run testing:setHealth
-// '{"name":"Sam","value":30}'`. It falls only while they are starving (`setHunger` to 0). At 0 they die at the next
-// tick, unless their hunger is fine.
+// '{"name":"Sam","value":30}'`. It falls only while they are starving (`setHunger` to 0) or freezing. At 0 they die at the next
+// tick, unless their hunger is fine and they are warm.
 export const setHealth = internalMutation({
   args: { name: v.string(), value: v.number() },
   handler: async (ctx, args) => {
@@ -516,6 +516,30 @@ export const setHealth = internalMutation({
       throw new Error(`${args.name}'s CLI doesn't know about health`);
     }
     await insertInput(ctx, worldStatus.worldId, 'setHealth', { playerId: player.id, value: args.value });
+  },
+});
+
+// Development only: set how warm a CLI player is (aiTown/cold.ts), as setHunger, while a hard winter is on: `npx convex run
+// testing:setWarmth '{"name":"Sam","value":30}'`. Cold at 50 or below, freezing at 25 or below.
+export const setWarmth = internalMutation({
+  args: { name: v.string(), value: v.number() },
+  handler: async (ctx, args) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const descriptions = await ctx.db
+      .query('playerDescriptions')
+      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
+      .collect();
+    const world = await ctx.db.get(worldStatus.worldId);
+    const player = world?.players.find(
+      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === args.name),
+    );
+    if (!player) {
+      throw new Error(`No player named ${args.name} in the town`);
+    }
+    if (!player.health) {
+      throw new Error(`${args.name}'s CLI doesn't know about health`);
+    }
+    await insertInput(ctx, worldStatus.worldId, 'setWarmth', { playerId: player.id, value: args.value });
   },
 });
 
@@ -910,8 +934,8 @@ export const setChapterDay = internalMutation({
 
 // For a host: announces a hard winter on the board, for a day of the chapter running that is still to come, and says what `people`
 // will need to get through it and what the town has (aiTown/winter.ts): `npx convex run testing:announceWinter
-// '{"day":45,"people":6}'`. No town has one otherwise. Again, with other numbers, it takes the place of the one before. It is words
-// alone: no winter comes.
+// '{"day":45,"people":6}'`. No town has one otherwise. On that day it comes, and lasts 14 days (cold.ts). Again, with other
+// numbers, it takes the place of the one before: one that is on lifts at once, and everyone in the town is told.
 export const announceWinter = internalMutation({
   args: { day: v.number(), people: v.number() },
   handler: async (ctx, { day, people }) => {
@@ -924,11 +948,23 @@ export const announceWinter = internalMutation({
   },
 });
 
-// For a host: the board says no more of a winter: `npx convex run testing:callOffWinter`. Nobody is told that it was called off.
+// For a host: the board says no more of a winter: `npx convex run testing:callOffWinter`. Of one that is still to come nobody is told
+// that it was called off; one that is on is over at once, and everyone in the town is told. Who died in it stays out of the town: `letBack`.
 export const callOffWinter = internalMutation({
   args: {},
   handler: async (ctx) => {
     const { worldId } = await chapterNow(ctx);
     await insertInput(ctx, worldId, 'callOffWinter', {});
+  },
+});
+
+// For a host: a character who died in a hard winter can come back into the town in this chapter: `npx convex run testing:letBack
+// '{"name":"Ada"}'`. The board says all the same that they died.
+export const letBack = internalMutation({
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const character = (await ctx.db.query('characters').collect()).find((c) => c.name.toLowerCase() === name.toLowerCase());
+    if (!character?.gone) throw new Error(`${name} has not died in a winter`);
+    await ctx.db.patch(character._id, { gone: undefined });
   },
 });

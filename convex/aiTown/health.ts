@@ -1,7 +1,7 @@
 // Health (town-0jt.1): a CLI player's meter from 100 (full) to 0, in the bands of the needs (needs.ts): weak at 50 or
 // below, dying at 25 or below, and better again only at 60 and at 35. It is no need: nothing fills it, and it runs
-// down only with hunger. It falls while they are starving and comes back while their hunger is fine, two town days
-// either way from end to end, awake or asleep; while they are hungry it stands still.
+// down only with hunger, and in a hard winter with the cold (cold.ts). It falls while they are starving or freezing, no faster for both,
+// and comes back while their hunger is fine and they are warm, two town days either way from end to end, awake or asleep; else it stands still.
 //
 // Which it is goes by the band of hunger that is stored, and that the player is told: once starving they are so until
 // their hunger is better (35), and once hungry until it is fine (60). So what they read and what happens agree.
@@ -15,6 +15,7 @@ import { Infer } from 'convex/values';
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
 import { DAY_MS } from './clock';
+import { Cause, WarmthState, warmthState } from './cold';
 import type { Town } from './command';
 import { Hunger, HungerState, hungerState } from './hunger';
 import { aThing, listNames } from './names';
@@ -39,12 +40,20 @@ export const HEALTH_MS = 2 * DAY_MS;
 
 const WAY: Record<HungerState, -1 | 0 | 1> = { fine: 1, hungry: 0, starving: -1, fainted: -1 };
 
-/** `dt` of game time passes for a meter, by the hunger they have now. */
-export function stepHealth(health: Health, hunger: Hunger, dt: number) {
+const WAY_OF_WARMTH: Record<WarmthState, -1 | 0 | 1> = { warm: 1, cold: 0, freezing: -1 };
+
+/** `dt` of game time passes for a meter, by the hunger they have now, and how warm they are. */
+export function stepHealth(health: Health, hunger: Hunger, dt: number, warmth?: Meter) {
   const points = (dt * 100) / HEALTH_MS;
-  const way = WAY[hungerState(hunger)];
+  const way = Math.min(WAY[hungerState(hunger)], WAY_OF_WARMTH[warmthState(warmth)]);
   if (way < 0) spend(health, points);
   else if (way > 0) fill(health, points);
+}
+
+/** What it falls of now, or did last. */
+export function causeOf({ hunger, warmth }: { hunger?: Hunger; warmth?: Meter }): Cause {
+  const freezing = warmthState(warmth) === 'freezing';
+  return freezing && hunger && WAY[hungerState(hunger)] < 0 ? 'both' : freezing ? 'cold' : 'hunger';
 }
 
 /** Who can die: an actor with what dying changes besides. */
@@ -66,6 +75,9 @@ export type HealthHappened = {
   coins: number;
   seat?: Seat;
   used?: UsedTo;
+  of: Cause;
+  /** In a hard winter: they do not come back in this chapter. */
+  gone?: true;
 };
 
 /**
@@ -74,6 +86,7 @@ export type HealthHappened = {
  */
 export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now'>, who: Mortal, to: Point | undefined, fresh: Stats): HealthHappened {
   const { position, inside, seat, coins = 0 } = who;
+  const of = causeOf(who as { hunger?: Hunger; warmth?: Meter });
   standStill(who);
   const eating = putDownFood(who);
   const { off, ...work } = putDownWork(who, { stacks: world.stacks, canLie }) ?? {};
@@ -99,7 +112,8 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
   // An older CLI may not know of these.
   if (who.energy) who.energy = fresh.energy;
   if (who.mood) who.mood = moodAfterDeath(who.mood);
-  return { what: 'died', playerId: who.id, now, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, ...(belt.length ? { belt } : {}), coins, ...(seat ? { seat } : {}), ...(who.mood ? { used: usedTo(who.mood) } : {}) };
+  delete who.warmth;
+  return { what: 'died', playerId: who.id, now, of, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, ...(belt.length ? { belt } : {}), coins, ...(seat ? { seat } : {}), ...(who.mood ? { used: usedTo(who.mood) } : {}) };
 }
 
 /** A full meter. */
@@ -117,15 +131,17 @@ export function healthText(state: HealthState, was: HealthState): string {
 }
 
 /** What someone who died is told. `dropped`: the sentence of what they carried ("You dropped 3 wheat."); `tools`: those that were on their belt; `used`: what they are used to, for a CLI that knows of it. */
-export function diedText({ coins, at, talking }: { coins: number; at: Point; talking?: boolean }, dropped?: string, tools: string[] = [], used?: UsedTo): string {
+export function diedText({ coins, at, talking, of = 'hunger', gone }: { coins: number; at: Point; talking?: boolean; of?: Cause; gone?: boolean }, dropped?: string, tools: string[] = [], used?: UsedTo): string {
   return [
-    'You starved: you had no health left, and you died.',
+    `${{ hunger: 'You starved', cold: 'You froze to death', both: 'You were starving and freezing' }[of]}: you had no health left, and you died.`,
     ...(dropped ? [`${dropped.replace(/\.$/, '')} where you died.`] : []),
     ...(tools.length ? [`What was on your belt lies there${dropped ? ' too' : ''}: ${listNames(tools.map(aThing))}.`] : []),
     ...(coins ? [`The ${coins === 1 ? '1 coin you had is' : `${coins} coins you had are`} gone.`] : []),
     ...(talking ? ['The conversation you were in is over.'] : []),
     'Your memories, your store, what the town keeps for you and your debts are as they were.',
-    `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs and your health are those of someone new to the town, and what you felt is behind you.`,
-    ...(used ? [stillUsedToText(used)] : []),
+    gone
+      ? 'Whoever dies in the hard winter is gone until the next chapter: you are out of the town, and can come back when that starts.'
+      : `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs and your health are those of someone new to the town, and what you felt is behind you.`,
+    ...(used && !gone ? [stillUsedToText(used)] : []),
   ].join(' ');
 }

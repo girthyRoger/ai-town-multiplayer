@@ -7,6 +7,7 @@ import { townOf } from './command';
 import { makeEvent } from './eventLog';
 import type { Game } from './game';
 import { merchantMorning } from './merchantVisit';
+import { settleWinter } from './winterWork';
 import type { NewDay } from './world';
 
 export function newDay(game: Game, { ended, chapter, overdue }: NewDay, now: number) {
@@ -19,6 +20,8 @@ export function newDay(game: Game, { ended, chapter, overdue }: NewDay, now: num
   game.happened(chapter);
   // The merchant comes, or leaves (town-3fb.18).
   game.happened(merchantMorning(townOf(game, now)));
+  // Before the board is written up, which says what there is for a winter.
+  settleWinter(game);
   // The final standings of a chapter stay up until another starts (town-3fb.6).
   if (game.world.chapterNow.state !== 'ended') game.writeBoard('morning');
 }

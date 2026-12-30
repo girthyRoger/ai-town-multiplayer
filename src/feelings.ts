@@ -13,6 +13,8 @@ export function feelingAboutThem({ cause, effect, lasts }: FeelingView): string 
 export const FEELING_LABELS: Record<FeelingKind, string> = {
   sleptOnGround: 'Slept on ground',
   malnourished: 'Malnourished',
+  freezing: 'Freezing',
+  cold: 'Cold',
   veryLonely: 'Very lonely',
   lonely: 'Lonely',
   goodTalk: 'Good talk',

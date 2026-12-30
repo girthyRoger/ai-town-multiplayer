@@ -32,7 +32,7 @@ import { nextText } from './merchantWords';
 import { capital } from './names';
 import { PUBLIC_HOUSE } from './publicHouse';
 import type { SerializedPlayer } from './player';
-import { Stock, Winter, stillToCome, stockValidator, winterTexts } from './winter';
+import { Stock, Winter, dayOfWinter, stillToCome, stockValidator, winterOnTexts, winterOverTexts, winterTexts } from './winter';
 import { BoardTrade, Practice, boardTradeValidator, tradeLines, tradeValidator } from './practice';
 
 export const BOARD = 'board';
@@ -153,7 +153,7 @@ export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writi
 
 // One part of what is read: `text` says what it is, `lines` say it all in words.
 type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; byGoodDays?: true; standings: Standing[] };
-/** The winter announced, while it is still to come (winter.ts). `day`: of the chapter; `stock`: what there was as the board was written up. */
+/** The winter announced, while it is still to come and while it is on, and after it who died in it (winter.ts). `day`: of the chapter; `stock`: what there was as the board was written up. */
 type WinterSection = { kind: 'winter'; text: string; lines: string[]; day: number; stock?: Stock };
 /** What the chapter running is won by (town-eno.38); nothing while none is. */
 type GoalSection = { kind: 'goal'; text: string; lines: string[] };
@@ -268,16 +268,20 @@ const jobsToTakeSection = ({ posts }: WrittenOn): JobsToTakeSection | undefined 
     : undefined;
 
 function winterSection({ winter: announced, board, chapter, clock }: WrittenOn): WinterSection | undefined {
-  const winter = stillToCome(announced, chapter.state === 'running' ? dayOf(chapter, clock) : undefined);
-  if (!winter) return undefined;
+  if (!announced) return undefined;
+  const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
+  const winter = stillToCome(announced, today);
+  const day = dayOfWinter(announced, today);
   const stock = board?.stock;
-  return { kind: 'winter', ...winterTexts(winter, stock, board?.asOf === 'morning' ? 'this morning' : 'earlier today'), day: winter.day, ...(stock ? { stock } : {}) };
+  const asOf = board?.asOf === 'morning' ? 'this morning' : 'earlier today';
+  const texts = winter ? winterTexts(winter, stock, asOf) : day !== undefined ? winterOnTexts(announced, day, stock, asOf) : winterOverTexts(announced);
+  return texts && { kind: 'winter', ...texts, day: announced.day, ...(stock && (winter || day !== undefined) ? { stock } : {}) };
 }
 
 const goalSection = ({ chapter }: WrittenOn): GoalSection | undefined =>
   chapter.state === 'running' ? { kind: 'goal', text: 'The goal of this chapter:', lines: [countsText(chapter)] } : undefined;
 
-function standingsSection({ board, chapter, clock }: WrittenOn): StandingsSection {
+function standingsSection({ board, chapter, clock, winter }: WrittenOn): StandingsSection {
   const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
   const dayText = today ? `Day ${today.day} of ${today.days}. ` : '';
   const rows = board?.standings ?? [];
@@ -286,7 +290,7 @@ function standingsSection({ board, chapter, clock }: WrittenOn): StandingsSectio
   return {
     kind: 'standings',
     text: `${dayText}${board ? AS_OF[board.asOf](what) : `Nothing is written up yet. The town writes up the ${what.toLowerCase()} when morning comes.`}`,
-    lines: rows.map((r) => `${r.place}. ${r.name}: ${'goodDays' in r ? goodDaysText(r.goodDays) : coinsText(r.coins)}`),
+    lines: rows.map((r) => `${r.place}. ${r.name}: ${'goodDays' in r ? goodDaysText(r.goodDays) : coinsText(r.coins)}${winter?.dead?.some((d) => d.name === r.name) ? ' (died in the winter)' : ''}`),
     ...(board ? { asOf: board.asOf } : {}),
     ...today,
     ...(good ? { byGoodDays: true as const } : {}),
