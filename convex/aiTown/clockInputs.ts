@@ -8,6 +8,7 @@ import { freshEnergy } from './energy';
 import { townOf } from './command';
 import { permissionsOver } from './permissions';
 import { newDay } from './morning';
+import { announced } from './winter';
 import type { NewDay } from './world';
 
 export const clockInputs = {
@@ -85,7 +86,7 @@ export const clockInputs = {
   announceWinter: inputHandler({
     args: { day: v.number(), people: v.number() },
     handler: (game, _now, winter) => {
-      game.world.winter = winter;
+      game.world.winter = announced(winter, game.world.winterComing);
       if (!game.world.winterComing) {
         delete game.world.winter;
         throw new Error(`No winter can come on day ${winter.day}`);

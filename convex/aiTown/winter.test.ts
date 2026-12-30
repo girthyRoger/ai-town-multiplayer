@@ -1,6 +1,6 @@
 import type { Placed } from './placed';
 import type { ThingState } from './things';
-import { needed, stockOf } from './winter';
+import { announced, needed, stockOf } from './winter';
 
 const put = (id: string, kind: string, area?: string, extra: object = {}): [string, Placed] => [id, { id, kind, x: 0, y: 0, idleFor: 0, ...(area ? { area } : {}), ...extra }];
 const town = (placed: Array<[string, Placed]>, things: ThingState[] = []) => ({
@@ -9,7 +9,15 @@ const town = (placed: Array<[string, Placed]>, things: ThingState[] = []) => ({
 
 describe('a hard winter announced', () => {
   test('what is needed goes by how many there are', () => {
-    expect([needed({ day: 45, people: 1 }), needed({ day: 45, people: 6 })]).toEqual([{ food: 30, wood: 30, warmBeds: 1 }, { food: 140, wood: 170, warmBeds: 6 }]);
+    expect([needed({ day: 45, people: 1 }), needed({ day: 45, people: 6 })]).toEqual([{ food: 30, wood: 60, warmBeds: 1 }, { food: 140, wood: 200, warmBeds: 6 }]);
+  });
+
+  test('one that is moved says which day it was first announced for, until it is back on that day', () => {
+    const first = announced({ day: 45, people: 6 }, undefined);
+    const moved = announced({ day: 55, people: 6 }, first);
+    expect([first, moved, announced({ day: 60, people: 6 }, moved), announced({ day: 45, people: 6 }, moved)]).toEqual([
+      { day: 45, people: 6 }, { day: 55, people: 6, was: 45 }, { day: 60, people: 6, was: 45 }, { day: 45, people: 6 },
+    ]);
   });
 
   test('goods count wherever they are: each meal by what it fills, what makes one as one, and no treats', () => {

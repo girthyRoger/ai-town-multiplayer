@@ -3016,9 +3016,12 @@ describe('the board (town-3fb.6)', () => {
       kind: 'winter',
       text: 'A hard winter comes on day 45, and lasts 14 days. A lean-to will not be warm enough.',
       lines: [
-        'The town will need: 140 food, 170 firewood, a warm bed for each of 6.',
+        'While it lasts nothing grows and nothing can be sown, the lake is frozen and nobody can fish, and the berry bushes are bare. Ripe crops can still be harvested, and trees felled.',
+        'The cold can kill, and so can hunger. Whoever dies in the winter is gone until the next chapter.',
+        'The town will need: 140 food, 200 firewood, a warm bed for each of 6. The firewood is for a fire by each bed at night, and one fire for all by day.',
         'The town has, as of earlier today: 23 food, 12 firewood, 0 warm beds.',
         'A warm bed: a house (30 planks, 5 nails), a bed (6 planks), a fire.',
+        'From sowing to ripe, while watered: wheat 7 days, potatoes 4 days, pumpkins 10 days.',
         'Food counts meals, and wheat, flour, potatoes, pumpkins and fish as one meal each.',
       ],
       day: 45,
@@ -3030,8 +3033,13 @@ describe('the board (town-3fb.6)', () => {
     await t.carrying('wood', 15);
     expect((await first()).stock.wood).toBe(12);
     await chapterDay(43);
-    expect((await first()).lines[1]).toBe('The town has, as of this morning: 23 food, 15 firewood, 0 warm beds.');
-    expect(await pointer()).toBe("It is morning. The notice board says what this chapter's goal is. It also says what the town will need for the hard winter that comes on day 45. Knowledge is power, and books hold knowledge.");
+    expect((await first()).lines[3]).toBe('The town has, as of this morning: 23 food, 15 firewood, 0 warm beds.');
+    expect(await pointer()).toBe("It is morning. The notice board says what this chapter's goal is. It also says what the hard winter that comes on day 45 will bring, and what the town will need. Knowledge is power, and books hold knowledge.");
+    // Moved, it says for which day it was first announced.
+    await t.host(announceWinter, { day: 55, people: 6 });
+    expect((await first()).text).toBe('A hard winter comes on day 55, and lasts 14 days. A lean-to will not be warm enough. It was first announced for day 45.');
+    await t.host(announceWinter, { day: 45, people: 6 });
+    expect((await first()).text).not.toContain('first announced');
     // On its day it is gone.
     await chapterDay(44);
     expect([(await first()).kind, await pointer()]).toEqual(['goal', "It is morning. The notice board says what this chapter's goal is. Knowledge is power, and books hold knowledge."]);

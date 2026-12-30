@@ -16,13 +16,20 @@ import type { Placed } from './placed';
 import { RECIPES } from './recipeTable';
 import { Shelves, goodsOn } from './shelves';
 import { Carrying, GUTTED_FISH, RAW_FISH, WOOD, some, told } from './stacks';
+import { CROPS } from './soil';
 import type { Stores } from './stores';
 import type { ThingState } from './things';
 import { WORN_OUT } from './wear';
 
-/** `day`: of the chapter, on which it comes; `people`: how many the town is to see through it. */
-export const winterValidator = v.object({ day: v.number(), people: v.number() });
+/** `day`: of the chapter, on which it comes; `people`: how many the town is to see through it; `was`: the day it was first announced for, if it has been moved. */
+export const winterValidator = v.object({ day: v.number(), people: v.number(), was: v.optional(v.number()) });
 export type Winter = Infer<typeof winterValidator>;
+
+/** A winter announced in place of the one before, if that is still to come. */
+export function announced({ day, people }: Omit<Winter, 'was'>, before: Winter | undefined): Winter {
+  const was = before && (before.was ?? before.day);
+  return { day, people, ...(was !== undefined && was !== day ? { was } : {}) };
+}
 
 /** What the town has for it. `food`: in whole meals. */
 export const stockValidator = v.object({ food: v.number(), wood: v.number(), warmBeds: v.number() });
@@ -44,10 +51,12 @@ const MEALS_A_DAY = (DAY_MS - NIGHT_MS + NIGHT_MS * NEEDS.hunger.asleepRate) / N
 /** Logs that keep one fire lit through a night. */
 const LOGS_A_NIGHT = Math.ceil(NIGHT_MS / FIRES[FIRE_PIT].logMs);
 const upToTen = (n: number) => Math.ceil(n / 10) * 10;
-/** What it takes to see so many people through: their meals, and a fire by each one's bed every night. */
+/** Logs a day for the one fire at which all warm up by day, twice: a log cannot be taken out again, so each time burns one. */
+const LOGS_BY_DAY = 2;
+/** What it takes to see so many people through: their meals, a fire by each one's bed every night, and one for all by day. */
 export const needed = ({ people }: Winter): Stock => ({
   food: upToTen(people * WINTER_DAYS * MEALS_A_DAY),
-  wood: upToTen(people * WINTER_DAYS * LOGS_A_NIGHT),
+  wood: upToTen(WINTER_DAYS * (people * LOGS_A_NIGHT + LOGS_BY_DAY)),
   warmBeds: people,
 });
 
@@ -100,19 +109,26 @@ export function stockOf(town: Holding): Stock {
 
 const costs = (takes: Record<string, number>) => Object.entries(takes).map(([kind, count]) => told({ kind, count })).join(', ');
 
+const days = (ms: number) => `${ms / DAY_MS} days`;
+/** How long each crop takes: "wheat 7 days, potatoes 4 days". */
+const ripening = Object.values(CROPS).map(({ names, ripensMs }) => `${names[names.length - 1]} ${days(ripensMs)}`).join(', ');
+
 /** `asOf`: when what there is was counted, "this morning"; without `stock` it has not been yet. */
 export function winterTexts(winter: Winter, stock: Stock | undefined, asOf: string): { text: string; lines: string[] } {
   const need = needed(winter);
   return {
-    text: `A hard winter comes on day ${winter.day}, and lasts ${WINTER_DAYS} days. A ${LEAN_TO} will not be warm enough.`,
+    text: `A hard winter comes on day ${winter.day}, and lasts ${WINTER_DAYS} days. A ${LEAN_TO} will not be warm enough.${winter.was !== undefined ? ` It was first announced for day ${winter.was}.` : ''}`,
     lines: [
-      `The town will need: ${need.food} food, ${need.wood} firewood, a warm bed for each of ${need.warmBeds}.`,
+      'While it lasts nothing grows and nothing can be sown, the lake is frozen and nobody can fish, and the berry bushes are bare. Ripe crops can still be harvested, and trees felled.',
+      'The cold can kill, and so can hunger. Whoever dies in the winter is gone until the next chapter.',
+      `The town will need: ${need.food} food, ${need.wood} firewood, a warm bed for each of ${need.warmBeds}. The firewood is for a fire by each bed at night, and one fire for all by day.`,
       ...(stock ? [`The town has, as of ${asOf}: ${stock.food} food, ${stock.wood} firewood, ${stock.warmBeds} warm ${stock.warmBeds === 1 ? 'bed' : 'beds'}.`] : []),
       `A warm bed: a house (${costs(BUILDS.house.takes)}), a bed (${costs(RECIPES.bed.takes)}), a fire.`,
+      `From sowing to ripe, while watered: ${ripening}.`,
       `Food counts meals, and wheat, flour, ${some('potato')}, ${some('pumpkin')} and fish as one meal each.`,
     ],
   };
 }
 
 /** What the morning's pointer to the board says of it. */
-export const winterOnBoard = (day: number) => `It also says what the town will need for the hard winter that comes on day ${day}.`;
+export const winterOnBoard = (day: number) => `It also says what the hard winter that comes on day ${day} will bring, and what the town will need.`;
