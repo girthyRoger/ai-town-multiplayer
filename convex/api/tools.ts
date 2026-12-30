@@ -2,21 +2,24 @@
 // The rules are in aiTown/belt.ts and aiTown/recipes.ts, and what the engine is sent in toolCommands.ts and
 // recipeCommands.ts there.
 import { ConvexError, v } from 'convex/values';
-import { MutationCtx } from '../_generated/server';
-import { TOOLS_CONTRACT, knows } from '../contract';
-import { applyEquip, applyUnequip, beltTold, planEquip, planUnequip } from '../aiTown/belt';
+import { MutationCtx, QueryCtx } from '../_generated/server';
+import { SWAP_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
+import { applyUnequip, beltTold, planUnequip } from '../aiTown/belt';
 import { WORKBENCH } from '../aiTown/builds';
+import { ToolSources, applyEquip, planEquip, waysToEquip } from '../aiTown/equip';
+import { storeCalled } from '../aiTown/homes';
 import { aThing } from '../aiTown/names';
 import { foodsMade, madeBy, planMake } from '../aiTown/recipes';
 import { RECIPES, outOfArms } from '../aiTown/recipeTable';
 import { equipRefusal, toolmakingRefusal, unequipRefusal } from '../aiTown/refusals';
 import { feesDue } from '../aiTown/rents';
 import { knowsStack, shown, stackKindOf, told } from '../aiTown/stacks';
+import { storesInReach } from '../aiTown/stores';
 import { toolGot } from '../aiTown/toolWords';
 import { isTool } from '../aiTown/tools';
 import { spiritsOf } from '../aiTown/workSpeed';
 import { keepWorldAlive } from '../world';
-import { answered, carryState, countOf, loadPlayer, mapAfter, meAfter, reasonOf, refuseIfCantFarm, refuseIfFainted, refuseWork, sendInput, speedTold } from '../playerApi';
+import { CarryState, WorldDoc, WorldPlayer, answered, carryState, countOf, loadPlayer, mapAfter, meAfter, reasonOf, refuseIfCantFarm, refuseIfFainted, refuseWork, sendInput, speedTold } from '../playerApi';
 
 const signedIn = { token: v.string(), contract: v.optional(v.string()) };
 
@@ -33,25 +36,58 @@ async function atTheBelt(ctx: MutationCtx, { token, contract, tool: name }: { to
   if (!knows(contract, TOOLS_CONTRACT)) throw new ConvexError('A tool belt needs a newer town CLI. Update the town CLI.');
   refuseIfFainted(me, `${what} anything`, contract);
   const tool = toolNamed(name, contract);
-  const mine = meAfter(await carryState(ctx.db, worldStatus.engineId, world), me, `${what} anything`, contract);
-  const send = async () => {
+  const carry = await carryState(ctx.db, worldStatus.engineId, world);
+  const mine = meAfter(carry, me, `${what} anything`, contract);
+  const send = async (more: { swap?: string; store?: string; stack?: string } = {}) => {
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, what, { playerId: me.id, tool, answered: answered(mine, tool, 1) });
+    await sendInput(ctx, worldStatus, what, { playerId: me.id, tool, ...more, answered: answered(mine, tool, 1) });
   };
-  return { mine, tool, send };
+  return { mine, tool, send, carry, world };
 }
 
-// Hang the tool in my arms on my belt (town-p59.6), where it does its job. Like grab, it takes no time. Refused, with the
-// reason: it is not in my arms, or two tools hang there already.
+/** Where I could take a tool from now: my arms, my stores within reach, and the ground there, of what my CLI knows. */
+export async function toolSources(ctx: QueryCtx, world: WorldDoc, carry: CarryState, mine: WorldPlayer, contract: string | undefined): Promise<ToolSources> {
+  const map = await mapAfter(ctx.db, world, carry);
+  const near = storesInReach(map?.things ?? [], carry.town.world.placed, mine);
+  await carry.readStores(near);
+  return { arms: true, near, stores: carry.stores, stacks: [...carry.stacks.values()].filter((s) => knowsStack(contract, s.kind)) };
+}
+
+/** The commands that hang a tool on my full belt, each with what comes off for it, to a CLI that has them; nothing where none would. */
+export function swapHint(mine: WorldPlayer, tool: string, sources: ToolSources, contract: string | undefined): string {
+  const ways = knows(contract, SWAP_CONTRACT) ? waysToEquip(mine, tool, sources).map((way) => `town ${way}`) : [];
+  return ways.length ? ` To swap it for one on your belt: ${ways.join(', or ')}.` : '';
+}
+
+// Hang a tool on my belt (town-p59.6), where it does its job: out of my arms, or else out of my store or off the ground within
+// reach. On a full belt it changes places with the one named by `swap`, or with one for the same job (town-p59.25). Like grab, it
+// takes no time. `off`: what came off, which is now where the tool was (`from`). Refused, with the reason, and with the commands
+// that would do it.
 export const equip = {
-  args: { ...signedIn, tool: v.string() },
-  handler: async (ctx: MutationCtx, args: { token: string; contract?: string; tool: string }) => {
-    const { mine, tool, send } = await atTheBelt(ctx, args, 'equip');
-    const plan = planEquip(mine, tool);
-    if (!plan.ok) throw new ConvexError(equipRefusal(plan, tool));
-    await send();
-    applyEquip(mine, plan);
-    return { did: 'equipped' as const, tool, belt: beltTold(mine), holding: null, text: `The ${tool} is on your belt. ${toolGot(tool, 'belt')}` };
+  args: { ...signedIn, tool: v.string(), swap: v.optional(v.string()) },
+  handler: async (ctx: MutationCtx, args: { token: string; contract?: string; tool: string; swap?: string }) => {
+    const { mine, tool, send, carry, world } = await atTheBelt(ctx, args, 'equip');
+    const swap = args.swap === undefined ? undefined : toolNamed(args.swap, args.contract);
+    const sources = await toolSources(ctx, world, carry, mine, args.contract);
+    const plan = planEquip(mine, tool, sources, swap);
+    if (!plan.ok) {
+      const hint = plan.reason === 'notHeld' ? ` There's none within reach either, in your store or on the ground.` : plan.reason === 'beltFull' || plan.reason === 'notWorn' ? swapHint(mine, tool, sources, args.contract) : '';
+      throw new ConvexError(`${equipRefusal(plan, tool)}${hint}`);
+    }
+    const { source, off } = plan;
+    // The one that comes off, and where the tool is, as they are told, so that the engine takes no other.
+    await send({ ...(off ? { swap: off.kind } : {}), ...(source.from === 'store' ? { store: source.store } : source.from === 'ground' ? { stack: source.stack.id } : {}) });
+    applyEquip(carry.stores, carry.stacks, mine, plan, tool);
+    const place = { arms: () => 'in your arms', ground: () => 'on the ground', store: () => `in ${('store' in source && storeCalled(carry.town.world.placed, source.store)) || 'your store'}` }[source.from]();
+    const cameOff = off ? ` The ${off.kind} is ${place} now.` : '';
+    return {
+      did: 'equipped' as const,
+      tool,
+      belt: beltTold(mine),
+      holding: mine.carrying ? shown(mine.carrying, args.contract) : null,
+      ...(off ? { off: shown(off, args.contract), from: source.from } : {}),
+      text: `The ${tool} is on your belt. ${toolGot(tool, 'belt')}${cameOff}`,
+    };
   },
 };
 

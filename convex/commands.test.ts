@@ -90,6 +90,7 @@ const counterOf = (whose: string): PlacedRow => ({ ...anvil(whose), id: 'counter
 const shelf = (whose: string, more: Partial<Shelf> = {}): Shelf => ({ counter: 'counter:10,4', who: { character: `human ${whose}`, name: whose }, wares: [], orders: [], waiting: [], ...more });
 const forSale = (kind: string, count: number, price: number) => ({ kind, price, items: [{ kind, count }] });
 const axe = (wear?: number) => ({ kind: 'wooden axe', count: 1, ...(wear ? { wear } : {}) });
+const HOE = { kind: 'wooden hoe', count: 1 };
 const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
 const STOCKED_PIT = { ...LIT, water: 3, holds: [{ kind: 'potato', count: 2 }, { kind: 'cooked fish', count: 1 }] };
 const BUILT_PIT: PlacedRow = { id: 'fire-pit:11,6', kind: 'fire pit', x: 11, y: 6, idleFor: 0, state: { burnsFor: 1_000_000 }, asOf: 0 };
@@ -269,7 +270,9 @@ type Case = [what: string, start: Start, input: Input, answer: string];
 const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   equip: [
     ['out of the arms', { players: { 'p:1': { carrying: axe(40), belt: [axe(10)] } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe' }], 'done'],
-    ['two hang there', { players: { 'p:1': { carrying: axe(40), belt: [axe(10), axe(20)] } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe' }], "Can't equip: beltFull"],
+    ['two others hang there', { players: { 'p:1': { carrying: axe(40), belt: [HOE, HOE] } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe' }], "Can't equip: beltFull"],
+    ['in place of one that is named', { players: { 'p:1': { carrying: axe(40), belt: [HOE, HOE] } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe', swap: 'wooden hoe' }], 'done'],
+    ['in place of one that does not hang there', { players: { 'p:1': { carrying: axe(40), belt: [HOE] } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe', swap: 'mallet' }], "Can't equip: notWorn"],
     ['not carried', { players: { 'p:1': { carrying: bread(2) } } }, ['equip', { playerId: 'p:1', tool: 'wooden axe' }], "Can't equip: notHeld"],
   ],
   unequip: [
@@ -1003,7 +1006,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           withdraw: () => ({ store: 'chest', kind: pick(KINDS), ...count }),
           grab: () => ({ ...(random(4) ? (random(3) ? { kind: pick([...KINDS, 'water']) } : {}) : pick(PUT_IN)), ...count }),
           drop: () => (random(4) ? count : { tool: pick(TOOLS) }),
-          equip: () => ({ tool: pick(TOOLS) }),
+          equip: () => ({ tool: pick(TOOLS), ...(random(2) ? { swap: pick(TOOLS) } : {}), ...pick([{}, { store: 'chest' }, { stack: 'stack:10,5' }]) }),
           unequip: () => ({ tool: pick(TOOLS) }),
           make: () => ({ food: pick([...TOOLS, 'mallet']), ...count, ...mood }),
           saw: () => ({ food: 'plank', ...count, ...mood }),

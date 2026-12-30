@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.46.5';
+export const SERVER_VERSION = '0.47.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -174,7 +174,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.34 adds plans (town-w80.8): `commitPlan` (a commitment with steps, or for a step of another's plan; or more steps for one), `closeStep`, `pinPlan` and
 // `plan`; on each of `commitments` that are shown, `for`, `done`, `of`, `stepsText`, `steps` and `lines`; `steps` on a recalled commitment; the event kind
 // `plan`, with `text`; the board's section `plans`; and `plans` in what is `known` of the board.
-export const SERVED_CONTRACTS = ['0.4.34', '0.3.0', '0.2.1'];
+// 0.4.35 adds swapping a tool on the belt (town-p59.25): `swap` of `equip`, the tool that comes off, and `off` and `from` in its answer; `equip <tool> --swap <tool>`
+// among the `actions` of a tool in the arms or on the ground, and `actions` on the tools that `store` lists. `equip` takes the tool out of a store or off the ground in
+// reach too, and takes one for the same job off a full belt, for every CLI that has tools.
+export const SERVED_CONTRACTS = ['0.4.35', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -257,6 +260,8 @@ export const NEWS_CONTRACT = '0.4.32';
 export const FEWER_REQUESTS_CONTRACT = '0.4.33';
 /** The contract that adds plans: commitments with steps (town-w80.8). */
 export const PLANS_CONTRACT = '0.4.34';
+/** The contract that adds swapping a tool on the belt for another (town-p59.25). */
+export const SWAP_CONTRACT = '0.4.35';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

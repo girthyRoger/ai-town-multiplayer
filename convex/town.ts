@@ -236,7 +236,8 @@ import {
   traded,
 } from './aiTown/trades';
 import { Keeping, countHeld } from './aiTown/belongings';
-import { beltTold, planEquip, planUnequip } from './aiTown/belt';
+import { beltTold, planUnequip } from './aiTown/belt';
+import { waysToEquip } from './aiTown/equip';
 import { toolDoes, toolEffect, toolGot } from './aiTown/toolWords';
 import type { Taking } from './aiTown/belt';
 import { shelterTold } from './aiTown/bookOf';
@@ -312,6 +313,7 @@ import {
   PRACTICE_CONTRACT,
   REST_CONTRACT,
   SMITHY_CONTRACT,
+  SWAP_CONTRACT,
   TOOLS_CONTRACT,
   contractLine,
   knows,
@@ -1451,6 +1453,7 @@ export const grab = mutation({
         const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
         throw new ConvexError(pointing(args.contract, why, inView.find((t) => (kind ? t.kind === kind || tableFood(carry.states, t).some((f) => f.kind === kind) : isStackKind(t.kind) && known(t.kind) && t.kind !== WATER))));
       }
+      if (plan.reason === 'beltFull' && kind) throw new ConvexError(`${why}${toolsApi.swapHint(mine, kind, { arms: false, near: [], stores: carry.stores, stacks }, args.contract)}`);
       throw new ConvexError(plan.reason === 'otherKind' ? `${why} ${dropHint(plan.holding)}` : why);
     }
     await keepWorldAlive(ctx, worldStatus);
@@ -1582,7 +1585,14 @@ export const store = query({
     const [near] = storesInReach(map?.things ?? [], carry.town.world.placed, mine);
     if (!near) refuseNoStoreInReach(args.contract, world, me, map, carry);
     await carry.readStores([near]);
-    return { kind: kindName(args.contract, storeKind(near)), ...notTheirOwn(carry, near, args.contract), items: storeView(carry.stores, near, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind)) };
+    // The ways to hang a tool there on my belt (town-p59.25), to a CLI that has them.
+    const hangs = (kind: string) => (isTool(kind) && knows(args.contract, SWAP_CONTRACT) ? waysToEquip(mine, kind, { arms: false, near: [near], stores: carry.stores, stacks: [] }) : []);
+    const items = storeView(carry.stores, near, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind));
+    return {
+      kind: kindName(args.contract, storeKind(near)),
+      ...notTheirOwn(carry, near, args.contract),
+      items: items.map((i) => { const actions = i.count ? hangs(i.kind) : []; return actions.length ? { ...i, actions } : i; }),
+    };
   },
 });
 
@@ -1650,7 +1660,8 @@ export const withdraw = mutation({
     const plan = planWithdraw(near, carry.stores, mine, kind, count);
     if (!plan.ok) {
       if (plan.reason === 'noStore') refuseNoStoreInReach(args.contract, world, me, map, carry);
-      throw new ConvexError(withdrawRefusal(plan, kind, 'store' in plan ? storeCalled(carry.town.world.placed, plan.store) : undefined));
+      const hint = plan.reason === 'beltFull' ? toolsApi.swapHint(mine, kind, { arms: false, near, stores: carry.stores, stacks: [] }, args.contract) : '';
+      throw new ConvexError(`${withdrawRefusal(plan, kind, 'store' in plan ? storeCalled(carry.town.world.placed, plan.store) : undefined)}${hint}`);
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'withdraw', { playerId: me.id, store: plan.store, kind, ...(count === undefined ? {} : { count }), answered: answered(mine, kind, plan.taken) });
@@ -2999,10 +3010,11 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const carrying = carry?.carrierOf(me.id)?.carrying;
   if (!carrying) return {};
   const canEat = isFood(carrying.kind) && !outCold(me) && !isMeeting(world, me);
-  const canHang = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) && planEquip(carry!.carrierOf(me.id)!, carrying.kind).ok;
+  // One that wants a flag is for a CLI that has it.
+  const hangs = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) ? waysToEquip(carry!.carrierOf(me.id)!, carrying.kind, { arms: true, near: [], stores: carry!.stores, stacks: [] }).filter((way) => !way.includes('--') || knows(contract, SWAP_CONTRACT)) : [];
   const canGut = knows(contract, SMITHY_CONTRACT) && !outCold(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
   const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world, carry!.carrierOf(me.id)!).ok;
-  const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : []), ...(carry && planPour(carry.town, me.id).ok ? ['pour tea'] : [])];
+  const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...hangs, ...(canGut ? ['gut'] : []), ...(carry && planPour(carry.town, me.id).ok ? ['pour tea'] : [])];
   return { carrying: { ...shown(carrying, contract), ...(isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) ? { does: toolDoes(carrying.kind) } : {}), ...(actions.length ? { actions } : {}) } };
 }
 
