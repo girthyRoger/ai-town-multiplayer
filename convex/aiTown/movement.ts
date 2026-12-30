@@ -35,6 +35,9 @@ export function giveUpWalk(player: Player, now: number, reason: 'blocked') {
   }
 }
 
+// Where those of `players` are who can be in someone's way: not those in a doorway, who are walked through.
+const inTheWay = (map: WorldMap, players: Player[]) => players.map((p) => p.position).filter((position) => !map.isInDoorway(position));
+
 // The cell nearest to `from`, on foot past `others`, that `wanted` takes, and the steps to it.
 function nearestCell(map: WorldMap, from: Point, others: Point[], wanted: (cell: Point) => boolean) {
   // From between two cells: either, if nobody keeps them off it.
@@ -141,7 +144,7 @@ export function passWalkers(
   const roomToPass = round <= straight.length + NARROW_WAY.sidestep;
   const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
   const ahead = others.flatMap((other) => {
-    const at = other.pathfinding ? meets(straight.path, other.position) : null;
+    const at = other.pathfinding && !game.worldMap.isInDoorway(other.position) ? meets(straight.path, other.position) : null;
     return at !== null && at <= NARROW_WAY.ahead ? [{ other, at, theirs: routePastWalkers(game, now, other)?.path }] : [];
   });
   const answer = (next: 'wait' | Route | null) => ({ next, ahead: ahead.map(({ other }) => other) });
@@ -163,8 +166,8 @@ export function passWalkers(
     return answer(ahead.some(({ other }) => other.pathfinding!.state.kind === 'moving') ? straight : null);
   }
   const offWay = (from: Player, ways: Path[]) => {
-    const past = [...game.world.players.values()].filter((p) => p.id !== from.id).map((p) => p.position);
-    return nearestCell(game.worldMap, from.position, past, (cell) => ways.every((way) => meets(way, cell) === null));
+    const past = inTheWay(game.worldMap, [...game.world.players.values()].filter((p) => p.id !== from.id));
+    return nearestCell(game.worldMap, from.position, past, (cell) => game.worldMap.isInDoorway(cell) || ways.every((way) => meets(way, cell) === null));
   };
   const mine = offWay(player, opposed.map(({ theirs }) => theirs))?.steps ?? Infinity;
   const first = opposed.filter(({ other }) => {
@@ -180,6 +183,10 @@ export function passWalkers(
   const aside = offWay(player, first.map(({ theirs }) => theirs));
   if (round <= straight.length + 2 * (aside?.steps ?? Infinity)) {
     return answer(null);
+  }
+  // In a doorway they are out of the way where they are.
+  if (aside && pointsEqual(aside.cell, player.position)) {
+    return answer('wait');
   }
   return answer(aside && findRoute(game, now, player, aside.cell));
 }
@@ -254,7 +261,7 @@ export function findRoute(
   // Who is in the way.
   others = [...game.world.players.values()].filter((p) => p.id !== player.id),
 ): Route | null {
-  const otherPositions = others.map((p) => p.position);
+  const otherPositions = inTheWay(game.worldMap, others);
   const minDistances: PathCandidate[][] = [];
   const explore = (current: PathCandidate): Array<PathCandidate> => {
     const { x, y } = current.position;
@@ -363,6 +370,13 @@ export function findRoute(
   return { path: compressPath(densePath), length, newDestination };
 }
 
+/** What keeps a walker from being at `pos` on their way: as `blocked`, but for whoever is in a doorway. */
+export function blockedOnWalk(game: Game, pos: Point, walker: Player) {
+  const others = [...game.world.players.values()].filter((p) => p.id !== walker.id);
+  return blockedWithPositions(pos, inTheWay(game.worldMap, others), game.worldMap);
+}
+
+/** What keeps someone from being put, or sent to stand, at `pos`: anyone who is there, in a doorway too. */
 export function blocked(game: Game, now: number, pos: Point, playerId?: GameId<'players'>) {
   const otherPositions = [...game.world.players.values()]
     .filter((p) => p.id !== playerId)

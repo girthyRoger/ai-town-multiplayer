@@ -31,7 +31,7 @@ import { mealAtTable } from './tableMeals';
 import {
   stopPlayer,
   routeRound,
-  blocked,
+  blockedOnWalk,
   movePlayer,
   giveUpWalk,
   stepsIgnoringPlayers,
@@ -1490,7 +1490,7 @@ export class Player {
       return;
     }
     const { position, facing, velocity } = candidate;
-    const collisionReason = blocked(game, now, position, this.id);
+    const collisionReason = blockedOnWalk(game, position, this);
     if (collisionReason !== null) {
       console.warn(`Stopping path for ${this.id}, looking again shortly: ${collisionReason}`);
       this.lookAgain(now);
@@ -1765,7 +1765,9 @@ function goThrough(game: Game, now: number, id: string, kind: typeof DOOR | type
   const near = kind === STAIRS && nearestWalkable(game.worldMap, { x: tx, y: ty }, others.map((p) => p.position), through.leads);
   const to = near
     ? (isFree(near) ? near : undefined)
-    : [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dy]) => ({ x: tx + dx, y: ty + dy })).find(isFree);
+    : [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dy]) => ({ x: tx + dx, y: ty + dy })).find(isFree) ??
+      // Into a room there is always a way: those in its doorway are walked through.
+      (through.leads !== undefined ? { x: tx, y: ty } : undefined);
   if (!to) {
     throw new Error(kind === DOOR ? `The doorway is crowded` : `The other floor is crowded`);
   }
