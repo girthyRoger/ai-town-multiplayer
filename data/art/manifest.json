@@ -1035,7 +1035,9 @@
       "iron-bed-carried": "iron-bed-carried-16x16.png",
       "cushioned-chair-carried": "cushioned-chair-carried-16x16.png",
       "stairs-up": "stairs-up-16x32.png",
-      "stairs-down": "stairs-down-16x32.png"
+      "stairs-down": "stairs-down-16x32.png",
+      "book-woodcutting": "book-woodcutting-16x16.png",
+      "book-baking": "book-baking-16x16.png"
     },
     "portraits": {
       "size": 64,

@@ -91,12 +91,12 @@ test('what is roasted is not made at it: that is said, of what is named and of w
   await t.patch({ carrying: { kind: 'raw fish', count: 2 } });
   expect(await t.refused(NEW)(cook)).toBe(other('raw fish'));
   const empty = await kitchen({ stove: LIT });
-  expect(await empty.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this stove, and not in your arms. Your copy of \"The Hearth and Oven Cookbook\" (cooking) says what can be cooked, and of what: it is read at the bookshelf in the public house.");
-  expect(await empty.refused(NEW)(cook, { food: 'fish stew' })).toBe('What is in this stove does not make fish stew. Your copy of "The Hearth and Oven Cookbook" (cooking) says what to make fish stews of: it is read at the bookshelf in the public house.');
+  expect(await empty.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this stove, and not in your arms. Your copy of \"The Hearth Cookbook\" (cooking) says what can be cooked, and of what: it is read at the bookshelf in the public house.");
+  expect(await empty.refused(NEW)(cook, { food: 'fish stew' })).toBe('What is in this stove does not make fish stew. Your copy of "The Hearth Cookbook" (cooking) says what to make fish stews of: it is read at the bookshelf in the public house.');
   // And the other way round.
   const pit = await kitchen({ stove: LIT, as: 'fire pit' });
   expect(await pit.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("You can't cook pumpkin soup at this campfire: it wants another fire.");
-  expect(await pit.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this campfire, and not in your arms. Your copy of \"The Hearth and Oven Cookbook\" (cooking) says what can be cooked, and of what: it is read at the bookshelf in the public house.");
+  expect(await pit.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this campfire, and not in your arms. Your copy of \"The Hearth Cookbook\" (cooking) says what can be cooked, and of what: it is read at the bookshelf in the public house.");
   const away = await kitchen({ far: true });
   expect(await away.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("There's no stove within reach. Nearest: a stove at 4: 79-80 (rows y: columns x).");
 });
@@ -183,9 +183,9 @@ describe('a CLI from before it', () => {
     const t = await kitchen();
     await t.patch({ position: { x: 82, y: 5 } });
     const book = (contract: string) => t.on(contract)(read, { book: 'cooking' }).then((r: any) => JSON.stringify(r));
-    expect(await book(NEW)).toMatch(/"At a lit stove","lines":\[[^\]]*"Pumpkin soup: /);
+    expect(await book(NEW)).toMatch(/"Pumpkin soup, at a lit stove: /);
     expect(await book(NEW)).not.toMatch(/fire pit/);
-    expect(await book(OLD)).toMatch(/"At a lit fire pit","lines":\[[^\]]*"Pumpkin soup: /);
+    expect(await book(OLD)).toMatch(/"Pumpkin soup, at a lit fire pit: /);
     expect(await book(OLD)).not.toMatch(/stove/);
   });
 });
