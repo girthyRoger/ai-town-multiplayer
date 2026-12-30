@@ -1,6 +1,6 @@
 import { Infer, ObjectType, v } from 'convex/values';
 import type { Point } from '../util/types';
-import { ThingDef, ThingState, thingDef } from './things';
+import { DOOR, ThingDef, ThingState, thingDef } from './things';
 import { treesInTheWay } from './gap';
 import { mapNow } from './mapNow';
 import type { Placed } from './placed';
@@ -93,6 +93,12 @@ export class WorldMap {
   /** Whether a thing, by its id, stands in a room, where food keeps longer (stacks.ts). */
   readonly isIndoors = (id: string) => this.inRooms.has(id);
   private inRooms: ReadonlySet<string> = new Set();
+  /**
+   * Whether someone at a spot is in the doorway of a room: on the way out, or on the cell just inside it. All who come and go
+   * pass there, so whoever is there is in nobody's way (movement.ts).
+   */
+  readonly isInDoorway = ({ x, y }: Point) => this.doorways.has(`${Math.round(x)},${Math.round(y)}`);
+  private doorways: ReadonlySet<string> = new Set();
 
   constructor(serialized: SerializedWorldMap) {
     this.committed = serialized;
@@ -117,6 +123,8 @@ export class WorldMap {
     Object.assign(this, { width, bgTiles, objectTiles, places, things, areas });
     this.heldTrees = treesInTheWay(this.committed.things ?? [], placed);
     this.inRooms = new Set(things.filter((t) => t.area !== undefined).map((t) => t.id));
+    const doors = things.filter((t) => t.kind === DOOR);
+    this.doorways = new Set(doors.flatMap((t) => [...(t.area !== undefined ? t.cells : []), ...(t.leads !== undefined && t.to ? [t.to] : [])]).map(String));
   }
 
   serialize(): SerializedWorldMap {
