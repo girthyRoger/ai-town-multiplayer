@@ -280,14 +280,9 @@ test('every book has one layout, and the work in things comes of the game\'s num
   for (const book of ALL) expect(wholeText(book)).not.toMatch(/quickest|two thirds/);
 });
 
-test('no book tells a price of the stand, nor a hard winter before there is one', () => {
-  for (const book of ALL) expect(wholeText(book)).not.toMatch(/\d+ coins?\b|winter/);
-  try {
-    NUMBERS.winter = () => true;
-    expect(ALL.filter((book) => /hard winter/.test(wholeText(book)))).toEqual(['fishing', 'farming', 'woodcutting', 'cooking']);
-  } finally {
-    delete NUMBERS.winter;
-  }
+test('no book tells a price of the stand; and what a hard winter stops is in the books of the trades it touches (town-eno.39)', () => {
+  for (const book of ALL) expect(wholeText(book)).not.toMatch(/\d+ coins?\b/);
+  expect(ALL.filter((book) => /hard winter/.test(wholeText(book)))).toEqual(['fishing', 'farming', 'woodcutting', 'cooking']);
 });
 
 test('whoever bought a book before a part of it became another has that one too, and who buys it now has not', () => {

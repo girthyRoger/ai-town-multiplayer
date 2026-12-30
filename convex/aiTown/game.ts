@@ -72,7 +72,9 @@ import { standsAt } from './merchant';
 import { tickMerchant } from './merchantVisit';
 import { Practice, practiceValidator } from './practice';
 import { newDay } from './morning';
-import { stockOf } from './winter';
+import { Gone, goneValidator, stockOf } from './winter';
+import { settleWinter, tickCold } from './winterWork';
+import { isCold } from './cold';
 import { PhaseId, timeOfDay } from './clock';
 import { moodValidator } from './mood';
 import { COUNTERS, ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
@@ -118,7 +120,7 @@ const gameStateDiff = v.object({
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
   // Coins, good time, trade, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()), practice: v.optional(practiceValidator), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), goodTime: v.optional(v.number()), practice: v.optional(practiceValidator), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator), gone: v.optional(goneValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -204,7 +206,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; goodTime?: number; practice?: Practice; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  keptCoins: Array<{ character: string; coins: number; goodTime?: number; practice?: Practice; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator>; gone?: Gone }> = [];
   /** Who has died since the last save (engine ids). */
   died = new Set<string>();
 
@@ -215,6 +217,8 @@ export class Game extends AbstractGame {
   // The time of the last tick simulated, so needs run down by game time (town-3xm.1). It starts at
   // the engine's clock, which a restart moves to the present: time while stopped never counts.
   lastTick?: number;
+  // The game time for which nobody's warmth has been worked out yet (winterWork.ts).
+  coldFor = 0;
 
   constructor(
     engine: Doc<'engines'>,
@@ -321,7 +325,7 @@ export class Game extends AbstractGame {
 
   /** The town writes up the board (board.ts): what those in the town hold now, saved with the step. */
   writeBoard(asOf: AsOf) {
-    this.boardWriting = { asOf, held: heldNow(this.world.players.values()), ...this.coinsWaiting(), ...(this.world.debts.length ? { debts: debtsUp(this.world.debts) } : {}), ...(this.world.jobs.length ? { jobs: jobsUp(this.world) } : {}), ...(this.world.winterComing ? { stock: stockOf({ ...this.world, players: this.world.players.values() }) } : {}) };
+    this.boardWriting = { asOf, held: heldNow(this.world.players.values()), ...this.coinsWaiting(), ...(this.world.debts.length ? { debts: debtsUp(this.world.debts) } : {}), ...(this.world.jobs.length ? { jobs: jobsUp(this.world) } : {}), ...(this.world.winterComing || this.world.winterDay !== undefined ? { stock: stockOf({ ...this.world, players: this.world.players.values() }) } : {}) };
   }
 
   /** The coins that wait now for those away (kept.ts), to be counted with theirs as the step is saved. */
@@ -368,10 +372,11 @@ export class Game extends AbstractGame {
     if (look) for (const { sleep } of players) if (sleep) sleep.toldToLook = true;
   }
 
-  /** Of the winter that the board announces, its day, for the morning's pointer to the board. */
-  winterTold(): { winter?: number } {
-    const { winterComing } = this.world;
-    return winterComing ? { winter: winterComing.day } : {};
+  /** Of the winter that the board announces, its day, or which of its days it is, for the morning's pointer to the board. */
+  winterTold(): { winter?: number; winterDay?: number } {
+    const { winterComing, winterDay, winter } = this.world;
+    // On its first morning they are told that it has come.
+    return winterComing ? { winter: winterComing.day } : winterDay !== undefined && isCold(winter) ? { winterDay } : {};
   }
 
   // Record an event for the players told (`to`); a player's own actions aren't news to them.
@@ -473,6 +478,8 @@ export class Game extends AbstractGame {
   tick(now: number) {
     const dt = this.lastTick === undefined ? 0 : Math.max(0, now - this.lastTick);
     this.lastTick = now;
+    settleWinter(this);
+    tickCold(this, dt);
     // Before anyone is removed for idling: when both have gone quiet, the one to move loses (town-7lw.2).
     tickDraughts(this, dt);
     for (const player of this.world.players.values()) {
@@ -649,6 +656,7 @@ export class Game extends AbstractGame {
             ...(player.energy ? { energy: player.energy } : {}),
             ...(player.mood ? { mood: player.mood } : {}),
             ...(player.health ? { health: player.health } : {}),
+            warmth: player.warmth,
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),
@@ -659,9 +667,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, goodTime, practice, books, belt, chapter, needs } of diff.keptCoins ?? []) {
+    for (const { character, coins, goodTime, practice, books, belt, chapter, needs, gone } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, goodTime, practice, chapter, belt, ...(books ? { books } : {}), ...needs });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, goodTime, practice, chapter, belt, ...(books ? { books } : {}), ...needs, ...(gone ? { gone, warmth: undefined } : {}) });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });

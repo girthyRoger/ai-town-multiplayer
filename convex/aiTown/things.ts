@@ -170,6 +170,8 @@ export const thingState = v.object({
   berries: v.optional(v.number()),
   // Game time left until a bare bush regrows.
   bareFor: v.optional(v.number()),
+  // It is bare for as long as a hard winter is on (cold.ts).
+  frozen: v.optional(v.literal(true)),
   // Units in a barrel or an oven (containers.ts).
   water: v.optional(v.number()),
   flour: v.optional(v.number()),
@@ -204,6 +206,7 @@ export function berriesOf(states: Map<string, ThingState>, id: string): number {
 
 /** Sets the berries left on a bush: picked or eaten bare, it regrows after REGROW_MS; a full one has no state. */
 export function setBerries(states: Map<string, ThingState>, id: string, left: number) {
+  if (states.get(id)?.frozen) return;
   if (left <= 1e-6) states.set(id, { id, berries: 0, bareFor: REGROW_MS });
   else if (left < BUSH_MEAL) states.set(id, { id, berries: left });
 }
@@ -422,6 +425,8 @@ export function thingsInView(opts: {
   bought?: Bought;
   // What characters have on counters (counters.ts); absent: nothing.
   counters?: Shelves;
+  // A hard winter is on (cold.ts): nobody fishes, sows or waters.
+  frozen?: boolean;
   // The visiting merchant (merchant.ts); absent: they are not there.
   merchant?: Merchant;
   // Whose what is let is, and what they pay to use it (rents.ts; absent: the town's, unpaid), and the coins they have for it.
@@ -514,9 +519,10 @@ export function thingsInView(opts: {
     } else if (thing.kind === FISHING_SPOT) {
       const fisher = opts.fisherOf?.(thing.id);
       own = {
-        state: fisher ? 'in use' : 'free',
+        state: opts.frozen ? 'frozen' : fisher ? 'in use' : 'free',
+        ...(opts.frozen ? { text: 'The lake is frozen until the hard winter is over.' } : {}),
         ...(fisher ? { fisher: who(fisher) } : {}),
-        actions: free && planFish([thing], viewer, () => fisher).ok ? ['fish'] : [],
+        actions: free && !opts.frozen && planFish([thing], viewer, () => fisher).ok ? ['fish'] : [],
       };
     } else if (thing.kind === TREE) {
       const chopper = chopperOf(thing.id);
@@ -582,6 +588,7 @@ export function thingsInView(opts: {
       const eatenBy = who(eater);
       own = {
         state: berries ? 'berries' : 'bare',
+        ...(opts.states.get(thing.id)?.frozen ? { text: 'It has no berries until the hard winter is over.' } : {}),
         ...(eatenBy ? { eatenBy } : {}),
         actions: [
           ...(berries && (eater === undefined || eater === opts.meId) ? [opts.namesFood ? (picked ? 'eat berry bush' : 'eat berries') : 'eat'] : []),
@@ -637,9 +644,9 @@ export function thingsInView(opts: {
   // Each crop by name, as `bake` names foods; for an older CLI, whose crop is wheat, the verb alone.
   const asCommands = (action: string) => (action === 'plant' && knows(opts.contract, FIELDS_CONTRACT) ? plantActions(crops) : [action]);
   const work = free && Object.entries({
-    ...(opts.doing === 'planting' ? {} : { plant: planSow(soil, viewer, opts.mayWork) }),
+    ...(opts.doing === 'planting' || opts.frozen ? {} : { plant: planSow(soil, viewer, opts.mayWork) }),
     ...(opts.doing === 'harvesting' ? {} : { harvest: planReap(soil, viewer, opts.mayWork) }),
-    ...(opts.doing === 'watering' ? {} : { water: planWater(soil, viewer, opts.farmers ?? []) }),
+    ...(opts.doing === 'watering' || opts.frozen ? {} : { water: planWater(soil, viewer, opts.farmers ?? []) }),
   });
   for (const field of fieldsInView(soil, viewer)) {
     const { id, owner, plots } = field;

@@ -183,6 +183,7 @@ import { BUYERS, STAND, applySell, goodsBought, isBuyer, planSell } from './aiTo
 import { FISHING_SPOT, STUMP, TREE, hasFront, isAtWrongSide, isStoodOn, withinReach } from './aiTown/reach';
 import { energyState } from './aiTown/energy';
 import { freshHealth, healthState } from './aiTown/health';
+import { isCold, shelterOf, temperatureTold, warmthState } from './aiTown/cold';
 import { SavedMood, feelingsView, moodWord, usedTo, usedToText } from './aiTown/mood';
 import { DRAUGHTS_TABLE, SEATING_KINDS, chairsAt, freeChair, isSeating, keepsSeat, sittersAt } from './aiTown/seating';
 import { foodNear, foodText, tableFood } from './aiTown/tableFood';
@@ -347,6 +348,8 @@ import {
   myCoins,
   myCount,
   NOT_IN_TOWN,
+  goneFrom,
+  notInTown,
   outColdRefusal,
   pointing,
   queuedCommitment,
@@ -443,6 +446,8 @@ export const join = mutation({
     if (findMe(world, tokenDoc)) {
       throw new ConvexError('You are already in the town');
     }
+    const gone = goneFrom(tokenDoc, world);
+    if (gone) throw new ConvexError(gone);
     if (args.persona !== undefined && args.persona.length > MAX_PERSONA_LENGTH) {
       throw new ConvexError(`Persona must be at most ${MAX_PERSONA_LENGTH} characters`);
     }
@@ -502,7 +507,7 @@ export const join = mutation({
       // And mood (town-eno.1), for a CLI that knows about it; a character new to it starts neutral.
       ...(knows(args.contract, MOOD_CONTRACT) ? { moods: true, ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}) } : {}),
       // And health (town-0jt.1), for a CLI that knows about it; a character new to it is in full health.
-      ...(knows(args.contract, HEALTH_CONTRACT) ? { health: tokenDoc.health ?? freshHealth() } : {}),
+      ...(knows(args.contract, HEALTH_CONTRACT) ? { health: tokenDoc.health ?? freshHealth(), ...(tokenDoc.warmth ? { warmth: tokenDoc.warmth } : {}) } : {}),
       // And their coins (town-3fb.2), kept whatever their CLI knows; a new character has none.
       ...(tokenDoc.coins ? { coins: tokenDoc.coins } : {}),
       // And their good time (town-3fb.17), of a chapter in which good days counted.
@@ -527,9 +532,9 @@ export const join = mutation({
 });
 
 /** What `look <thing>` asks for. `from`: who asks and what they see; absent: they are not in the town, or their CLI is older. */
-function allAbout(query: string, contract: string | undefined, from: Omit<Asked, 'known' | 'effect'> | undefined, chapter: Chapter): About {
+function allAbout(query: string, contract: string | undefined, from: Omit<Asked, 'known' | 'effect'> | undefined, chapter: Chapter, gone?: string): About {
   if (!knowsGround(contract)) throw new ConvexError('Looking at one thing needs a newer town CLI. Update the town CLI.');
-  if (!from) throw new ConvexError(NOT_IN_TOWN);
+  if (!from) throw new ConvexError(gone ?? NOT_IN_TOWN);
   const { me, map } = from;
   const known = placesNamed(me, map.places ?? [], { width: map.townWidth ?? map.width, height: map.height });
   const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract, from.things, chapter) });
@@ -616,7 +621,7 @@ export const look = query({
     const withered = ground && waitingWithered(carry!.town.world.kept.get(me!.human!)?.news);
 
     const around = ground && surroundings(ground);
-    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, ...(withered ? { withered } : {}), tools: toolsOf(carry!.carrierOf(me!.id) ?? {}), things: thingsSeen(true), players: view.players }, loadChapter(world.chapter));
+    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, ...(withered ? { withered } : {}), tools: toolsOf(carry!.carrierOf(me!.id) ?? {}), things: thingsSeen(true), players: view.players }, loadChapter(world.chapter), goneFrom(tokenDoc, world));
 
     const lookFading =
       me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
@@ -766,6 +771,8 @@ export const look = query({
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // In a room (town-4rn.4): which building's; and where there are two floors, on which (town-1cf.1).
               ...(me.inside && !onStairs ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside), ...homeNow(me.inside, carry) } } : {}),
+              // How cold it is here, and outside, while a hard winter is on (cold.ts).
+              ...(isCold(world.winter) && lookMap && carry && knows(args.contract, HEALTH_CONTRACT) ? { temperature: temperatureTold(shelterOf(me, lookMap.things ?? [], carry.states), world.clock) } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
@@ -814,7 +821,7 @@ export const look = query({
                   }
                 : {}),
             }
-          : { moving: false }),
+          : { moving: false, ...(goneFrom(tokenDoc, world) ? { gone: goneFrom(tokenDoc, world) } : {}) }),
       },
       map: { width: mapwidth, height: mapheight },
       ...(knowsGround(args.contract) && carry ? { worldId: world._id, mine: mineTold({ soil: carry.soil, placed: carry.town.world.placed }, { human: tokenDoc._id }, places) } : {}),
@@ -907,6 +914,7 @@ export const character = query({
       description,
       timeInTown: Math.round((tokenDoc.timeInTown ?? 0) + thisVisit),
       inWorld: !!me,
+      ...(!me && goneFrom(tokenDoc, world) ? { gone: goneFrom(tokenDoc, world) } : {}),
       hunger: {
         ...hungerView(hunger, bandsOnly),
         ...(isFainted(hunger) && !bandsOnly ? { wakesIn: secondsUntilAwake(hunger) } : {}),
@@ -918,6 +926,8 @@ export const character = query({
       ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
       // Health (town-0jt.1), likewise.
       ...(knows(args.contract, HEALTH_CONTRACT) ? { health: health ? { state: healthState(health) } : null } : {}),
+      // And how warm they are, while a hard winter is on (cold.ts).
+      ...(me?.health && isCold(world.winter) && knows(args.contract, HEALTH_CONTRACT) ? { warmth: { state: warmthState(me.warmth) } } : {}),
       // Mood (town-eno.1), as a word, likewise.
       ...(knows(args.contract, MOOD_CONTRACT) ? { mood: mood ? { state: moodWord(mood) } : null } : {}),
       // What I feel and why, in words (town-eno.5): as in `look`, not during a conversation.
@@ -1561,7 +1571,7 @@ export const store = query({
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     assertNotPaused(worldStatus);
     const me = findMe(world, tokenDoc);
-    if (!me) throw new ConvexError(NOT_IN_TOWN);
+    if (!me) throw notInTown(tokenDoc, world);
     refuseIfNoStore(args.contract);
     refuseIfFainted(me, 'look into your store', args.contract);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
@@ -1880,7 +1890,7 @@ export const read = mutation({
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     assertNotPaused(worldStatus);
     const me = findMe(world, tokenDoc);
-    if (!me) throw new ConvexError(NOT_IN_TOWN);
+    if (!me) throw notInTown(tokenDoc, world);
     if (!knows(args.contract, COINS_CONTRACT)) {
       throw new ConvexError('Reading needs a newer town CLI. Update the town CLI.');
     }
@@ -2768,6 +2778,8 @@ function wakeNeeds(me: WorldPlayer, talking: boolean, contract: string | undefin
   return {
     ...(!talking || hunger !== 'fine' ? { hunger } : {}),
     ...(health && (!talking || health !== 'healthy') ? { health } : {}),
+    // How warm they are is told like health, while it is cold (cold.ts).
+    ...(health && me.warmth && (!talking || warmthState(me.warmth) !== 'warm') ? { warmth: warmthState(me.warmth) } : {}),
     ...(social && (!talking || critical(social)) ? { social } : {}),
     ...(energy && (!talking || critical(energy)) ? { energy } : {}),
     ...(me.mood && !talking && knows(contract, MOOD_CONTRACT) ? { mood: moodWord(me.mood) } : {}),
@@ -3847,7 +3859,7 @@ export const leaveWorld = mutation({
     const { worldStatus, world } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
     if (!me) {
-      throw new ConvexError('You are not in the town');
+      throw new ConvexError(goneFrom(tokenDoc, world) ?? 'You are not in the town');
     }
     await keepWorldAlive(ctx, worldStatus);
     const left = await willDrop(ctx, worldStatus, world, me, args.contract);

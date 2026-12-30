@@ -13,6 +13,7 @@
 import { Infer, v } from 'convex/values';
 import type { Actor } from './actor';
 import { toolSpeed } from './belt';
+import { coldTakes } from './cold';
 import { listNames } from './names';
 import type { Job } from './tools';
 import { Trade, WORKS, WorkKind } from './works';
@@ -68,9 +69,9 @@ export function nextMorning(practice: Practice, day: number): Practice {
   return { day, ...(trade ? { trade } : {}), days: [...practice.days.slice(1 - PRACTICE.days), {}] };
 }
 
-/** How many times as fast someone does some work as with bare hands and no trade. `job`: what a tool that makes it faster is for. */
-export const handSpeed = (who: Pick<Actor, 'belt' | 'practice'>, work: WorkKind, job?: Job): number =>
-  (job ? toolSpeed(who, job) : 1) * (who.practice?.trade === WORKS[work].trade ? TRADE_SPEED : 1);
+/** How many times as fast someone does some work as with bare hands, no trade and no cold. `job`: what a tool that makes it faster is for. */
+export const handSpeed = (who: Pick<Actor, 'belt' | 'practice' | 'warmth'>, work: WorkKind, job?: Job): number =>
+  ((job ? toolSpeed(who, job) : 1) * (who.practice?.trade === WORKS[work].trade ? TRADE_SPEED : 1)) / coldTakes(who.warmth);
 
 // ---------------------------------------------------------------------------
 // Words

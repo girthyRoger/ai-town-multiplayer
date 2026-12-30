@@ -36,8 +36,9 @@ import { tickFires } from './fires';
 import { tickRocks } from './mining';
 import { tickTrees } from './trees';
 import { heldIn, tickHeld } from './containers';
-import { Winter, stillToCome, winterValidator } from './winter';
-import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
+import { Winter, dayOfWinter, stillToCome, winterValidator } from './winter';
+import { Clock, PhaseId, advance, clockValidator, newClock, soilTime, timeOfDay } from './clock';
+import { isCold } from './cold';
 
 export const historicalLocations = v.array(
   v.object({
@@ -155,7 +156,7 @@ export class World {
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
     this.merchant = serialized.merchant && structuredClone(serialized.merchant);
-    this.winter = serialized.winter && { ...serialized.winter };
+    this.winter = serialized.winter && structuredClone(serialized.winter);
 
     if (historicalLocations) {
       this.historicalLocations = new Map();
@@ -198,12 +199,15 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (soil.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores and in what it is made in too,
+  // Bare soil counts down to being grass again, and crops grow (soil.ts), but not while the ground is frozen (cold.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores and in what it is made in too,
   // and as the town keeps it. Felled trees grow back (trees.ts). What players put up and nobody cared for goes
   // (building.ts). `heldTrees`: those that do not grow back now, and `isIndoors`: which things are in a room (`WorldMap`). It answers what has spoiled of what is kept, which trees are trees again, what goes, and whose crops withered.
   tickThings(dt: number, heldTrees: ReadonlySet<string> = new Set(), isIndoors = (id: string) => this.placed.get(id)?.area !== undefined): Array<KeptHappened | ForestHappened | PlacedHappened | WitheredHappened> {
+    const frozen = isCold(this.winter);
     for (const [id, state] of this.things) {
-      if (state.bareFor === undefined) continue;
+      // Bare all winter, and full again after it.
+      if (state.frozen && !frozen) this.things.delete(id);
+      if (state.bareFor === undefined || state.frozen) continue;
       state.bareFor -= dt;
       if (state.bareFor <= 0) this.things.delete(id);
     }
@@ -214,16 +218,25 @@ export class World {
     const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p) || (isSpent(this, p) && !this.sleeperIn(bedOfStraw(p)))).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt, heldTrees);
     tickRocks(this.things, dt);
-    const withered = tickSoil(this.soil, dt);
+    if (frozen && dt) this.clock.still = (this.clock.still ?? 0) + dt;
+    const withered = frozen ? [] : tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);
     tickShelves(this.counters, dt);
     return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...lapsed, ...withered, ...tickKept(this.kept, dt)];
   }
 
+  /** The day of the chapter running. */
+  private get today() {
+    return this.chapterNow.state === 'running' ? dayOf(this.chapterNow, this.clock) : undefined;
+  }
   /** The winter announced, while it is still to come. */
   get winterComing(): Winter | undefined {
-    return stillToCome(this.winter, this.chapterNow.state === 'running' ? dayOf(this.chapterNow, this.clock) : undefined);
+    return stillToCome(this.winter, this.today);
+  }
+  /** Which day of the winter announced it is by the clock; undefined: none of it (yet). Whether it is on: `isCold`, cold.ts. */
+  get winterDay(): number | undefined {
+    return dayOfWinter(this.winter, this.today);
   }
 
   /** The chapter as it is stored. To ask what it is, `chapterNow`. */
@@ -253,7 +266,7 @@ export class World {
   rows(): Rows {
     const { time } = this.clock;
     const inPlaced = [...this.stores.values()].filter((s) => this.placed.has(s.store));
-    return { placed: pack(this.placed, this.things, time), soil: blocksOf(this.soil.values(), time), stored: storedRows(inPlaced, time), counters: counterRows(this.counters, time) };
+    return { placed: pack(this.placed, this.things, time), soil: blocksOf(this.soil.values(), soilTime(this.clock)), stored: storedRows(inPlaced, time), counters: counterRows(this.counters, time) };
   }
 
   /** The world document: all but `rows`. */
@@ -289,7 +302,7 @@ export class World {
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
       ...(chapter ? { chapter } : {}),
       ...(this.merchant ? { merchant: structuredClone(this.merchant) } : {}),
-      ...(this.winter ? { winter: { ...this.winter } } : {}),
+      ...(this.winter ? { winter: structuredClone(this.winter) } : {}),
       clock: this.clock,
     };
   }

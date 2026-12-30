@@ -5,7 +5,7 @@ import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { announceWinter, callOffWinter, setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setStandard, setSoil, setTree, startOver, startedOver } from './testing';
+import { announceWinter, callOffWinter, letBack, setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setStandard, setSoil, setTree, startOver, startedOver } from './testing';
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
@@ -3040,14 +3040,68 @@ describe('the board (town-3fb.6)', () => {
     expect((await first()).text).toBe('A hard winter comes on day 55, and lasts 14 days. A lean-to will not be warm enough. It was first announced for day 45.');
     await t.host(announceWinter, { day: 45, people: 6 });
     expect((await first()).text).not.toContain('first announced');
-    // On its day it is gone.
-    await chapterDay(44);
-    expect([(await first()).kind, await pointer()]).toEqual(['goal', "It is morning. The notice board says what this chapter's goal is. Knowledge is power, and books hold knowledge."]);
-    expect(t.rows('boards')[0]).not.toHaveProperty('stock');
-    await t.host(announceWinter, { day: 60, people: 6 });
-    expect((await first()).day).toBe(60);
     await t.host(callOffWinter);
     expect((await first()).kind).toBe('goal');
+  });
+
+  test('while a winter is on, the board says how long and what is left, they are told how cold it is, and nothing can be worked at that the frost stops', async () => {
+    const t = await board();
+    const current = t.on(HOMES_CONTRACT);
+    const first = async () => (await current('Tess', read)).sections[0];
+    const morning = async (day: number) => (await t.host(setChapterDay, { day }), await t.db.patch(t.worldId, { clock: { time: (await t.db.get(t.worldId)).clock.time + 0.8 * DAY_MS } }), await t.host(startDay), await t.engineRun(), (await t.heard('Tess', HOMES_CONTRACT)).events);
+    await t.host(startChapter);
+    // Their CLI knows of health from now on.
+    await t.heard('Tess', HOMES_CONTRACT);
+    await t.host(announceWinter, { day: 45, people: 2 });
+    expect([(await current('Tess', look)).me.temperature, (await current('Tess', character)).warmth]).toEqual([undefined, undefined]);
+    expect((await morning(44)).map((e: any) => e.text)).toContain('The hard winter has come, and lasts 14 days. Out in the open it is 0 °C by day and -15 °C at night. The ground and the lake are frozen, nothing grows, and the berry bushes are bare.');
+    expect(await first()).toEqual({
+      kind: 'winter',
+      text: 'The hard winter: day 1 of 14. It ends on the morning of day 59.',
+      lines: [
+        'While it lasts nothing grows and nothing can be sown, the lake is frozen and nobody can fish, and the berry bushes are bare. Ripe crops can still be harvested, and trees felled.',
+        'The cold can kill, and so can hunger. Whoever dies in the winter is gone until the next chapter.',
+        'The town has, as of this morning: 0 food, 0 firewood, 0 warm beds.',
+        '2 people need, for the days left with today: 50 food, 90 firewood, a warm bed each.',
+        'Food counts meals, and wheat, flour, potatoes, pumpkins and fish as one meal each.',
+      ],
+      day: 45,
+      stock: { food: 0, wood: 0, warmBeds: 0 },
+    });
+    const me = (await current('Tess', look)).me;
+    expect([me.temperature, me.needs.warmth, (await current('Tess', character)).warmth]).toEqual([{ here: 0, outside: 0, text: 'It is 0 °C here, out in the open.' }, 'warm', { state: 'warm' }]);
+    await expect(current('Tess', till)).rejects.toThrow('The ground is frozen: nothing can be tilled until the hard winter is over.');
+    expect((await morning(47)).find((e: any) => e.kind === 'timeOfDay').text).toBe("It is morning. The notice board says what this chapter's goal is. It is day 4 of the hard winter, which lasts 14 days. The notice board says what the town has left for it. Knowledge is power, and books hold knowledge.");
+  });
+
+  test('whoever died in a winter is told so whatever they try, and can come back in the next chapter, or when a host lets them; the board says who died', async () => {
+    const t = await board();
+    const current = t.on(HOMES_CONTRACT);
+    await t.host(startChapter);
+    for (const name of ['Tess', 'Theo']) await t.heard(name, HOMES_CONTRACT);
+    await t.host(announceWinter, { day: 2, people: 2 });
+    await t.morning();
+    await t.patchPlayer('Tess', { warmth: { value: 0, level: 2 }, health: { value: 1e-5, level: 2 } });
+    await elapse(t, 1000);
+    const gone = 'You died in the hard winter, on day 2, of the cold. You can come back to the town when the next chapter starts.';
+    expect([(await current('Tess', look)).me, (await current('Tess', character)).gone]).toEqual([expect.objectContaining({ inWorld: false, gone }), gone]);
+    await expect(current('Tess', join)).rejects.toThrow(gone);
+    await expect(current('Tess', read)).rejects.toThrow(gone);
+    await expect(current('Tess', till)).rejects.toThrow(gone);
+    const sections = async () => (await current('Theo', read)).sections;
+    expect((await sections())[0].lines.at(-1)).toBe('Died in the winter: Tess, on day 2, of the cold.');
+    expect((await sections()).find((s: any) => s.kind === 'standings').lines.join()).toContain('(died in the winter)');
+    await t.host(letBack, { name: 'Tess' });
+    await current('Tess', join);
+    await t.engineRun();
+    await t.patchPlayer('Tess', { warmth: { value: 0, level: 2 }, health: { value: 1e-5, level: 2 } });
+    await elapse(t, 1000);
+    await expect(current('Tess', join)).rejects.toThrow(gone);
+    await t.host(callOffWinter);
+    await t.host(endChapter);
+    await expect(current('Tess', join)).rejects.toThrow(gone);
+    await t.host(startChapter);
+    await current('Tess', join);
   });
 
   test("reading, and a new day's writing, tell nobody anything, and nobody else's coins are told anywhere else (criteria 10, 13)", async () => {

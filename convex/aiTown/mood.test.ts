@@ -146,6 +146,8 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
       // -25 before a fire could make up for some of it (town-b4k.12).
       ['sleptOnGround', 'slept on the ground', -20, 1],
       ['malnourished', 'malnourished', -25, 'starving'],
+      ['freezing', 'freezing', -25, 'freezing'],
+      ['cold', 'cold', -15, 'cold'],
       ['veryLonely', 'very lonely', -25, 'very lonely'],
       ['lonely', 'lonely', -15, 'lonely'],
       ['goodTalk', 'had a good talk', 5, 0.25],
@@ -709,6 +711,8 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     expect(worded.map((kind) => feelingView({ kind, who: { key: 'c:2', name: 'Sorrel' }, with: ['Clover', 'Rowan'] }))).toEqual([
       { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood somewhat', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood somewhat, for about a day.' },
       { id: 'malnourished', cause: 'malnourished', effect: 'lowers your mood a lot', lasts: 'while you are starving', text: 'Malnourished: lowers your mood a lot, while you are starving.' },
+      { id: 'freezing', cause: 'freezing', effect: 'lowers your mood a lot', lasts: 'while you are freezing', text: 'Freezing: lowers your mood a lot, while you are freezing.' },
+      { id: 'cold', cause: 'cold', effect: 'lowers your mood somewhat', lasts: 'while you are cold', text: 'Cold: lowers your mood somewhat, while you are cold.' },
       { id: 'veryLonely', cause: 'very lonely', effect: 'lowers your mood a lot', lasts: 'while you are very lonely', text: 'Very lonely: lowers your mood a lot, while you are very lonely.' },
       { id: 'lonely', cause: 'lonely', effect: 'lowers your mood somewhat', lasts: 'while you are lonely', text: 'Lonely: lowers your mood somewhat, while you are lonely.' },
       { id: 'goodTalk', cause: 'had a good talk', effect: 'lifts your mood a little', lasts: 'for a few hours', text: 'Had a good talk: lifts your mood a little, for a few hours.' },
@@ -742,6 +746,8 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     expect(KINDS.map((k) => feelingText(k, 'Sorrel', ['Clover', 'Rowan']))).toEqual([
       'You slept on the ground: it lowers your mood somewhat.',
       'You are malnourished: it lowers your mood a lot.',
+      'You are freezing: it lowers your mood a lot.',
+      'You are cold: it lowers your mood somewhat.',
       'You are very lonely: it lowers your mood a lot.',
       'You are lonely: it lowers your mood somewhat.',
       'You had a good talk: it lifts your mood a little.',
@@ -908,7 +914,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   test('only a drop starting or the word going down wakes a waiting player, once for one cause (criterion 10)', async () => {
     const base = (d: EventData) => baseScore(d, { id: 'p:1', position: { x: 0, y: 0 } }, () => 0, () => undefined).base;
     const wakes = KINDS.filter((feeling) => base({ kind: 'feeling', playerId: 'p:1', feeling }) > SHIELDS.waiting);
-    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'veryLonely', 'lonely', 'lostAtDraughts']);
+    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'freezing', 'cold', 'veryLonely', 'lonely', 'lostAtDraughts']);
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely', noWorse: true })).toBe(0);
     // As much as a need getting worse, no more.
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely' })).toBe(base({ kind: 'social', playerId: 'p:1', state: 'lonely' }));

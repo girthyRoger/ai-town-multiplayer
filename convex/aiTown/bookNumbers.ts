@@ -44,8 +44,6 @@ export const NUMBERS: {
   /** By kind of rock: "copper rock". */
   rocks?: () => Record<string, Rock>;
   upkeep?: () => Upkeep;
-  /** Whether a hard winter stops fishing and all that grows, as it is built (town-eno.39). Absent: it does not yet, and no book says so. */
-  winter?: () => boolean;
 } = {
   raising: () => ({ pieceMs: PIECE_MS, pieceEnergy: PIECE_ENERGY, piecesOf, lapsesAfterMs: LAPSES_AFTER }),
   rocks: () => ROCKS,

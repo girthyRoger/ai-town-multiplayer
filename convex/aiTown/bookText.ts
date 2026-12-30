@@ -202,8 +202,6 @@ const forAnyone = (on: Reading, kind: string, count: number, trade: Trade) =>
 /** Of a full load of the arms. */
 const armfuls = (goods: string) => `Bulk and regular orders: arms carry ${goods}, so a full armful or a standing order saves walks and is a sure sale. It can go for less each.`;
 const armful = (kind: string) => told({ kind, count: stackLimit(kind) });
-/** What the winter stops, once it does (bookNumbers.ts). */
-const inWinter = (line: string) => (NUMBERS.winter?.() ? [line] : []);
 /** What mends equipment: "10 wood", or by kind where they differ. */
 function wearLine(who: string, kinds: string[]): string[] {
   const upkeep = NUMBERS.upkeep?.();
@@ -286,7 +284,7 @@ function fishing(on: Reading): BookSection[] {
     wants: [`A cook makes cooked fish of it, and fish stew. A baker makes fish tacos of cooked fish.`],
     work: [
       'Patience is most of it. Stand at a fishing spot with nothing in your arms but raw fish, and fish. A spot is for one at a time, and the water never runs out.',
-      ...inWinter('In a hard winter the lake freezes, and nobody can fish.'),
+      'In a hard winter the lake freezes, and nobody can fish.',
       'A cast is a fish caught, or a try that ends with none.',
       ...armsLine('fishing'),
       `Cooked, a fish is a meal: "${TITLES.cooking}" tells how, at ${fire}.`,
@@ -335,7 +333,7 @@ const farming = (on: Reading): BookSection[] => {
     ],
     work: [
       'Water makes a field. A crop grows only while it is watered: newly sown it waits for its first watering, and when a watering runs out it stands still. A ripe one needs none.',
-      ...inWinter('In a hard winter crops stop growing, watered or not.'),
+      'In a hard winter crops stop growing, watered or not.',
       'Only plain grass out in the town can be tilled.',
       'A whole box can be tilled in one go, and the rest is done a field at a time. What you till is yours to sow and harvest, and anyone may water it. A strip of grass one cell wide stays between one owner\'s field and another\'s.',
       `Soil never planted is grass again after ${timeText(SOIL_LASTS_MS)}, and soil that has given a crop ${timeText(FALLOW_LASTS_MS)} after the harvest.`,
@@ -372,7 +370,7 @@ function woodcutting(on: Reading): BookSection[] {
     ],
     work: [
       `The tree is back after ${timeText(TREE_REGROW_MS)}. It does not grow back while something is built on its ground or in the gap round it, and takes its full time once that is gone.`,
-      ...inWinter('In a hard winter trees can still be cut down, and every fire needs wood.'),
+      'In a hard winter trees can still be cut down, and every fire needs wood.',
       `Where a sawmill may stand is told in "${TITLES.building}".`,
       ...armsLine('woodcutting'),
     ],
@@ -421,7 +419,7 @@ function cooking(on: Reading): BookSection[] {
       ...(isTold(on, FIREPLACE) ? [`There is a ${STOVE} in ${PUBLIC_HOUSE}.`] : []),
       `Each fills you up, and lifts your spirits: ${listNames(made.map(([makes]) => `${FOODS[makes].one} by ${FEELINGS[FOODS[makes].feeling!].strength}`))}.`,
       `How long food keeps, in a room and out in the town: ${[...made.map(([makes]) => makes), ...found].map((kind) => `${kind}, ${timeText(STACK_KINDS[kind].keepsMs!)} and ${timeText(STACK_KINDS[kind].keepsOutdoorsMs!)}`).join('; ')}. Raw potatoes and pumpkins never spoil.`,
-      ...inWinter('In a hard winter the berry bushes are bare.'),
+      'In a hard winter the berry bushes are bare.',
     ],
     takes: [
       ...madeLines(on, made, (makes) => ` ${foodText(makes, false)}`),
