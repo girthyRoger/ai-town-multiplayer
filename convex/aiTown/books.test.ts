@@ -280,6 +280,20 @@ test('every book has one layout, and the work in things comes of the game\'s num
   for (const book of ALL) expect(wholeText(book)).not.toMatch(/quickest|two thirds/);
 });
 
+test('the farming book says how many cells feed a person, by what the crops give now', () => {
+  const said = () => wholeText('farming');
+  expect(said()).toContain('To feed one person all the time takes about 5 cells of wheat, 4 of potatoes or 4 of pumpkins,');
+  expect(said()).toContain('through a hard winter of 14 town days takes about 10 cells of wheat, 11 of potatoes or 5 of pumpkins,');
+  const { yields } = CROPS.pumpkin;
+  try {
+    CROPS.pumpkin.yields = () => 1;
+    expect(said()).toMatch(/all the time takes about .* or 16 of pumpkins,/);
+    expect(said()).toMatch(/hard winter of .* or 22 of pumpkins,/);
+  } finally {
+    CROPS.pumpkin.yields = yields;
+  }
+});
+
 test('no book tells a price of the stand; and what a hard winter stops is in the books of the trades it touches (town-eno.39)', () => {
   for (const book of ALL) expect(wholeText(book)).not.toMatch(/\d+ coins?\b/);
   expect(ALL.filter((book) => /hard winter/.test(wholeText(book)))).toEqual(['fishing', 'farming', 'woodcutting', 'cooking']);

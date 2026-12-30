@@ -666,7 +666,7 @@ describe('crops (town-eno.9)', () => {
     }
   });
 
-  test('a cell gives 2 potatoes or 1 pumpkin, whatever touches it; each harvest is of one crop, and neither spoils (criteria 1, 3)', () => {
+  test('a cell gives 2 potatoes or 5 pumpkins, whatever touches it; each harvest is of one crop, as much as the arms hold, and neither spoils (criteria 1, 3)', () => {
     const crop = (kind: string, x: number) => block(x, 4, x + 2, 6, 'ripe').map((p) => plotOf(p.x, p.y, { is: 'ripe', crop: kind }, p.owner));
     const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [...crop('potato', 4), ...crop('pumpkin', 7)] });
     expect(t.game.world.soil.fields()).toHaveLength(1);
@@ -678,10 +678,10 @@ describe('crops (town-eno.9)', () => {
     t.input('drop', { playerId: 'p:1' });
     t.input('harvest', { playerId: 'p:1' });
     t.work('p:1');
-    expect(t.p('p:1').carrying).toEqual({ kind: 'pumpkin', count: 9 });
-    expect(t.told()).toEqual(['You harvested 9 cells: 18 potatoes. No ripe potatoes are left in your field.', 'You harvested 9 cells: 9 pumpkins. No ripe pumpkins are left in your field.']);
+    expect(t.p('p:1').carrying).toEqual({ kind: 'pumpkin', count: 10 });
+    expect(t.told()).toEqual(['You harvested 9 cells: 18 potatoes. No ripe potatoes are left in your field.', 'You harvested 2 cells: 10 pumpkins. Your arms have no room for more.']);
     t.pass(30 * DAY_MS);
-    expect([...t.game.world.stacks.values()]).toMatchObject([{ kind: 'potato', count: 18 }, { kind: 'pumpkin', count: 9 }]);
+    expect([...t.game.world.stacks.values()]).toMatchObject([{ kind: 'potato', count: 18 }, { kind: 'pumpkin', count: 10 }]);
   });
 });
 

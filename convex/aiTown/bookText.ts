@@ -16,7 +16,7 @@
 import { FURNITURE_CONTRACT, HOMES_CONTRACT, SERVER_VERSION, knows } from '../contract';
 import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
-import { FIELD, harvest, makingMs, waterings, workIn, workInAll } from './bookWork';
+import { FIELD, cellsFor, harvest, makingMs, waterings, workIn, workInAll } from './bookWork';
 import { BOOK_OF } from './bookOf';
 import { TITLES } from './books';
 import { TRADE_SPEED } from './practice';
@@ -54,6 +54,7 @@ import { COPPER_ROCK, IRON_ROCK, kindFor } from './toldKinds';
 import { Job, TIERS, TOOLS, Tier } from './tools';
 import { TREE_REGROW_MS } from './trees';
 import { SALVAGE, WORN_OUT } from './wear';
+import { MEALS_A_DAY, WINTER_DAYS } from './winter';
 import type { SerializedWorldMap } from './worldMap';
 
 /** One part of a book, as `read` tells it. */
@@ -307,6 +308,8 @@ function yieldText(yields: (touching: number) => number): string {
   if (byCount.size === 1) return `A cell gives ${yields(0)}, whatever is beside it.`;
   return `Count which of the 4 cells beside one are of the same field: ${[...byCount].map(([count, touching]) => `with ${anyOf(touching.map(String))} it gives ${count}`).join(', ')}.`;
 }
+/** "10 cells of wheat, 11 of potatoes or 5 of pumpkins" */
+const cellsText = (need: 'always' | 'winter') => anyOf(Object.keys(CROPS).map((kind, i) => `${cellsFor(kind)[need]} ${i ? '' : 'cells '}of ${severalOf(kind)}`));
 const farming = (on: Reading): BookSection[] => {
   const straw = BUILDS[STRAW_BED].takes.wheat;
   return laidOut({
@@ -318,6 +321,8 @@ const farming = (on: Reading): BookSection[] => {
     takes: [
       `The work in one, all in: ${listNames(Object.keys(CROPS).map((kind) => `${aThing(kind)} about ${aboutText(workIn(kind))}`))}, in a field of ${FIELD} by ${FIELD}. That is sowing, watering and harvesting with bare hands; tilling and fetching the water come on top.`,
       `Wheat gives more in a block than in a row: ${FIELD ** 2} cells of ${FIELD} by ${FIELD} give ${harvest('wheat')}, and ${FIELD ** 2} cells in one row give ${harvest('wheat', FIELD ** 2, 1)}.`,
+      `Whoever sleeps through the nights eats about ${Math.round(MEALS_A_DAY * 10) / 10} meals a town day, and one ${anyOf(Object.keys(CROPS))} makes one meal, once it is cooked or baked. To feed one person all the time takes about ${cellsText('always')}, watered in time and sown again at each harvest.`,
+      `To feed one person through a hard winter of ${WINTER_DAYS} town days takes about ${cellsText('winter')}, harvested once and kept.`,
       ...Object.entries(CROPS).map(
         ([kind, { ripensMs, waterLastsMs, withersMs, yields }]) =>
           `${capital(kind)} is ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers. ${yieldText(yields)}`,

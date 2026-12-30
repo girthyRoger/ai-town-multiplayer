@@ -2,6 +2,7 @@
 // arms, with the slowest tool that each step can be done with, and bare hands where they do. The books tell by it how long a
 // thing takes one alone, and how long with people of the trades it goes through. Everything comes of the game's own tables.
 import { CHOP_MS, YIELD } from './chopping';
+import { DAY_MS } from './clock';
 import { MILL_MS } from './crafting';
 import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { CATCH } from './fishing';
@@ -11,6 +12,7 @@ import { ROCKS } from './rocks';
 import { CROPS } from './soil';
 import { RAW_FISH, WOOD } from './stacks';
 import { Job, TIERS, TOOLS } from './tools';
+import { MEALS_A_DAY, WINTER_DAYS } from './winter';
 import { Trade, WORKS, WorkKind } from './works';
 
 /** How many times as fast as bare hands the slowest tool for a job is. */
@@ -24,6 +26,14 @@ export function harvest(crop: string, wide = FIELD, high = FIELD): number {
   let count = 0;
   for (let x = 0; x < wide; x++) for (let y = 0; y < high; y++) count += CROPS[crop].yields([x > 0, x < wide - 1, y > 0, y < high - 1].filter(Boolean).length);
   return count;
+}
+/**
+ * How many cells of a crop feed one person, of which each makes a meal: `always`, with each cell sown again as it is harvested,
+ * and `winter`, out of one harvest for the whole of a hard winter, in which nothing grows.
+ */
+export function cellsFor(crop: string): { always: number; winter: number } {
+  const perCell = harvest(crop) / FIELD ** 2;
+  return { always: Math.ceil((MEALS_A_DAY * (CROPS[crop].ripensMs / DAY_MS)) / perCell), winter: Math.ceil((MEALS_A_DAY * WINTER_DAYS) / perCell) };
 }
 /** How many times a crop is watered until it is ripe. */
 export const waterings = (crop: string) => Math.ceil(CROPS[crop].ripensMs / CROPS[crop].waterLastsMs);
