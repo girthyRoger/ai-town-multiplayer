@@ -79,7 +79,7 @@ export const CROPS: Record<string, CropDef> = {
     ],
     yields: () => 2,
   },
-  // Slow, and watered every day (town-eno.9).
+  // Slow, and watered every day (town-eno.9): it gives the most of all from one sowing (the owner, 30 Dec 2026).
   pumpkin: {
     names: ['pumpkin', 'pumpkins'],
     ripensMs: 10 * DAY_MS,
@@ -92,7 +92,7 @@ export const CROPS: Record<string, CropDef> = {
       { word: 'in flower', from: 0.75 },
       { word: 'ripe', from: 1 },
     ],
-    yields: () => 1,
+    yields: () => 5,
   },
 };
 

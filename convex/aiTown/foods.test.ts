@@ -18,7 +18,7 @@ function table(carrying: object, more: object = {}) {
 
 test('every food made is eaten, and a food is goods', () => {
   const made = Object.keys(FOODS).filter((food) => !isTreat(food));
-  expect(made.sort()).toEqual([...Object.keys(RECIPES).filter((made) => RECIPES[made].book === 'cooking'), 'berries'].sort());
+  expect(made.sort()).toEqual([...Object.keys(RECIPES).filter((made) => ['cooking', 'baking'].includes(RECIPES[made].book)), 'berries'].sort());
   expect(made.every((food) => STACK_KINDS[food].keepsMs)).toBe(true);
 });
 
