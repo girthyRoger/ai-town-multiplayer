@@ -27,8 +27,9 @@ import { fadingCount, hasMemoriesOf, hasOpenCommitmentOf, readTownClock } from '
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT, PLANS_CONTRACT } from '../contract';
+import { CAME_ROUND_TEXT, COLLAPSED_TEXT, Changed, HealthState, conditionText, healthText, isWorse } from './body';
+import { diedText } from './dying';
+import { BODY_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT, PLANS_CONTRACT } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -267,6 +268,12 @@ export type EventData =
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
+  // What their body suffers from began, is at another stage, or is gone; they collapsed, and came round (body.ts); someone in view did; and someone
+  // picked them up, or put them down (lifting.ts).
+  | ({ kind: 'condition'; playerId: string } & Changed)
+  | { kind: 'collapsed' | 'cameRound'; playerId: string }
+  | { kind: 'collapseSeen'; viewer: string; other: string; what: 'collapsed' | 'cameRound'; direction: string | null; cells: number; spot?: Point }
+  | { kind: 'lifted'; playerId: string; by: string; what: 'lifted' | 'laidDown' }
   // `belt`: the tools that were on their belt, by kind, which lie there too (town-p59.6).
   | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean; /** What they are used to still (town-eno.20). */ used?: UsedTo; /** What of; absent: hunger. */ of?: Cause; /** They are out of the town until the next chapter. */ gone?: true }
   | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number; spot?: Point }
@@ -388,6 +395,7 @@ export type EventData =
       controlledBy: 'agent' | 'player';
       fainted?: boolean;
       asleep?: boolean;
+      collapsed?: boolean;
     }
   | { kind: 'outOfView'; viewer: string; other: string }
   // Perception (town-a4x.7, perception.ts). `direction` and `cells`: where it is from the viewer; `spot`: the cell it is on
@@ -701,6 +709,7 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
               controlledBy: p.controlledBy,
               ...(p.fainted ? { fainted: true } : {}),
               ...(p.asleep ? { asleep: true } : {}),
+              ...(p.collapsed ? { collapsed: true } : {}),
             },
             [me.id],
           ),
@@ -757,7 +766,7 @@ const SINCE_HIRING = ['allowed', 'job', 'putAway'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown', 'warmth', 'winterNews'];
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown', 'warmth', 'winterNews', 'condition', 'collapsed', 'cameRound', 'collapseSeen', 'lifted'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -789,7 +798,8 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
-  !KIND_SINCE[kind] || knows(contract, KIND_SINCE[kind]);
+  // One that knows of conditions is told by them how they are.
+  (!KIND_SINCE[kind] || knows(contract, KIND_SINCE[kind])) && !(kind === 'health' && knows(contract, BODY_CONTRACT));
 
 // For a CLI from before farming, someone working the soil, milling, baking or eating a bread is
 // standing there, as anyone was whose activity it had no word for (town-ryd.2); so is someone fishing for one
@@ -1168,8 +1178,25 @@ export function tellEvent(
       return {
         ...base,
         state: data.state,
-        text: data.state === 'exhausted' ? 'You are exhausted: sleep soon (town sleep), or you will fall asleep where you stand.' : 'You are tired. Sleeping restores you: town sleep.',
+        text: data.state === 'exhausted' ? `You are exhausted: sleep soon (town sleep), or you will ${knows(tell.contract, HEALTH_CONTRACT) ? 'collapse' : 'fall asleep'} where you stand.` : 'You are tired. Sleeping restores you: town sleep.',
       };
+    case 'condition': {
+      const { kind: _, playerId: __, ...change } = data;
+      return { ...base, ...change, text: conditionText(data) };
+    }
+    case 'collapsed':
+      return { ...base, text: COLLAPSED_TEXT };
+    case 'cameRound':
+      return { ...base, text: CAME_ROUND_TEXT };
+    case 'collapseSeen': {
+      const who = named(data.other);
+      const where = placed(data) ? `at ${cellText(data.spot)}` : whereIs(awayFrom(data));
+      return { ...base, with: who, what: data.what, ...seenAt(data), text: data.what === 'collapsed' ? `${who.name} collapsed ${where}, and can't get up.` : `${who.name} has come round ${where}, and is up again.` };
+    }
+    case 'lifted': {
+      const by = named(data.by);
+      return { ...base, by, what: data.what, text: data.what === 'lifted' ? `${by.name} picked you up, and is carrying you.` : `${by.name} put you down.` };
+    }
     case 'health':
       return { ...base, state: data.state, was: data.was, text: healthText(data.state, data.was) };
     case 'warmth':
@@ -1463,6 +1490,7 @@ export function tellEvent(
         controlledBy: data.controlledBy,
         ...(data.fainted ? { fainted: true } : {}),
         ...(data.asleep ? { asleep: true } : {}),
+        ...(data.collapsed ? { collapsed: true } : {}),
       };
     case 'outOfView':
       return { ...base, with: named(data.other) };
@@ -1638,6 +1666,8 @@ function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   // Nor does another trade: it is told with the morning that brings it (town-3fb.21).
   if (data.kind === 'practice') return false;
   if (data.kind === 'health' && data.state === 'healthy') return false;
+  // Nor does a condition getting better, or being gone.
+  if (data.kind === 'condition' && !isWorse(data)) return false;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter
   // to a player with no invite or conversation (until wakes are decided by salience: town-a4x.9).

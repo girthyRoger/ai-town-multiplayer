@@ -1,4 +1,5 @@
 // The wear of foods (town-eno.3): the levels by themselves, and what the engine does with them. The words as a player is told them are in convex/town.test.ts.
+import { conditionAt } from './body';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { FoodWear, rest, shareLeft, wear, wearOf, wornText } from './foodWear';
@@ -96,7 +97,7 @@ test('kept with the character out of the town, where no time passes; taken with 
   t.input('startChapter');
   t.input('endChapter');
   t.p('p:1').hunger = { value: 0, level: 2 };
-  t.p('p:1').health = { value: 0, level: 0 };
+  t.p('p:1').body = { conditions: [conditionAt('starvation', 99.99999)] };
   t.pass(1000);
   expect(t.events('died')).toHaveLength(1);
   expect(t.p('p:1').mood!.foodWear).toBeUndefined();

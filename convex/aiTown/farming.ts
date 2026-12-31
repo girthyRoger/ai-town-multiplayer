@@ -240,7 +240,7 @@ export const directionOf = (query: string): Direction | undefined =>
 
 // Why farm work ended: done (the tile; or no such cell left in the field), the arms too full for it,
 // the buckets empty, or cut short by something else. `spoiled`: the cell being tilled can't be soil any more. `disallowed`: the field is another's, who no longer lets them.
-export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
+export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'collapsed' | 'died';
 export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | 'disallowed' | CutShort;
 
 /** What `plant` is asked, a crop each, as the words after `town`. */
@@ -281,6 +281,7 @@ export const CUT_SHORT: Record<CutShort, string> = {
   talking: 'A conversation started.',
   fainted: 'You fainted.',
   asleep: 'You fell asleep.',
+  collapsed: 'You collapsed.',
   died: 'You died.',
 };
 const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {

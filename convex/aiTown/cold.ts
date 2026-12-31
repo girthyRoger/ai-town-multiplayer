@@ -4,9 +4,9 @@
 // A place's temperature follows from whether it is dark, from what is over it and from the fires that burn there (DEGREES). Each
 // player's `warmth` is a meter from 100 to 0 in the bands of the needs (needs.ts), warm, cold and freezing: it falls below
 // COMES_BACK_ABOVE degrees, the faster the colder it is, and comes back above. Whoever is cold works more slowly
-// (practice.ts), is in lower spirits (mood.ts) and does not recover their health; whoever is freezing loses it (health.ts).
+// (practice.ts) and is in lower spirits (mood.ts), and hypothermia sets in (body.ts): `chillOf` says whether it rises or falls.
 //
-// Nobody is told the meter, but the word for it; the degrees they are told. Only a player with health has it: one who can die, and is told of it.
+// Nobody is told the meter, but the word for it; the degrees they are told. Only a player with a body has it: one who can die, and is told of it.
 //
 // The rules here work on plain data, so the engine and the player API decide alike. What the engine does as the winter comes
 // and goes is in winterWork.ts.
@@ -110,6 +110,14 @@ export function stepWarmth(warmth: Meter, shelter: Shelter, clock: Clock | undef
   else if (loss) spend(warmth, loss);
 }
 
+/** What a place does to the hypothermia (body.ts) of someone as warm as they are: `rises`, `falls`, or neither; by a lit fire, or in a building that one warms, it falls, however cold they are still. */
+export type Chill = 'rises' | 'falls' | 'stays';
+const BY_FIRE: ReadonlySet<Shelter> = new Set<Shelter>(['fire', 'leanToByFire', 'publicHouse', 'heated']);
+export function chillOf(warmth: Meter | undefined, shelter: Shelter, clock: Clock | undefined): Chill {
+  if (warmthState(warmth) === 'warm' || BY_FIRE.has(shelter)) return 'falls';
+  return degreesAt(shelter, clock, true) < COMES_BACK_ABOVE ? 'rises' : 'stays';
+}
+
 /** How many times as long all work takes, by how warm they are. */
 const TAKES = { warm: 1, cold: 1.25, freezing: 1.5 } as const satisfies Record<WarmthState, number>;
 export const coldTakes = (warmth: Meter | undefined): number => TAKES[warmthState(warmth)];
@@ -138,8 +146,8 @@ export function temperatureTold(shelter: Shelter, clock: Clock | undefined, wint
 /** That someone's warmth is in another band now. */
 export function warmthText(state: WarmthState, was: WarmthState): string {
   if (state === 'warm') return 'You are warm again.';
-  if (state === 'freezing') return 'You are freezing: work takes you half as long again, your health is falling, and your mood is a lot lower.';
-  return `${was === 'freezing' ? 'You are no longer freezing, but you are still cold' : 'You are cold'}: work takes you a quarter longer, your health does not come back, and your mood is lower.`;
+  if (state === 'freezing') return 'You are freezing: work takes you half as long again, and your mood is a lot lower.';
+  return `${was === 'freezing' ? 'You are no longer freezing, but you are still cold' : 'You are cold'}: work takes you a quarter longer, and your mood is lower.`;
 }
 
 /** What someone died of. */

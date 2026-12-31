@@ -1,11 +1,12 @@
 import { jest } from '@jest/globals';
-import { pick, accept, bake, buy, character, chop, cook, collect, deposit, pay, draughts, drop, eat, equip, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, make, mill, move, moveTo, plant, put, read, rent, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, unequip, wait, water, welcome, withdraw } from './town';
+import { lift, layDown, pick, accept, bake, buy, character, chop, cook, collect, deposit, pay, draughts, drop, eat, equip, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, make, mill, move, moveTo, plant, put, read, rent, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, unequip, wait, water, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { announceWinter, callOffWinter, letBack, setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setStandard, setSoil, setTree, startOver, startedOver } from './testing';
+import { announceWinter, callOffWinter, letBack, setCondition, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setStandard, setSoil, setTree, startOver, startedOver } from './testing';
+import { conditionAt } from './aiTown/body';
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
@@ -15,7 +16,7 @@ import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { invitesWake } from './aiTown/commitment';
-import { POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FEWER_REQUESTS_CONTRACT, HOMES_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
+import { BODY_CONTRACT, POSTS_CONTRACT, PRACTICE_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FEWER_REQUESTS_CONTRACT, HOMES_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
 import { BOOKS, keptAs } from './aiTown/books';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
@@ -3129,7 +3130,7 @@ describe('the board (town-3fb.6)', () => {
     for (const name of ['Tess', 'Theo']) await t.heard(name, HOMES_CONTRACT);
     await t.host(announceWinter, { day: 2, people: 2 });
     await t.morning();
-    await t.patchPlayer('Tess', { warmth: { value: 0, level: 2 }, health: { value: 1e-5, level: 2 } });
+    await t.patchPlayer('Tess', { warmth: { value: 0, level: 2 }, body: { conditions: [conditionAt('hypothermia', 99.99999)] } });
     await elapse(t, 1000);
     const gone = 'You died in the hard winter, on day 2, of the cold. You can come back to the town when the next chapter starts.';
     expect([(await current('Tess', look)).me, (await current('Tess', character)).gone]).toEqual([expect.objectContaining({ inWorld: false, gone }), gone]);
@@ -3142,7 +3143,7 @@ describe('the board (town-3fb.6)', () => {
     await t.host(letBack, { name: 'Tess' });
     await current('Tess', join);
     await t.engineRun();
-    await t.patchPlayer('Tess', { warmth: { value: 0, level: 2 }, health: { value: 1e-5, level: 2 } });
+    await t.patchPlayer('Tess', { warmth: { value: 0, level: 2 }, body: { conditions: [conditionAt('hypothermia', 99.99999)] } });
     await elapse(t, 1000);
     await expect(current('Tess', join)).rejects.toThrow(gone);
     await t.host(callOffWinter);
@@ -4604,9 +4605,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'answerTerms', 'bake', 'buy', 'buyTreat', 'buyWare', 'cancelPost', 'changeTerms', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'giveGift', 'grab', 'gut', 'harvest', 'make', 'mill', 'mine', 'pick', 'place', 'placeSite', 'plant', 'postJob', 'pourTea', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'takePost', 'takeUp', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'woodwork', 'work']);
-    // These need a newer CLI: see foods, furniture, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions, jobs, jobPosts and terms.test.ts in api/, and merchant.test.ts.
-    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'woodwork', 'place', 'takeUp', 'allow', 'disallow', 'doJob', 'postJob', 'cancelPost', 'takePost', 'changeTerms', 'answerTerms', 'buyTreat', 'pourTea', 'giveGift']).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'answerTerms', 'bake', 'buy', 'buyTreat', 'buyWare', 'cancelPost', 'changeTerms', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'giveGift', 'grab', 'gut', 'harvest', 'layDown', 'lift', 'make', 'mill', 'mine', 'pick', 'place', 'placeSite', 'plant', 'postJob', 'pourTea', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'takePost', 'takeUp', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'woodwork', 'work']);
+    // These need a newer CLI: see foods, furniture, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions, jobs, jobPosts and terms.test.ts in api/, and merchant.test.ts; of `lift` and `layDown`, 'the body'.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'woodwork', 'place', 'takeUp', 'allow', 'disallow', 'doJob', 'postJob', 'cancelPost', 'takePost', 'changeTerms', 'answerTerms', 'buyTreat', 'pourTea', 'giveGift', 'lift', 'layDown']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {
@@ -6014,6 +6015,7 @@ const elapse = async (t: Awaited<ReturnType<typeof meadow>>, ms: number) => {
 
 describe('health (town-0jt.1)', () => {
   const STARVING = { value: 0, level: 2 };
+  const starved = (severity: number) => ({ conditions: [conditionAt('starvation', severity)] });
   const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], 'fishing spot': [5, 5] };
   type T = Awaited<ReturnType<typeof meadow>>;
   // Where someone is put after dying: far from everything.
@@ -6024,37 +6026,37 @@ describe('health (town-0jt.1)', () => {
   const player = async (t: T, name = 'Tess') => (await t.db.get(t.worldId)).players.find((p: any) => p.human === saved(t, name)._id);
   const saved = (t: T, name = 'Tess') => t.rows('characters').find((c) => c.name === name);
   const dies = async (t: T, name = 'Tess') => {
-    await t.patchPlayer(name, { hunger: { ...STARVING }, health: { value: 1e-5, level: 2 } });
+    await t.patchPlayer(name, { hunger: { ...STARVING }, body: starved(99.99999) });
     await elapse(t, 1000);
   };
 
-  test('criterion 6: status has the word, by itself and in a wake; during a conversation only weak or dying; the page is sent the meter as it is of the others', async () => {
+  test('criterion 6: status has the word, by itself and in a wake; during a conversation only weak or dying; the page is sent what they have as it is of the others', async () => {
     const t = await place();
     const words = async () => [(await t.now('Tess', look)).me.needs.health, (await t.now('Tess', character)).health];
     expect(await words()).toEqual(['healthy', { state: 'healthy' }]);
-    await t.host(setHealth, { name: 'Tess', value: 40 });
+    await t.host(setCondition, { name: 'Tess', kind: 'starvation', severity: 60 });
     expect(await words()).toEqual(['weak', { state: 'weak' }]);
-    await t.host(setHealth, { name: 'Tess', value: 25 });
+    await t.host(setCondition, { name: 'Tess', kind: 'starvation', severity: 90 });
     expect(await words()).toEqual(['dying', { state: 'dying' }]);
-    expect((await t.page()).world.players[0].health).toEqual({ value: 25, level: 2 });
+    expect((await t.page()).world.players[0].body).toEqual(starved(90));
     // Theo is told nothing of it.
     expect(JSON.stringify(await t.now('Theo', look))).not.toContain('dying');
     const talk = { id: 'c:50', creator: t.idOf('Tess'), created: 0, numMessages: 0, participants: ['Tess', 'Theo'].map((name) => ({ playerId: t.idOf(name), invited: 0, status: { kind: 'participating', started: 0 } })) };
     await t.db.patch(t.worldId, { conversations: [talk] });
     expect([(await t.now('Tess', look)).me.needs, (await t.now('Theo', look)).me.needs]).toEqual([{ health: 'dying' }, {}]);
-    await expect(t.host(setHealth, { name: 'Nobody', value: 1 })).rejects.toThrow('No player named Nobody in the town');
+    await expect(t.host(setCondition, { name: 'Nobody', kind: 'starvation', severity: 1 })).rejects.toThrow('No player named Nobody in the town');
   });
 
   test('criterion 6: becoming weak wakes an agent that waits, with the word among its needs; becoming healthy does not', async () => {
     const t = await place();
     await t.heard('Tess');
     await t.host(setHunger, { name: 'Tess', value: 0 });
-    await t.patchPlayer('Tess', { health: { value: 50.001, level: 0 } });
+    await t.patchPlayer('Tess', { body: starved(29.999) });
     await elapse(t, 1000);
     const { events, wake } = await t.heard('Tess');
     expect(events.filter((e: any) => e.kind === 'health')).toMatchObject([{ state: 'weak', was: 'healthy', text: 'You are weak.', wakes: true }]);
     expect(wake.needs).toMatchObject({ hunger: 'starving', health: 'weak' });
-    await t.patchPlayer('Tess', { hunger: { value: 100, level: 0 }, health: { value: 59.999, level: 1 } });
+    await t.patchPlayer('Tess', { hunger: { value: 100, level: 0 }, body: { conditions: [{ ...starved(40).conditions[0], severity: 25.001 }] } });
     await elapse(t, 1000);
     const better = await t.now('Tess', listen, { listener: 'plain', follow: true, replace: true });
     expect(better.events.filter((e: any) => e.kind === 'health')).toMatchObject([{ state: 'healthy', text: 'You are healthy again.', wakes: false }]);
@@ -6062,15 +6064,15 @@ describe('health (town-0jt.1)', () => {
 
   test('criterion 5: it stands still while they are out of the town, saved as hunger is, and is there as they come back', async () => {
     const t = await place();
-    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 42, level: 1 } });
+    await t.patchPlayer('Tess', { hunger: { ...STARVING }, body: starved(58) });
     await t.now('Tess', leaveWorld);
     await t.engineRun();
-    expect(saved(t)).toMatchObject({ hunger: STARVING, health: { value: 42, level: 1 } });
+    expect(saved(t)).toMatchObject({ hunger: STARVING, body: starved(58) });
     expect((await t.now('Tess', character)).health).toEqual({ state: 'weak' });
     await elapse(t, DAY_MS * 3);
     await t.now('Tess', join);
     await t.engineRun();
-    expect(await player(t)).toMatchObject({ hunger: STARVING, health: { value: 42, level: 1 } });
+    expect(await player(t)).toMatchObject({ hunger: STARVING, body: starved(58) });
   });
 
   test('criteria 7 to 10: dying, as its player is told it, and what they have after it; leaving in the same step keeps it', async () => {
@@ -6084,7 +6086,7 @@ describe('health (town-0jt.1)', () => {
     const died = events.find((e: any) => e.kind === 'died');
     expect(died).toEqual({
       seq: expect.any(Number), at: expect.any(Number), kind: 'died', position: { x: 30, y: 30 }, coins: 12, dropped: { kind: 'wheat', count: 3 }, wakes: true,
-      text: 'You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (30, 30). Your needs and your health are those of someone new to the town, and what you felt is behind you.',
+      text: 'You starved to death. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (30, 30). Your needs and your body are those of someone new to the town, and what you felt is behind you.',
     });
     expect(wake.needs).toMatchObject({ hunger: 'fine', social: 'fine', energy: 'fine', health: 'healthy' });
     // Their mood is in that sentence: nothing else is told of it.
@@ -6098,7 +6100,7 @@ describe('health (town-0jt.1)', () => {
     await t.patchPlayer('Tess', { position: { x: 5, y: 5 } });
     expect((await t.now('Tess', store)).items[0]).toMatchObject({ kind: 'wheat', count: 9 });
     // Dead and gone in one step: they come back as after any death, and not to the health they had before it.
-    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 1e-5, level: 2 }, coins: 7, lastInput: 0, mood: { feelings: [{ kind: 'sleptOnGround', left: 1e9 }], level: 1 } });
+    await t.patchPlayer('Tess', { hunger: { ...STARVING }, body: starved(99.99999), coins: 7, lastInput: 0, mood: { feelings: [{ kind: 'sleptOnGround', left: 1e9 }], level: 1 } });
     const [engine] = t.rows('engines');
     const { gameState } = await Game.load(t.db as any, t.worldId, engine.generationNumber);
     const game = new Game({ ...engine, currentTime: Date.now() - 1000 } as any, t.worldId, gameState);
@@ -6106,7 +6108,7 @@ describe('health (town-0jt.1)', () => {
     game.tick(Date.now());
     game.handleInput(Date.now(), 'leave', { playerId: t.idOf('Tess') });
     await Game.saveDiff({ db: t.db } as any, t.worldId, game.takeDiff());
-    expect(saved(t)).toMatchObject({ coins: 0, hunger: { value: 100 }, energy: { level: 0 }, health: { value: 100, level: 0 }, mood: { feelings: [], level: 2 } });
+    expect(saved(t)).toMatchObject({ coins: 0, hunger: { value: 100 }, energy: { level: 0 }, body: { conditions: [] }, mood: { feelings: [], level: 2 } });
   });
 
   test('criterion 12: someone in view on an older CLI is told nothing of it, and why their talk is over in what they are told of that', async () => {
@@ -6133,27 +6135,27 @@ describe('health (town-0jt.1)', () => {
     const t = await place(FIRE_CONTRACT);
     const older = t.on(FIRE_CONTRACT);
     const newer = t.on(HEALTH_CONTRACT);
-    expect((await player(t)).health).toBeUndefined();
+    expect((await player(t)).body).toBeUndefined();
     await t.patchPlayer('Tess', { hunger: { ...STARVING } });
     for (let i = 0; i < 3; i++) await elapse(t, DAY_MS);
-    expect((await player(t)).health).toBeUndefined();
+    expect((await player(t)).body).toBeUndefined();
     expect(t.rows('gameEvents').filter((e) => ['health', 'died', 'death', 'unwell'].includes(e.kind))).toEqual([]);
     expect(JSON.stringify([await older('Tess', look), await older('Tess', character)])).not.toMatch(/health/);
-    await expect(t.host(setHealth, { name: 'Tess', value: 1 })).rejects.toThrow("Tess's CLI doesn't know about health");
+    await expect(t.host(setCondition, { name: 'Tess', kind: 'starvation', severity: 1 })).rejects.toThrow("Tess's CLI doesn't know about health");
     // A newer one gives it, in full; it runs down; then the older one again: it stands still, and is there again after.
     await newer('Tess', listen, { listener: 'new', follow: false });
     await t.engineRun();
-    expect((await player(t)).health).toEqual({ value: 100, level: 0 });
+    expect((await player(t)).body).toEqual({ conditions: [] });
     await elapse(t, DAY_MS);
-    expect((await player(t)).health.value).toBeCloseTo(50);
+    expect((await player(t)).body.conditions[0].severity).toBeCloseTo(53.6, 0);
     await older('Tess', listen, { listener: 'old', follow: false });
     await t.engineRun();
-    expect((await player(t)).health).toBeUndefined();
+    expect((await player(t)).body).toBeUndefined();
     await elapse(t, DAY_MS * 3);
-    expect(saved(t).health.value).toBeCloseTo(50);
+    expect(saved(t).body.conditions[0].severity).toBeCloseTo(53.6, 0);
     await newer('Tess', listen, { listener: 'newer', follow: false });
     await t.engineRun();
-    expect((await player(t)).health.value).toBeCloseTo(50);
+    expect((await player(t)).body.conditions[0].severity).toBeCloseTo(53.6, 0);
     // Likewise by joining with the one and with the other.
     await older('Tess', listen, { listener: 'older', follow: false });
     await t.engineRun();
@@ -6161,12 +6163,12 @@ describe('health (town-0jt.1)', () => {
     await t.engineRun();
     await older('Tess', join);
     await t.engineRun();
-    expect([(await player(t)).health, saved(t).health.value]).toEqual([undefined, expect.closeTo(50)]);
+    expect([(await player(t)).body, saved(t).body.conditions[0].severity]).toEqual([undefined, expect.closeTo(53.6, 0)]);
     await older('Tess', leaveWorld);
     await t.engineRun();
     await newer('Tess', join);
     await t.engineRun();
-    expect((await player(t)).health.value).toBeCloseTo(50);
+    expect((await player(t)).body.conditions[0].severity).toBeCloseTo(53.6, 0);
   });
 
   test.each([
@@ -6189,7 +6191,7 @@ describe('health (town-0jt.1)', () => {
   test("criterion 15: the host's report has deaths, and the minutes weak and dying, for each character and day", async () => {
     const t = await place();
     const from = Date.now() - 1000;
-    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 30, level: 1 } });
+    await t.patchPlayer('Tess', { hunger: { ...STARVING }, body: starved(80) });
     await elapse(t, 6 * 60_000);
     await elapse(t, 60_000);
     await dies(t);
@@ -6206,9 +6208,83 @@ describe('health (town-0jt.1)', () => {
     await t.now('Tess', leaveWorld);
     await t.now('Theo', leaveWorld);
     await t.engineRun();
-    expect(saved(t).health).toBeDefined();
+    expect(saved(t).body).toBeDefined();
     await (startOver as any)._handler({ db: t.db, scheduler: { runAfter: async () => undefined } }, { confirm: 'forget everything' });
-    expect(saved(t).health).toBeUndefined();
+    expect(saved(t).body).toBeUndefined();
+  });
+
+  test('a character saved with the health there was before comes in with the stage that matches, and is saved with that alone', async () => {
+    const t = await place();
+    await t.now('Tess', leaveWorld);
+    await t.engineRun();
+    await t.db.patch(saved(t)._id, { body: undefined, health: { value: 30, level: 1 }, hunger: { ...STARVING } });
+    expect((await t.now('Tess', character)).health).toEqual({ state: 'weak' });
+    await t.now('Tess', join);
+    await t.engineRun();
+    expect((await player(t)).body.conditions).toMatchObject([{ kind: 'starvation', stage: 2 }]);
+    await t.now('Tess', leaveWorld);
+    await t.engineRun();
+    expect([saved(t).health, saved(t).body.conditions.length]).toEqual([undefined, 1]);
+  });
+});
+
+describe('the body', () => {
+  const things: Record<string, [number, number]> = { stand: [5, 4] };
+  const place = () => meadow(things, undefined, BODY_CONTRACT);
+  const down = { energy: { value: 2, level: 2 }, collapsed: { since: 1 }, body: { conditions: [conditionAt('hypothermia', 70)] } };
+
+  test('what they suffer from is told in words, in status, character and a wake; an older CLI gets the word for their health alone', async () => {
+    const t = await place();
+    await t.heard('Tess', BODY_CONTRACT);
+    await t.host(setCondition, { name: 'Tess', kind: 'hypothermia', severity: 70 });
+    const told = [{ name: 'hypothermia', stage: 'severe', from: 'the cold', text: expect.stringMatching(/^Hypothermia, severe, from the cold\. /) }];
+    expect([(await t.now('Tess', look)).me.needs.conditions, (await t.now('Tess', character)).conditions]).toEqual([told, told]);
+    const older = t.on(HEALTH_CONTRACT);
+    expect([(await older('Tess', look)).me.needs, await older('Tess', character)].map((x: any) => [x.conditions, x.health?.state ?? x.health])).toEqual([[undefined, 'weak'], [undefined, 'weak']]);
+  });
+
+  test('collapsed, they are refused everything but looking, listening and speaking; someone beside them is offered to carry them, does, and puts them down', async () => {
+    const t = await place();
+    await t.patchPlayer('Tess', { ...down, position: { x: 5, y: 5 } });
+    await t.patchPlayer('Theo', { position: { x: 6, y: 5 } });
+    expect((await t.now('Tess', look)).me).toMatchObject({ collapsed: true, needs: { health: 'dying' } });
+    const no = 'You have collapsed: you are too weak to stand. You can look, listen and speak, and nothing else.';
+    for (const [command, args] of [[move, { x: 9, y: 9 }], [moveTo, { target: 'stand' }], [stop, {}], [eat, {}], [drop, {}], [sleep, {}], [leaveWorld, {}], [lift, {}]] as const) expect(await t.refused(command as any, args, 'Tess')).toBe(no);
+    const seen = async (name: string) => (await t.now('Theo', look)).players.find((p: any) => p.name === name);
+    expect(await seen('Tess')).toMatchObject({ collapsed: true, actions: expect.arrayContaining(['invite', 'carry']) });
+    expect((await seen('Tess')).actions).not.toContain('trade');
+    expect(await t.now('Theo', lift, {})).toMatchObject({ did: 'lifted', with: 'Tess', text: expect.stringContaining('half your speed') });
+    // At once, and still so when the engine has done it.
+    const both = async () => [(await t.now('Theo', look)).me.carries, (await t.now('Tess', look)).me.carriedBy, (await seen('Tess')).carriedBy];
+    expect(await both()).toEqual(['Tess', 'Theo', 'you']);
+    await t.engineRun();
+    expect(await both()).toEqual(['Tess', 'Theo', 'you']);
+    expect(await t.refused(drop, {}, 'Theo')).toBe('You are carrying someone, so your hands are full. town put down lays them down.');
+    expect(await t.now('Theo', layDown, {})).toMatchObject({ did: 'laidDown', with: 'Tess' });
+    await t.engineRun();
+    expect(await t.refused(layDown, {}, 'Theo')).toBe('You are not carrying anyone.');
+    expect((await t.heard('Tess', BODY_CONTRACT)).events.filter((e: any) => e.kind === 'lifted').map((e: any) => e.text)).toEqual(['Theo picked you up, and is carrying you.', 'Theo put you down.']);
+    // They can still ask someone to talk.
+    await t.now('Tess', invite, { name: 'Theo' });
+  });
+
+  test('someone who came round just before they were picked up is not, and whoever was told that they were is told so', async () => {
+    const t = await place();
+    await t.patchPlayer('Tess', { ...down, position: { x: 5, y: 5 } });
+    await t.patchPlayer('Theo', { position: { x: 6, y: 5 } });
+    await t.heard('Theo', BODY_CONTRACT);
+    await t.now('Theo', lift, {});
+    await t.patchPlayer('Tess', { collapsed: undefined, energy: { value: 100, level: 0 }, body: { conditions: [] } });
+    await t.engineRun();
+    expect((await t.heard('Theo', BODY_CONTRACT)).events.find((e: any) => e.kind === 'notDone')).toMatchObject({ command: 'lift', reason: 'standing', text: 'You did not pick anyone up after all. Why, at the time: Tess has not collapsed, and nobody on their feet can be carried.' });
+  });
+
+  test('nobody on their feet can be carried, nor by someone too weak', async () => {
+    const t = await place();
+    expect(await t.refused(lift, { name: 'Tess' }, 'Theo')).toBe('Tess has not collapsed, and nobody on their feet can be carried.');
+    await t.patchPlayer('Tess', { ...down, position: { x: 5, y: 5 } });
+    await t.patchPlayer('Theo', { position: { x: 6, y: 5 }, body: { conditions: [conditionAt('starvation', 70)] } });
+    expect(await t.refused(lift, { name: 'Tess' }, 'Theo')).toBe('You are too weak for that: you have severe starvation.');
   });
 });
 

@@ -50,12 +50,15 @@ const EVERY_MS = 1000;
 export function tickCold(game: Game, dt: number) {
   const { players, winter } = game.world;
   if (!isCold(winter)) {
-    for (const player of players.values()) delete player.warmth;
+    for (const player of players.values()) {
+      delete player.warmth;
+      player.chill = 'falls';
+    }
     game.coldFor = 0;
     return;
   }
   // Who comes to have it is warm at first.
-  for (const player of players.values()) if (player.health) player.warmth ??= meterAt(100);
+  for (const player of players.values()) if (player.body) player.warmth ??= meterAt(100);
   game.coldFor += dt;
   if (game.coldFor < EVERY_MS) return;
   const lit = litFires([...game.worldMap.things.values()], game.world.things);

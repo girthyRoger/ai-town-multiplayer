@@ -440,14 +440,15 @@ Players' hunger runs down over 30 minutes of game time (see "Hunger" in
 npx convex run testing:setHunger '{"name":"Sam","value":51}'
 ```
 
-**To set a player's health (development)**
+**To give a player a condition (development)**
 
-A starving player's health runs down over 2 town days, and at none they die (see "Health" in
-[docs/DESIGN.md](./docs/DESIGN.md)). To see it sooner, set hunger to 0 as above, and health near a line
-(weak at 50, dying at 25; 0 dies at once):
+What a player's body suffers from (hypothermia, frostbite, starvation; see "The body" in
+[docs/DESIGN.md](./docs/DESIGN.md)) has a severity from 0 to 100: moderate from 30, severe from 60, extreme from
+85, and they die at 100 of one that kills. 0 takes it away:
 
 ```bash
-npx convex run testing:setHealth '{"name":"Sam","value":26}'
+npx convex run testing:setCondition '{"name":"Sam","kind":"hypothermia","severity":70}'
+npx convex run testing:setCondition '{"name":"Sam","kind":"frostbite","severity":40,"where":"hands"}'
 ```
 
 **To set a player's energy, or the time of day (development)**

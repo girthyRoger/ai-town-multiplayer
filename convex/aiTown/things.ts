@@ -202,7 +202,7 @@ export const eatingValidator = v.object({ thingId: v.optional(v.string()), bread
 export type Eating = Infer<typeof eatingValidator>;
 
 // `gone`: the food is no longer there.
-export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking' | 'gone' | 'died';
+export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking' | 'gone' | 'collapsed' | 'died';
 
 export function berriesOf(states: Map<string, ThingState>, id: string): number {
   // A bush saved when a full one held more (100, before town-ryd.6) is a full one.

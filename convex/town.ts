@@ -184,7 +184,7 @@ import { siteTold } from './aiTown/sites';
 import { BUYERS, STAND, applySell, goodsBought, isBuyer, planSell } from './aiTown/buyers';
 import { FISHING_SPOT, STUMP, TREE, hasFront, isAtWrongSide, isStoodOn, withinReach } from './aiTown/reach';
 import { energyState } from './aiTown/energy';
-import { freshHealth, healthState } from './aiTown/health';
+import { COLLAPSED_TEXT, TooWeak, bodyOf, freshBody, healthState, tooWeakFor } from './aiTown/body';
 import { isCold, shelterOf, temperatureTold, warmthState } from './aiTown/cold';
 import { SavedMood, feelingsView, moodWord, usedTo, usedToText } from './aiTown/mood';
 import { DRAUGHTS_TABLE, SEATING_KINDS, chairsAt, freeChair, isSeating, keepsSeat, sittersAt } from './aiTown/seating';
@@ -192,7 +192,7 @@ import { foodNear, foodText, tableFood } from './aiTown/tableFood';
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf } from './aiTown/draughts';
 import { closeEnough, planMeeting } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
-import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText, sleptOut, spotFor, spotIn } from './aiTown/rest';
+import { SLEEP_SPOTS, canGetUp, helpless, maySleep, outCold, outColdText, sleptOut, spotFor, spotIn } from './aiTown/rest';
 import { dayGone, timeView } from './aiTown/clock';
 import {
   CHEST,
@@ -248,6 +248,7 @@ import * as toolsApi from './api/tools';
 import * as metalApi from './api/metal';
 import * as tradeApi from './api/trade';
 import * as treatsApi from './api/treats';
+import * as liftingApi from './api/lifting';
 import { writeBook } from './aiTown/bookText';
 import { applyBuy, bookNamed, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
@@ -362,6 +363,7 @@ import {
   reasonOf,
   refuseIfCantFarm,
   refuseIfFainted,
+  refuseIfTooFar,
   refuseIfNoCarrying,
   refuseIfNoFarming,
   refuseIfNoStore,
@@ -513,7 +515,7 @@ export const join = mutation({
       // And mood (town-eno.1), for a CLI that knows about it; a character new to it starts neutral.
       ...(knows(args.contract, MOOD_CONTRACT) ? { moods: true, ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}) } : {}),
       // And health (town-0jt.1), for a CLI that knows about it; a character new to it is in full health.
-      ...(knows(args.contract, HEALTH_CONTRACT) ? { health: tokenDoc.health ?? freshHealth(), ...(tokenDoc.warmth ? { warmth: tokenDoc.warmth } : {}) } : {}),
+      ...(knows(args.contract, HEALTH_CONTRACT) ? { body: bodyOf(tokenDoc) ?? freshBody(), ...(tokenDoc.warmth ? { warmth: tokenDoc.warmth } : {}) } : {}),
       // And their coins (town-3fb.2), kept whatever their CLI knows; a new character has none.
       ...(tokenDoc.coins ? { coins: tokenDoc.coins } : {}),
       // And their good time (town-3fb.17), of a chapter in which good days counted.
@@ -775,6 +777,7 @@ export const look = query({
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
+              ...liftingApi.myBody(carry?.carrierOf(me.id) ?? me, nameOf, args.contract),
               // In a room (town-4rn.4): which building's; and where there are two floors, on which (town-1cf.1).
               ...(me.inside && !onStairs ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside), ...homeNow(me.inside, carry) } } : {}),
               // How cold it is here, and outside (cold.ts). A CLI from before that is told it only while a hard winter is on.
@@ -844,6 +847,7 @@ export const look = query({
                 return {
                   ...(ground ? playerByCells(p, me, world.players.find((other) => other.id === p.playerId)) : p),
                   ...carried(p.playerId),
+                  ...liftingApi.carriedNow(carry, me, p.playerId, nameOf, args.contract),
                   ...beltOf(p.playerId),
                   ...tradeOf(p.playerId),
                   ...working(p.playerId),
@@ -856,6 +860,7 @@ export const look = query({
                     ...(await offerActions(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
                     ...pays,
                     ...treatsApi.giveAction(carry, me, p.playerId),
+                    ...liftingApi.liftAction(carry, me, p.playerId, args.contract),
                   ],
                   ...owed,
                   ...(await knownMarks(ctx.db, world._id, tokenDoc._id, me.id, p.playerId)),
@@ -901,7 +906,8 @@ export const character = query({
     const social = me ? me.social : tokenDoc.social;
     const energy = me ? me.energy : tokenDoc.energy;
     const mood = me ? me.mood : tokenDoc.mood;
-    const health = me ? me.health : tokenDoc.health;
+    const body = bodyOf(me ?? tokenDoc);
+    const conditions = liftingApi.conditionsOf(me ?? tokenDoc, args.contract);
     // Contract 0.4 and later: needs as bands only, no numbers or timers (town-a4x.3).
     const bandsOnly = speaksAtLeast(args.contract, EPIC_CONTRACT);
     const description = me
@@ -931,9 +937,11 @@ export const character = query({
       // Energy (town-4rn.2), likewise; `asleep` while I sleep.
       ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
       // Health (town-0jt.1), likewise.
-      ...(knows(args.contract, HEALTH_CONTRACT) ? { health: health ? { state: healthState(health) } : null } : {}),
+      ...(knows(args.contract, HEALTH_CONTRACT) ? { health: body ? { state: healthState({ body, collapsed: me?.collapsed }) } : null } : {}),
+      // What my body suffers from, the worst first, each in words.
+      ...(conditions ? { conditions, ...(me?.collapsed ? { collapsed: true } : {}) } : {}),
       // And how warm they are, while a hard winter is on (cold.ts).
-      ...(me?.health && isCold(world.winter) && knows(args.contract, HEALTH_CONTRACT) ? { warmth: { state: warmthState(me.warmth) } } : {}),
+      ...(me && body && isCold(world.winter) && knows(args.contract, HEALTH_CONTRACT) ? { warmth: { state: warmthState(me.warmth) } } : {}),
       // Mood (town-eno.1), as a word, likewise.
       ...(knows(args.contract, MOOD_CONTRACT) ? { mood: mood ? { state: moodWord(mood) } : null } : {}),
       // What I feel and why, in words (town-eno.5): as in `look`, not during a conversation.
@@ -1014,11 +1022,11 @@ export const listen = mutation({
         ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}),
       });
     }
-    // And health (town-0jt.1). With an older CLI, which can't tell them of it, they have none: it is kept as it was.
-    if (me && !me.health && knows(args.contract, HEALTH_CONTRACT)) {
-      await sendInput(ctx, worldStatus, 'startHealth', { playerId: me.id, ...(tokenDoc.health ? { health: tokenDoc.health } : {}) });
-    } else if (me?.health && !knows(args.contract, HEALTH_CONTRACT)) {
-      await ctx.db.patch(tokenDoc._id, { health: me.health });
+    // And a body, whose conditions are its health (town-0jt.1). With an older CLI, which can't tell them of it, they have none: it is kept as it was.
+    if (me && !bodyOf(me) && knows(args.contract, HEALTH_CONTRACT)) {
+      await sendInput(ctx, worldStatus, 'startHealth', { playerId: me.id, ...(bodyOf(tokenDoc) ? { body: bodyOf(tokenDoc) } : {}) });
+    } else if (me && bodyOf(me) && !knows(args.contract, HEALTH_CONTRACT)) {
+      await ctx.db.patch(tokenDoc._id, { body: bodyOf(me), health: undefined });
       await sendInput(ctx, worldStatus, 'stopHealth', { playerId: me.id });
     }
     const result = await listenForEvents(ctx.db, {
@@ -1139,7 +1147,7 @@ export const move = mutation({
     // one to the other: that takes a door.
     const there = areaAt(map?.areas, { x: args.x, y: args.y })?.id;
     const inTown = args.x < (map?.townWidth ?? width);
-    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
+    const others = world.players.filter((p) => p.id !== me.id && p.liftedBy === undefined).map((p) => p.position);
     // The two numbers the other way round, as a shape has its rows first: said if that is a cell they can walk to, or one of a place or a thing.
     const swapped = { x: args.y, y: args.x };
     const meant = () =>
@@ -1173,6 +1181,7 @@ export const move = mutation({
     const requested = { x: args.x, y: args.y };
     const spot = map ? walkTarget(map, me.position, requested, others) : null;
     const destination = spot ? { x: spot.x, y: spot.y } : requested;
+    refuseIfTooFar(map, me, destination);
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: `(${destination.x}, ${destination.y})`, ...because });
     const hint = spot && !spot.reachable ? meant() : undefined;
@@ -1184,6 +1193,7 @@ export const stop = mutation({
   args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted({ ...me, sleep: undefined }, 'move', args.contract);
     // Stop also gets a sleeper up (town-4rn.3), unless they collapsed and are still spent.
     if (me.sleep && !canGetUp(me.sleep, me.energy)) {
       throw new ConvexError("You fell asleep from exhaustion and can't get up yet. You will be able to after a while.");
@@ -1221,7 +1231,7 @@ export const wait = mutation({
   handler: async (ctx, args) => {
     const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    refuseIfFainted(me, 'wait', args.contract);
+    refuseIfFainted(me, 'wait', args.contract, 'can');
     const info = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
     const nameOf = (id: string) => playerName(info, id);
     const active = sortConversations(world.conversations, me.id).busy;
@@ -1817,6 +1827,10 @@ export const pay = mutation({
 export const pour = mutation(treatsApi.pour);
 export const give = mutation(treatsApi.give);
 
+// Someone who has collapsed is picked up, and put down (api/lifting.ts).
+export const lift = mutation(liftingApi.lift);
+export const layDown = mutation(liftingApi.layDown);
+
 // The debt to pay: the number given, or the only one owed to who is named.
 function debtMeant(debts: Debt[], me: string, { debt, name }: { debt?: number; name?: string }, today = 0): number {
   if (debt !== undefined) return debt;
@@ -1834,7 +1848,7 @@ function debtMeant(debts: Debt[], me: string, { debt, name }: { debt?: number; n
 /** ['pay'] and which debts, when I owe this person in view something and they are within reach (town-g8u.2). */
 function payAction(carry: CarryState | undefined, me: WorldPlayer, playerId: string, contract: string | undefined): { actions: string[]; debts?: number[] } {
   const [mine, other] = [carry?.carrierOf(me.id), carry?.carrierOf(playerId)];
-  if (!carry || !mine || !other?.human || !knows(contract, DEALS_CONTRACT) || outCold(mine) || outCold(other) || !handsReach(mine, other)) return { actions: [] };
+  if (!carry || !mine || !other?.human || !knows(contract, DEALS_CONTRACT) || helpless(mine) || helpless(other) || !handsReach(mine, other)) return { actions: [] };
   const debts = owing(carry.town.world.debts, mine.human, other.human);
   return debts.length ? { actions: ['pay'], debts } : { actions: [] };
 }
@@ -2363,10 +2377,10 @@ export const fish = seededWork<FishPlan>('fish', {
 // Cut down the tree next to me (town-8lk.2, aiTown/chopping.ts). It takes a while, and its end is told (`chopped`), with how
 // much wood lies where the tree stood; walking, stopping or falling asleep before that leaves the tree
 // as it was. Refused, with the reason, as fish is. How much wood it is is chance, of the number drawn here.
-export const chop = seededWork<ChopPlan>('chop', {
+export const chop = seededWork<ChopPlan | TooWeak>('chop', {
   since: WOOD_CONTRACT,
   tooOld: 'Cutting trees needs a newer town CLI. Update the town CLI.',
-  plan: ({ map, mine, carry }) => planChop(map?.things ?? [], carry.states, mine, carry.chopperOf),
+  plan: ({ map, mine, carry }) => tooWeakFor(mine) ?? planChop(map?.things ?? [], carry.states, mine, carry.chopperOf),
   refusal: chopRefusal,
   at: TREE,
 });
@@ -2676,7 +2690,7 @@ async function askForGame(
   if (across && across !== to) throw new ConvexError(`${nameOf(across)} has the other chair.`);
   const them = nameOf(to);
   const player = world.players.find((p) => p.id === to);
-  const out = player && outCold(player);
+  const out = player && helpless(player);
   if (!player || out) throw new ConvexError(out ? `You can't ask ${them}: ${outColdText(them, out)}` : `${them} is no longer in the town.`);
   const character = player.human && (await ctx.db.get(player.human as Id<'characters'>));
   if (!character || !knows(character.contract, DRAUGHTS_CONTRACT)) {
@@ -2786,11 +2800,15 @@ function wakeNeeds(me: WorldPlayer, talking: boolean, contract: string | undefin
   const hunger = hungerState(me.hunger ?? freshHunger(100));
   const social = me.social ? socialState(me.social) : undefined;
   const energy = me.energy ? energyState(me.energy) : undefined;
-  const health = me.health && knows(contract, HEALTH_CONTRACT) ? healthState(me.health) : undefined;
+  const body = bodyOf(me);
+  const health = body && knows(contract, HEALTH_CONTRACT) ? healthState({ body, collapsed: me.collapsed }) : undefined;
+  // In a conversation, only those that weigh on them.
+  const conditions = liftingApi.conditionsOf(me, contract)?.filter(({ stage }) => !talking || stage !== 'minor');
   const critical = (s: string | undefined) => s === 'fainted' || (!!s && CRITICAL_WORDS.has(s));
   return {
     ...(!talking || hunger !== 'fine' ? { hunger } : {}),
     ...(health && (!talking || health !== 'healthy') ? { health } : {}),
+    ...(conditions?.length ? { conditions } : {}),
     // How warm they are is told like health, while it is cold (cold.ts).
     ...(health && me.warmth && (!talking || warmthState(me.warmth) !== 'warm') ? { warmth: warmthState(me.warmth) } : {}),
     ...(social && (!talking || critical(social)) ? { social } : {}),
@@ -3009,11 +3027,11 @@ async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
 function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) {
   const carrying = carry?.carrierOf(me.id)?.carrying;
   if (!carrying) return {};
-  const canEat = isFood(carrying.kind) && !outCold(me) && !isMeeting(world, me);
+  const canEat = isFood(carrying.kind) && !helpless(me) && !isMeeting(world, me);
   // One that wants a flag is for a CLI that has it.
-  const hangs = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) ? waysToEquip(carry!.carrierOf(me.id)!, carrying.kind, { arms: true, near: [], stores: carry!.stores, stacks: [] }).filter((way) => !way.includes('--') || knows(contract, SWAP_CONTRACT)) : [];
-  const canGut = knows(contract, SMITHY_CONTRACT) && !outCold(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
-  const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world, carry!.carrierOf(me.id)!).ok;
+  const hangs = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !helpless(me) ? waysToEquip(carry!.carrierOf(me.id)!, carrying.kind, { arms: true, near: [], stores: carry!.stores, stacks: [] }).filter((way) => !way.includes('--') || knows(contract, SWAP_CONTRACT)) : [];
+  const canGut = knows(contract, SMITHY_CONTRACT) && !helpless(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
+  const canPlace = knows(contract, FURNITURE_CONTRACT) && !helpless(me) && !inTalk(world, me) && planPlace(carry!.town.world, carry!.carrierOf(me.id)!).ok;
   const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...hangs, ...(canGut ? ['gut'] : []), ...(carry && planPour(carry.town, me.id).ok ? ['pour tea'] : [])];
   return { carrying: { ...shown(carrying, contract), ...(isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) ? { does: toolDoes(carrying.kind) } : {}), ...(actions.length ? { actions } : {}) } };
 }
@@ -3032,7 +3050,7 @@ const toolsOf = ({ belt = [], carrying }: Pick<WorldPlayer, 'belt' | 'carrying'>
 /** The tools on my belt, to a CLI that is told of tools, and what can be done with each now; absent: none. */
 const myBelt = (me: WorldPlayer | undefined, contract: string | undefined) =>
   me?.belt?.length && knows(contract, TOOLS_CONTRACT)
-    ? { belt: beltTold(me).map((tool) => ({ ...tool, does: toolDoes(tool.kind), ...(!outCold(me) && planUnequip(me, tool.kind).ok ? { actions: [`unequip ${tool.kind}`] } : {}) })) }
+    ? { belt: beltTold(me).map((tool) => ({ ...tool, does: toolDoes(tool.kind), ...(!helpless(me) && planUnequip(me, tool.kind).ok ? { actions: [`unequip ${tool.kind}`] } : {}) })) }
     : {};
 /** Where a tool that I took is now, and what it does. With `onto` it hangs on my belt (town-p59.6): so my arms are as they were. */
 const nowOnBelt = ({ gets, onto }: Taking, me: WorldPlayer): { belt?: ReturnType<typeof beltTold>; text?: string } =>
@@ -3223,13 +3241,14 @@ export const moveTo = mutation({
     const building = memory?.id ?? target.thingId ?? placeId;
     const itsDoor = building && !me.inside && knowsGround(args.contract) ? map?.things?.find((t) => t.kind === DOOR && t.area === undefined && t.leads === building) : undefined;
     const cells = itsDoor ? itsDoor.cells.map(([x, y]) => ({ x, y })) : target.cells;
-    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
+    const others = world.players.filter((p) => p.id !== me.id && p.liftedBy === undefined).map((p) => p.position);
     const to = memory ? memory.kind : kind;
     const stop = map && approachCell(map, me.position, cells, others, !!itsDoor || (!!to && hasFront(to)), !!to && isStoodOn(to));
     if (!stop) {
       throw new ConvexError(`You can't find a way to ${target.name} from here.`);
     }
     const destination = { x: stop.x, y: stop.y };
+    refuseIfTooFar(map, me, destination);
     // Already there (on or right next to it): nothing to do (town-03d).
     if (!stop.already) {
       await keepWorldAlive(ctx, worldStatus);
@@ -3275,7 +3294,7 @@ export const invite = mutation({
     if (args.playerId === me.id || (args.name && myName && sameName(args.name.trim(), myName))) {
       throw new ConvexError("You can't invite yourself");
     }
-    refuseIfFainted(me, 'invite anyone', args.contract);
+    refuseIfFainted(me, 'invite anyone', args.contract, 'can');
     const byId = args.playerId !== undefined && world.players.find((p) => p.id === args.playerId);
     // Invited by id: named only if in view (never by the id itself).
     const askedById = () =>
@@ -3422,7 +3441,7 @@ export const accept = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), name: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    refuseIfFainted(me, 'accept an invite', args.contract);
+    refuseIfFainted(me, 'accept an invite', args.contract, 'can');
     // An invite into a group (town-a4x.8).
     const group = await groupInviteToMe(ctx.db, world, me, args.name, 'accept');
     if (group) {
@@ -3581,6 +3600,7 @@ async function groupRefusal(
   for (const id of [...conversation.participants.map((m) => m.playerId), newcomer]) {
     const who = id === viewer ? 'you' : nameOf(id);
     const p = world.players.find((x) => x.id === id);
+    if (id === newcomer && p?.collapsed) return `${who} ${who === 'you' ? 'have' : 'has'} collapsed and can't walk over`;
     if (!p?.human || world.agents.some((a) => a.playerId === id)) return `${who} only talk${who === 'you' ? '' : 's'} in pairs`;
     const character = await db.get(p.human as Id<'characters'>);
     if (!speaksAtLeast(character?.contract, EPIC_CONTRACT)) {
@@ -3628,8 +3648,8 @@ async function groupOf(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, pla
 }
 
 /** ['invite'] while I am talking, for someone free I could ask into my conversation. */
-async function canInviteIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, p: { playerId: string; status: string; fainted?: boolean; asleep?: boolean }, nameOf: (id: string) => string) {
-  if (outCold(me) || p.fainted || p.asleep || p.status !== 'free' || arrivalIn(world, p.playerId)) return [];
+async function canInviteIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, p: { playerId: string; status: string; fainted?: boolean; asleep?: boolean; collapsed?: boolean }, nameOf: (id: string) => string) {
+  if (outCold(me) || p.fainted || p.asleep || p.collapsed || p.status !== 'free' || arrivalIn(world, p.playerId)) return [];
   const mine = sortConversations(world.conversations, me.id).active;
   if (!mine || mine.leaving || (mine.arrivals ?? []).some((a) => a.playerId === p.playerId)) return [];
   return (await groupRefusal(db, world, mine, p.playerId, nameOf, me.id)) ? [] : ['invite'];
@@ -3637,7 +3657,7 @@ async function canInviteIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer,
 
 /** ['join-in'] when I could join the conversation this person is in now. */
 async function canJoinIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, playerId: string, nameOf: (id: string) => string) {
-  if (outCold(me) || arrivalIn(world, me.id)) return [];
+  if (helpless(me) || arrivalIn(world, me.id)) return [];
   const mine = sortConversations(world.conversations, me.id);
   if (mine.active || mine.outgoing) return [];
   const theirs = sortConversations(world.conversations, playerId).active;
@@ -3773,7 +3793,7 @@ export const leaveConversation = mutation({
     const text = args.message?.trim();
     if (args.message !== undefined) {
       checkMessage(text ?? '');
-      refuseIfFainted(me, 'talk', args.contract);
+      refuseIfFainted(me, 'talk', args.contract, 'can');
     }
     const sorted = sortConversations(world.conversations, me.id);
     // On the way into a group, or waiting to be welcomed (town-a4x.8): leaving stops that.
@@ -3837,7 +3857,7 @@ export const say = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const text = args.text.trim();
     checkMessage(text);
-    refuseIfFainted(me, 'talk', args.contract);
+    refuseIfFainted(me, 'talk', args.contract, 'can');
     const conversation = myConversation(world, me);
     if (!conversation) {
       return await refuseMessage(ctx.db, world, me);
@@ -3875,6 +3895,8 @@ export const leaveWorld = mutation({
     if (!me) {
       throw new ConvexError(goneFrom(tokenDoc, world) ?? 'You are not in the town');
     }
+    // Whoever has collapsed stays, and can be helped.
+    if (me.collapsed) throw new ConvexError(COLLAPSED_TEXT);
     await keepWorldAlive(ctx, worldStatus);
     const left = await willDrop(ctx, worldStatus, world, me, args.contract);
     await sendInput(ctx, worldStatus, 'leave', { playerId: me.id });

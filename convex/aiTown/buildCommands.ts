@@ -6,6 +6,7 @@
 // changed in between, as when another held the ground first.
 import { v } from 'convex/values';
 import type { Actor } from './actor';
+import { TooWeak, tooWeakFor } from './body';
 import { handSpeed } from './practice';
 import { PIECE_MS, bring, buildRow, isConfirmed, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
@@ -105,21 +106,23 @@ export const buildCommands = {
     args: { playerId: v.string(), ...spotArgs },
     plan: (town, { playerId, ...spot }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planGround(town, hands.who, spot) : hands;
+      return hands.ok ? tooWeakFor(hands.who) ?? planGround(town, hands.who, spot) : hands;
     },
     apply: (town, { playerId, ...spot }) => void holdGround(town, playerId, spot),
-    refusal: (spot, plan) => groundRefusal(plan, spot),
+    refusal: (spot, plan) => (plan.reason === 'tooWeak' ? plan.why : groundRefusal(plan, spot)),
   }),
   // Works on the site `thingId`. Or, of what is built with bare hands (`site`): holds the ground, puts what they carry of it
   // there, and begins, all in one, so that it is done whole or not at all.
   work: answeredAtOnce({
     args: { playerId: v.string(), thingId: v.optional(v.string()), site: v.optional(v.object(spotArgs)), because: v.optional(v.string()), ...inSpirits },
-    plan: (town, { playerId, thingId, site }): WorkPlan | Refused<WorkRefusedAt> | Refused<GroundRefused> | Extract<ReturnType<typeof handsOf>, { ok: false }> => {
+    plan: (town, { playerId, thingId, site }): WorkPlan | TooWeak | Refused<WorkRefusedAt> | Refused<GroundRefused> | Extract<ReturnType<typeof handsOf>, { ok: false }> => {
       const hands = handsOf(town, playerId);
       if (!hands.ok) return hands;
       const { who } = hands;
       if (thingId !== undefined && who.crafting?.doing === 'building' && who.crafting.thingId === thingId) return { ok: false, reason: 'already' };
       if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
+      const weak = tooWeakFor(who);
+      if (weak) return weak;
       if (!site) {
         const plan = planWork(town.things, town.world.placed, who, (p) => p.id === thingId);
         return plan.ok ? { ok: true, thingId: plan.thing.id } : plan;
@@ -144,7 +147,7 @@ export const buildCommands = {
       const mood = spirits ? { spirits } : {};
       return beginWork(town, playerId, { doing: 'building', thingId: id, what: kind, done: 0, left: pieceTime(kind, who, mood), ...mood }, { because, towards: nearestCell({ cells }, who.position).cell });
     },
-    refusal: ({ playerId, site }, plan, town) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan, town.playerOf(playerId))),
+    refusal: ({ playerId, site }, plan, town) => (plan.reason === 'tooWeak' ? plan.why : 'kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan, town.playerOf(playerId))),
   }),
   // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does. Whose it is has emptied it; what was in an abandoned one is lost.
   takeDown: aimedAtOnce({

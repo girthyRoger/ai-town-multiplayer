@@ -1,60 +1,18 @@
-// Health (town-0jt.1): a CLI player's meter from 100 (full) to 0, in the bands of the needs (needs.ts): weak at 50 or
-// below, dying at 25 or below, and better again only at 60 and at 35. It is no need: nothing fills it, and it runs
-// down only with hunger, and in a hard winter with the cold (cold.ts). It falls while they are starving or freezing, no faster for both,
-// and comes back while their hunger is fine and they are warm, two town days either way from end to end, awake or asleep; else it stands still.
-//
-// Which it is goes by the band of hunger that is stored, and that the player is told: once starving they are so until
-// their hunger is better (35), and once hungry until it is fine (60). So what they read and what happens agree.
-//
-// At 0 they die (`die`, the one place that does it). It is no leaving: they are in the town as the same player, at
-// where an arrival is put, with the needs, health and mood of someone new to the town (newcomer.ts), nothing in their
-// arms and no coins. What it ended, and who is told, follows in happenings.ts.
-//
-// Only a player whose CLI knows of health has it (contract 0.4.15), as with energy and mood.
-import { Infer } from 'convex/values';
+// Dying (town-0jt.1): of the end of a condition that kills, or with no consciousness left (body.ts, `isDead`). What it takes from someone, what it
+// leaves them, and what they are told of it.
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
-import { DAY_MS } from './clock';
-import { Cause, WarmthState, warmthState } from './cold';
+import { causeOf } from './body';
+import type { Cause } from './cold';
 import type { Town } from './command';
-import { Hunger, HungerState, hungerState } from './hunger';
-import { aThing, listNames } from './names';
 import { UsedTo, moodAfterDeath, stillUsedToText, usedTo } from './mood';
-import { Meter, fill, meterValidator, spend, storedLevel } from './needs';
+import { aThing, listNames } from './names';
 import type { Stats } from './newcomer';
 import { lying } from './putBy';
 import type { Seat } from './seating';
 import { Carrying, dropAll, dropBelt } from './stacks';
 import { countOf } from './tally';
 import { PutDown, putDownFood, putDownWork, standStill } from './work';
-
-export const healthValidator = meterValidator;
-export type Health = Infer<typeof healthValidator>;
-
-export const HEALTH_WORDS = ['healthy', 'weak', 'dying'] as const;
-export type HealthState = (typeof HEALTH_WORDS)[number];
-export const healthState = (health: Meter): HealthState => HEALTH_WORDS[storedLevel(health)];
-
-/** Game time from full to none while starving, and from none to full while hunger is fine. */
-export const HEALTH_MS = 2 * DAY_MS;
-
-const WAY: Record<HungerState, -1 | 0 | 1> = { fine: 1, hungry: 0, starving: -1, fainted: -1 };
-
-const WAY_OF_WARMTH: Record<WarmthState, -1 | 0 | 1> = { warm: 1, cold: 0, freezing: -1 };
-
-/** `dt` of game time passes for a meter, by the hunger they have now, and how warm they are. */
-export function stepHealth(health: Health, hunger: Hunger, dt: number, warmth?: Meter) {
-  const points = (dt * 100) / HEALTH_MS;
-  const way = Math.min(WAY[hungerState(hunger)], WAY_OF_WARMTH[warmthState(warmth)]);
-  if (way < 0) spend(health, points);
-  else if (way > 0) fill(health, points);
-}
-
-/** What it falls of now, or did last. */
-export function causeOf({ hunger, warmth }: { hunger?: Hunger; warmth?: Meter }): Cause {
-  const freezing = warmthState(warmth) === 'freezing';
-  return freezing && hunger && WAY[hungerState(hunger)] < 0 ? 'both' : freezing ? 'cold' : 'hunger';
-}
 
 /** Who can die: an actor with what dying changes besides. */
 type Mortal = Actor & Partial<Stats> & { id: string; seat?: Seat; activity?: unknown };
@@ -63,7 +21,7 @@ type Mortal = Actor & Partial<Stats> & { id: string; seat?: Seat; activity?: unk
  * Someone has died. `from`: where. `was`: what they were at. `dropped`: what they carried, and `lay`, what lay there of
  * it before. `coins`: how many they had. `seat`: the chair they were on. `used`: what they are used to still. `now`: when, on the wall clock.
  */
-export type HealthHappened = {
+export type DeathHappened = {
   what: 'died';
   playerId: string;
   now: number;
@@ -84,9 +42,9 @@ export type HealthHappened = {
  * They die where they are, and are at `to` at once; undefined: there is no open ground in the town, and they stay.
  * `fresh`: what someone new to the town has now, which they have from now on.
  */
-export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now'>, who: Mortal, to: Point | undefined, fresh: Stats): HealthHappened {
+export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now'>, who: Mortal, to: Point | undefined, fresh: Stats): DeathHappened {
   const { position, inside, seat, coins = 0 } = who;
-  const of = causeOf(who as { hunger?: Hunger; warmth?: Meter });
+  const of = causeOf(who.body ?? fresh.body);
   standStill(who);
   const eating = putDownFood(who);
   const { off, ...work } = putDownWork(who, { stacks: world.stacks, canLie }) ?? {};
@@ -106,7 +64,8 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
     delete who.inside;
   }
   who.coins = 0;
-  who.health = fresh.health;
+  who.body = fresh.body;
+  delete who.collapsed;
   who.hunger = fresh.hunger;
   who.social = fresh.social;
   // An older CLI may not know of these.
@@ -116,24 +75,10 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
   return { what: 'died', playerId: who.id, now, of, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, ...(belt.length ? { belt } : {}), coins, ...(seat ? { seat } : {}), ...(who.mood ? { used: usedTo(who.mood) } : {}) };
 }
 
-/** A full meter. */
-export const freshHealth = (): Health => ({ value: 100, level: 0 });
-
-// ---------------------------------------------------------------------------
-// Words
-// ---------------------------------------------------------------------------
-
-/** That their health is in another band now. */
-export function healthText(state: HealthState, was: HealthState): string {
-  if (state === 'healthy') return 'You are healthy again.';
-  if (state === 'weak' && was === 'dying') return 'You are no longer dying. You are weak.';
-  return `You are ${state}.`;
-}
-
 /** What someone who died is told. `dropped`: the sentence of what they carried ("You dropped 3 wheat."); `tools`: those that were on their belt; `used`: what they are used to, for a CLI that knows of it. */
 export function diedText({ coins, at, talking, of = 'hunger', gone }: { coins: number; at: Point; talking?: boolean; of?: Cause; gone?: boolean }, dropped?: string, tools: string[] = [], used?: UsedTo): string {
   return [
-    `${{ hunger: 'You starved', cold: 'You froze to death', both: 'You were starving and freezing' }[of]}: you had no health left, and you died.`,
+    { hunger: 'You starved to death.', cold: 'You froze to death.', both: 'You were starving and freezing, and you died.' }[of],
     ...(dropped ? [`${dropped.replace(/\.$/, '')} where you died.`] : []),
     ...(tools.length ? [`What was on your belt lies there${dropped ? ' too' : ''}: ${listNames(tools.map(aThing))}.`] : []),
     ...(coins ? [`The ${coins === 1 ? '1 coin you had is' : `${coins} coins you had are`} gone.`] : []),
@@ -141,7 +86,7 @@ export function diedText({ coins, at, talking, of = 'hunger', gone }: { coins: n
     'Your memories, your store, what the town keeps for you and your debts are as they were.',
     gone
       ? 'Whoever dies in the hard winter is gone until the next chapter: you are out of the town, and can come back when that starts.'
-      : `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs and your health are those of someone new to the town, and what you felt is behind you.`,
+      : `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs and your body are those of someone new to the town, and what you felt is behind you.`,
     ...(used && !gone ? [stillUsedToText(used)] : []),
   ].join(' ');
 }

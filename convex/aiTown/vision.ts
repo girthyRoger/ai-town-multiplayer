@@ -169,6 +169,8 @@ type PlayerLike = {
   pathfinding?: PathfindingLike;
   hunger?: { faintedFor?: number };
   sleep?: unknown;
+  collapsed?: unknown;
+  liftedBy?: string;
   seat?: unknown;
   // The room they are in (areas.ts); absent: out in the town.
   inside?: string;
@@ -234,6 +236,9 @@ export type PlayerInView = {
   fainted?: boolean;
   // Asleep (town-4rn.3): seen from outside too.
   asleep?: boolean;
+  // Too weak to stand (body.ts); and the name of who carries them, or "you".
+  collapsed?: boolean;
+  carriedBy?: string;
   // On a chair (town-7lw.1).
   seated?: boolean;
 };
@@ -298,6 +303,8 @@ export function viewFrom(opts: {
         movement: movementOf(p.position, p.pathfinding, me.position),
         ...(p.hunger?.faintedFor !== undefined ? { fainted: true } : {}),
         ...(outCold(p) === 'asleep' ? { asleep: true } : {}),
+        ...(p.collapsed ? { collapsed: true } : {}),
+        ...(p.liftedBy !== undefined ? { carriedBy: p.liftedBy === me.id ? 'you' : playerName(opts.info, p.liftedBy) } : {}),
         ...(p.seat && inSight(me, p) ? { seated: true } : {}),
       };
     });

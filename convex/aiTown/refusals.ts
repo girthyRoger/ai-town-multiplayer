@@ -2,6 +2,7 @@
 // adds what is nearest in view, and a command that helps), and by the event `notDone` when the engine refuses
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
+import type { TooWeak } from './body';
 import type { SellPlan } from './buyers';
 import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, HOLDS_IN_ALL, OVEN, PutPlan, TakeBackPlan } from './containers';
@@ -494,8 +495,10 @@ export function harvestRefusal(plan: No<ReapPlan> | NotNow): string {
   }
 }
 
-export function chopRefusal(plan: No<ChopPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+export function chopRefusal(plan: No<ChopPlan> | TooWeak | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
+    case 'tooWeak':
+      return plan.why;
     case 'already':
       return 'You are cutting a tree down already.';
     case 'talking':
@@ -508,8 +511,10 @@ export function chopRefusal(plan: No<ChopPlan> | { reason: 'already' | 'talking'
 }
 
 /** Of mining a rock (town-beo.6). What it gives, and when it is back, is for the book. */
-export function mineRefusal(plan: No<MinePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+export function mineRefusal(plan: No<MinePlan> | TooWeak | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
+    case 'tooWeak':
+      return plan.why;
     case 'already':
       return 'You are mining already.';
     case 'talking':
@@ -786,7 +791,7 @@ function whyBefore(command: string, reason: string, contract: string, saved: str
   return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ reason, kind: rented[0], price: rented[1].price }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
-const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', buyTreat: 'buy', pourTea: 'pour', giveGift: 'give', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
+const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', buyTreat: 'buy', pourTea: 'pour', giveGift: 'give', lift: 'pick anyone up', layDown: 'put anyone down', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract, saved) ?? inWordsOf(contract, isSentToBooks(contract) ? saved : withoutBooks(saved));

@@ -26,6 +26,8 @@ const BODY = new PIXI.Rectangle(-FRAME / 2, -FRAME * ANCHOR.y, FRAME, FRAME);
 const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
 // Where the bottom of what is held above the head is, relative to (x, y): on the raised hands.
 const HELD_AT = -7;
+// How far someone carried is moved, px, to lie with their middle over whoever carries them: they lie to the right of their feet.
+const CARRIED_X = -3;
 // Where the bottom of a bucket hangs from each hand, relative to (x, y); one bucket is in the first.
 // Seen from the side (facing right; mirrored for left) the first is in the near hand.
 const BUCKETS_AT = {
@@ -122,7 +124,9 @@ export const Character = ({
   isSpeaking = false,
   emoji = '',
   hunger,
-  fainted = false,
+  lies = false,
+  carried = false,
+  lifting = false,
   asleep,
   hidesZs = false,
   tapOn,
@@ -147,13 +151,16 @@ export const Character = ({
   // Shows a speech bubble if true.
   isSpeaking?: boolean;
   emoji?: string;
-  // Shows the hunger cloud, cream (hungry) or red (starving) (town-3xm.1); not while fainted.
+  // Shows the hunger cloud, cream (hungry) or red (starving) (town-3xm.1); not while lying down.
   hunger?: 'hungry' | 'starving';
-  // Lies down: the player has fainted from hunger.
-  fainted?: boolean;
+  // Lies down: the player has fainted from hunger, or collapsed.
+  lies?: boolean;
+  // Lies on the raised arms of whoever carries them, who stands at (x, y); and carries someone so.
+  carried?: boolean;
+  lifting?: boolean;
   // Asleep (town-4rn.8), with z's above the head. In a bed: the pack's sleep pose, laid over the
-  // bed whose top cell is (x, y). On the ground: lying down, the pose of someone who fainted (the
-  // z's tell the two apart: a fainted character has none).
+  // bed whose top cell is (x, y). On the ground: lying down, the pose of someone who fainted or collapsed (the
+  // z's tell them apart: only a sleeper has any).
   asleep?: 'bed' | 'ground';
   // Asleep where the z's are drawn by what is over them (LeanTos.tsx).
   hidesZs?: boolean;
@@ -178,9 +185,9 @@ export const Character = ({
   // Left frames are the right ones mirrored, baked into the sheet by `npm run art`.
   const roundedOrientation = Math.floor(orientation / 90) % 4;
   const direction = ['right', 'down', 'left', 'up'][roundedOrientation] ?? 'down';
-  const inBed = asleep === 'bed' && !fainted;
-  // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
-  const lying = fainted || asleep === 'ground';
+  const inBed = asleep === 'bed' && !lies;
+  // Lying on the ground: fainted, collapsed, or asleep there. The pack's fall plays once and its last frame stays.
+  const lying = lies || asleep === 'ground';
   const atWork = lying || inBed ? undefined : working;
   // Work that the sheets have no frames of, or that a newer server sends, is drawn standing.
   const how: (typeof WORK_ANIMATIONS)[WorkKind] | undefined = atWork && WORK_ANIMATIONS[atWork];
@@ -188,7 +195,7 @@ export const Character = ({
   const fishing = atWork === 'fishing';
   const overhead = carrying?.kind === WATER || fishing ? undefined : carrying;
   const sitting = seated && !lying && !inBed;
-  const kind = sitting ? 'sit' : work ? work.kind : overhead ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
+  const kind = sitting ? 'sit' : work ? work.kind : overhead || lifting ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
   const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : kind === 'walk' ? direction : `${kind}_${direction}`;
 
   const caught = fishing ? carrying?.count ?? 0 : 0;
@@ -254,10 +261,10 @@ export const Character = ({
         }
         onFrameChange={onFrame}
         anchor={inBed ? SLEEP_ANCHOR : fishing ? FISHING_ANCHOR : ANCHOR}
-        x={sitting && side ? -mirror * SEAT_AT.back : 0}
-        y={inBed ? SLEEP_TOP : sitting ? SEAT_AT.y : 0}
+        x={sitting && side ? -mirror * SEAT_AT.back : carried ? CARRIED_X : 0}
+        y={inBed ? SLEEP_TOP : sitting ? SEAT_AT.y : carried ? HELD_AT - FEET_BELOW_CENTRE : 0}
       />
-      {asleep && !fainted && !hidesZs && <Zs {...ZS_AT[asleep]} />}
+      {asleep && !lies && !hidesZs && <Zs {...ZS_AT[asleep]} />}
       {overhead && <StackItem item={overhead} x={0} y={HELD_AT + drop} />}
       {side && buckets.length > 0 && (
         <>

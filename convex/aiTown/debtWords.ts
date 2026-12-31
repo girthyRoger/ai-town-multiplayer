@@ -100,12 +100,18 @@ export function cantPayText(cant: CantPay, { number, with: other, what, left }: 
       return `${outColdText(other, 'asleep')} ${owed}`;
     case 'otherFainted':
       return `${outColdText(other, 'fainted')} ${owed}`;
+    case 'otherCollapsed':
+      return `${outColdText(other, 'collapsed')} ${owed}`;
     case 'cantTake':
       return `${other} cannot take it now. ${owed}`;
     case 'youAsleep':
       return HANDS.asleep;
     case 'youFainted':
       return HANDS.fainted;
+    case 'youCollapsed':
+      return HANDS.collapsed;
+    case 'youLift':
+      return HANDS.lifting;
     case 'youLeft':
       return HANDS.noPlayer;
   }

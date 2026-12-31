@@ -1,7 +1,7 @@
 // The commands that begin to make something by a recipe, declared as command.ts says. The rules are in recipes.ts. The
 // player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
-import { Town, aimedAtOnce, answeredAtOnce, handsOf } from './command';
+import { Town, aimedAtOnce, answeredAtOnce, handsOf, isDown } from './command';
 import type { Making } from './crafting';
 import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, paceOf, planMake } from './recipes';
 import { bakeRefusal, cookRefusal, gutRefusal, sawRefusal, smithyRefusal, toolmakingRefusal, woodworkRefusal } from './refusals';
@@ -44,7 +44,7 @@ function begin(town: Town, playerId: string, doing: Making['doing'], made: MakeP
 
 // As the engine has always said it, of all work.
 const error = (doing: Making['doing'], reason: string) =>
-  reason === 'asleep' || reason === 'fainted' ? `Can't work while ${reason}` : reason === 'talking' ? `Can't work while in a conversation` : reason === 'already' ? `Already ${doing}` : undefined;
+  isDown(reason) ? `Can't work while ${reason}` : reason === 'talking' ? `Can't work while in a conversation` : reason === 'already' ? `Already ${doing}` : undefined;
 
 // `food`: what is made; absent, as in one queued by the release before, the first of its kind. `count`: how many, or as many as can be.
 const args = { playerId: v.string(), food: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()), ...inSpirits };

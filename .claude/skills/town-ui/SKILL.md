@@ -22,8 +22,8 @@ piece goes there too, so that every panel gets it.
 | `Tabs` | parts of one panel that are read one at a time | actions |
 | `Slot` | goods, with their count; greyed when there are none | anything that is not goods |
 | `Coins` | any number of coins | |
-| `Bar` | how much there is of something with an end: a daily limit, the wood a fire can hold, the wear of a thing, the straw that is left, the work on a site | needs and health: those are `NeedMeter` |
-| `NeedMeter` (a row of `NEED_METERS`) | health, energy and hunger, in that order, on a character's sheet | anything with a number |
+| `Bar` | how much there is of something with an end: a daily limit, the wood a fire can hold, the wear of a thing, the straw that is left, the work on a site, what a body can still do | needs: those are `NeedMeter` |
+| `NeedMeter` (a row of `NEED_METERS`) | energy and hunger, in that order, then warmth in a hard winter, on a character's sheet | anything with a number |
 | `Face` | a character in a list, or the one a thing belongs to (a field's owner, at the top of its panel, with their name large) | |
 | `ui-speech` | words a character said | anything else |
 | `ui-paper` (parchment) | the notice board, as it is paper pinned up in the town | other panels |
@@ -54,8 +54,7 @@ look (the market stall is under Beach). For panels, the best sheets are `UI/0.2.
 
 - Short: a feeling is a word or two with a plus or minus ("Slept on ground"), two marks when it moves mood a lot. A
   new feeling needs its words in `FEELING_LABELS` (`src/feelings.ts`).
-- Needs and health are meters with no numbers. Health has its own fill (`health-fill`, 27x3) and icon (`health-icon`, 10x8),
-  the red and the heart of the pack's own bar; without the pack a plain red and a `+` show. Goods and coins have numbers.
+- Needs are meters with no numbers. What a body suffers from is told in words under them, each with its stage ("Hypothermia, severe"), or "Healthy". Goods and coins have numbers.
 - Coins on a character's sheet are what they hold now. The notice board shows what is written on it, which may be older.
 - An empty part says so in a few words ("No deals yet."), and its tab stays.
 

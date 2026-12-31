@@ -90,10 +90,13 @@ const cantPayValidator = v.object({
     v.literal('apart'),
     v.literal('otherAsleep'),
     v.literal('otherFainted'),
+    v.literal('otherCollapsed'),
     v.literal('cantTake'),
     // Of themselves, by the time the engine came to it.
     v.literal('youAsleep'),
     v.literal('youFainted'),
+    v.literal('youCollapsed'),
+    v.literal('youLift'),
     v.literal('youLeft'),
   ),
   // With `lacks`.

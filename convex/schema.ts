@@ -8,7 +8,7 @@ import { playerMemoryTables } from './playerMemory/schema';
 import { hungerValidator } from './aiTown/hunger';
 import { socialValidator } from './aiTown/social';
 import { energyValidator } from './aiTown/energy';
-import { healthValidator } from './aiTown/health';
+import { bodyValidator } from './aiTown/body';
 import { meterValidator } from './aiTown/needs';
 import { goneValidator } from './aiTown/winter';
 import { moodValidator } from './aiTown/mood';
@@ -47,8 +47,9 @@ export default defineSchema({
     social: v.optional(socialValidator),
     // And their energy (town-4rn.2).
     energy: v.optional(energyValidator),
-    // And their health (town-0jt.1).
-    health: v.optional(healthValidator),
+    // And what their body suffered from (aiTown/body.ts). `health`: of a character who has not been in the town since there are bodies.
+    body: v.optional(bodyValidator),
+    health: v.optional(meterValidator),
     // And how warm they were, if a hard winter was on (cold.ts).
     warmth: v.optional(meterValidator),
     // They died in one, and can't come back in that chapter (winter.ts).

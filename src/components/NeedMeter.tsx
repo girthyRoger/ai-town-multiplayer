@@ -1,9 +1,8 @@
 // A need's meter (town-f51; energy: town-4rn.8): the pack's bar with an icon socket, its green fill
 // as long as the need is met, and the need's icon in the socket. No numbers. The pieces are built by
 // npm run art (data/art/manifest.json, "ui"); the pixels are scaled by whole numbers so they stay
-// crisp. NEED_METERS is the one list of the needs the page shows: a new one is a line there. Health
-// (town-0jt.1) is one of them here, with a fill of its own. The order is the user's choice.
-import { useState } from 'react';
+// crisp. NEED_METERS is the one list of the needs the page shows: a new one is a line there. The order is the user's choice.
+// What the body suffers from has no meter: it is told in words (PlayerDetails.tsx).
 import { Player } from '../../convex/aiTown/player.ts';
 import { COLD_AT, FREEZING_AT, warmthState } from '../../convex/aiTown/cold.ts';
 import { artUrl } from '../art.ts';
@@ -26,15 +25,12 @@ const pixelated = { imageRendering: 'pixelated' as const };
 // What goes in the socket: a picture built by npm run art (data/art/manifest.json, "ui"), with its
 // size in pixels and the frame row its top sits on (-1: one row above the frame); or a letter
 // drawn in the page's font while a need has no picture of its own.
-// A picture's own `glyph` stands in for it where the art is not there.
-type Icon = { image: string; w: number; h: number; top: number; glyph?: string } | { glyph: string } | 'thermometer';
+type Icon = { image: string; w: number; h: number; top: number } | { glyph: string } | 'thermometer';
 export type NeedMeterDef = {
   id: string;
   label: string;
   icon: Icon;
-  // What fills the track, as long as the track is: a picture, and the plain colour under it.
-  fill?: { image: string; colour: string };
-  // In place of a picture, a plain colour that goes with how the character is; and where on the track its words begin, marked.
+  // In place of the green picture that fills the track, a plain colour that goes with how the character is; and where on the track its words begin, marked.
   colour?: (player: Player) => string;
   marks?: number[];
   // Said when the meter is empty.
@@ -43,15 +39,6 @@ export type NeedMeterDef = {
   value: (player: Player) => number | undefined;
 };
 export const NEED_METERS: NeedMeterDef[] = [
-  // Only of players who have it (town-0jt.1).
-  {
-    id: 'health',
-    label: 'Health',
-    icon: { image: 'health-icon', w: 10, h: 8, top: -1, glyph: '+' },
-    fill: { image: 'health-fill', colour: '#c8453b' },
-    empty: 'No health left',
-    value: (p) => p.health?.value,
-  },
   { id: 'energy', label: 'Energy', icon: { image: 'energy-icon', w: 10, h: 9, top: -1 }, empty: 'Exhausted', value: (p) => p.energy?.value },
   { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon', w: 10, h: 8, top: -1 }, empty: 'Starving', value: (p) => p.hunger?.value },
   // Only while a hard winter is on (cold.ts): nobody has it else.
@@ -62,9 +49,7 @@ const FILL = { image: 'meter-fill', colour: '#6faa3c' };
 export default function NeedMeter({ need, player, value, scale }: { need: NeedMeterDef; player: Player; value: number; scale: number }) {
   const k = scale;
   const plain = need.colour?.(player);
-  const fill = need.fill ?? FILL;
   const { icon } = need;
-  const [missing, setMissing] = useState(false);
   const filled = Math.round((Math.max(0, Math.min(100, value)) / 100) * TRACK.w);
   return (
     <div
@@ -86,10 +71,10 @@ export default function NeedMeter({ need, player, value, scale }: { need: NeedMe
       />
       <div
         className="absolute overflow-hidden"
-        style={{ left: TRACK.x * k, top: (TOP + TRACK.y) * k, width: filled * k, height: TRACK.h * k, background: plain ?? fill.colour }}
+        style={{ left: TRACK.x * k, top: (TOP + TRACK.y) * k, width: filled * k, height: TRACK.h * k, background: plain ?? FILL.colour }}
       >
         {!plain && <img
-          src={artUrl(`${UI}/${fill.image}.png`)}
+          src={artUrl(`${UI}/${FILL.image}.png`)}
           alt=""
           style={{ ...pixelated, width: TRACK.w * k, height: TRACK.h * k, maxWidth: 'none' }}
         />}
@@ -101,11 +86,10 @@ export default function NeedMeter({ need, player, value, scale }: { need: NeedMe
         <div className="absolute" style={{ left: (SOCKET.x + Math.floor((SOCKET.w - THERMOMETER.w) / 2)) * k, top: 0 }}>
           <Thermometer state={warmthState(player.warmth)} scale={k} />
         </div>
-      ) : 'image' in icon && !(missing && icon.glyph) ? (
+      ) : 'image' in icon ? (
         <img
           src={artUrl(`${UI}/${icon.image}.png`)}
           alt=""
-          onError={() => setMissing(true)}
           className="absolute"
           style={{
             ...pixelated,

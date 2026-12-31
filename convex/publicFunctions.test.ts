@@ -60,6 +60,8 @@ const APPROVED: Record<string, string> = {
   'town:price': 'player command: what I ask others for a day of a thing of mine within reach (town-r1r.4)',
   'town:saw': 'player command: logs I carry into planks, at a saw bench within reach (town-r1r.2)',
   'town:buy': 'player command: buy a book at the bookshelf within reach (town-0jt.2)',
+  'town:lift': 'player command: pick up someone within reach who has collapsed',
+  'town:layDown': 'player command: put down whom they carry',
   'town:pour': 'player command: pour the tea they carry in a conversation (town-3fb.20)',
   'town:give': 'player command: give the wrapped gift they carry to someone within reach (town-3fb.20)',
   'town:fish': 'player command: fish at the fishing spot they stand on (town-8lk.1)',

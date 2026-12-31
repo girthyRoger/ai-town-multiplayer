@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
@@ -6,16 +7,17 @@ import type { Player } from '../../convex/aiTown/player.ts';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
-import { Coins, Label, Pixels, Socket, Under } from './Panel.tsx';
+import { Bar, Coins, Label, Pixels, Socket, Under } from './Panel.tsx';
 import { doingLine } from '../doing.ts';
 import { BELT } from '../../convex/aiTown/belt.ts';
 import { feelingsView, moodWord, usedTo, usedToOfThem } from '../../convex/aiTown/mood.ts';
+import { FUNCTIONS, bodyOf, conditionsTold, functionsOf } from '../../convex/aiTown/body.ts';
 import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
-// A character's sheet (town-f51; redesigned in town-3fb.11): what is seen at a glance (portrait, needs, coins,
+// A character's sheet (town-f51; redesigned in town-3fb.11): what is seen at a glance (portrait, needs, what their body suffers from, coins,
 // what is in their arms and on their belt, mood, what they are doing), under their name the trade they have, then three tabs: Talk (the conversation they are in, and the last one), Deals
-// (what they owe and are owed, and their trades) and About (their description). Desktop shows it in a panel at
+// (what they owe and are owed, and their trades) and About (what their body can still do, and their description). Desktop shows it in a panel at
 // the top right; a phone shows the top in the bottom sheet's peek and the rest when the sheet is dragged up.
 
 export const SHEET_TABS = ['Talk', 'Deals', 'About'] as const;
@@ -42,6 +44,42 @@ export function CharacterTrade({ game, playerId }: SheetProps) {
   return trade ? <Under>{trade}</Under> : null;
 }
 
+/** What their body suffers from, the worst first, each with how bad it is; nothing for one without a body. */
+function Conditions({ player }: { player: Player }) {
+  const body = bodyOf(player);
+  if (!body) return null;
+  const told = conditionsTold(body);
+  if (!told.length) return <span className="text-brown-200">Healthy</span>;
+  return (
+    <ul aria-label="Conditions" className="leading-tight">
+      {told.map(({ name, stage }) => (
+        <li key={name}>
+          {name.charAt(0).toUpperCase() + name.slice(1)}, <span className="text-brown-200">{stage}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What their body can still do, each a bar that is full in someone healthy. */
+function BodyFunctions({ player }: { player: Player }) {
+  if (!bodyOf(player)) return null;
+  const left = functionsOf(player);
+  return (
+    <div className="mb-4">
+      <Label>Body</Label>
+      <div className="grid grid-cols-[auto_1fr] gap-x-3 items-center">
+        {FUNCTIONS.map((name) => (
+          <Fragment key={name}>
+            <span className="capitalize">{name}</span>
+            <Bar part={left[name]} whole={100} />
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** `compact`: the phone's peek, which has the word for their mood too. */
 export function CharacterTop({ game, playerId, compact }: SheetProps & { compact?: boolean }) {
   const player = game.world.players.get(playerId);
@@ -54,12 +92,13 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
         {look && <Pixels name={`portrait-${look}`} w={64} h={64} />}
       </div>
       <div className="ui-inset flex-grow min-w-0 flex flex-col justify-evenly items-start">
-        {/* Health for those who have it (town-0jt.1), energy for players who rest (town-4rn.8), and hunger: with three they are a size smaller, so that the top is no taller. */}
+        {/* Energy for players who rest (town-4rn.8), hunger, and warmth in a hard winter: with three they are a size smaller, so that the top is no taller. */}
         {NEED_METERS.map((need) => {
           const value = need.value(player);
           return value === undefined ? null : <NeedMeter key={need.id} need={need} player={player} value={value} scale={compact || meters > 2 ? 3 : 4} />;
         })}
         {compact && player.mood && <Mood mood={player.mood} />}
+        <Conditions player={player} />
         {/* Those they hold now; the board has them as they were written up. */}
         {player.human && <Coins count={player.coins ?? 0} />}
       </div>
@@ -134,7 +173,13 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
 export function CharacterTab({ tab, ...props }: SheetProps & { tab: SheetTab; worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement>; newestLast?: boolean }) {
   if (tab === 'Talk') return <Talk {...props} />;
   if (tab === 'Deals') return <Deals {...props} />;
-  return <p>{props.game.playerDescriptions.get(props.playerId)?.description}</p>;
+  const player = props.game.world.players.get(props.playerId);
+  return (
+    <>
+      {player && <BodyFunctions player={player} />}
+      <p>{props.game.playerDescriptions.get(props.playerId)?.description}</p>
+    </>
+  );
 }
 
 /** `newestLast`: the conversation before this one is above it, not under it. */

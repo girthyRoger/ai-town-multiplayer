@@ -23,7 +23,7 @@ import { playerName } from './names';
 import type { Placed } from './placed';
 import type { Rejoined } from './player';
 import type { Rents } from './rents';
-import { HANDS, isHands, outCold } from './rest';
+import { HANDS, Helpless, helpless, isHands } from './rest';
 import type { Stack } from './stacks';
 import type { Stores } from './stores';
 import type { PutBy } from './putBy';
@@ -157,11 +157,16 @@ export const aimedAtOnce = <Args extends PropertyValidators, Plan extends AnyPla
   };
 };
 
-/** Who does something with their hands: a CLI player, awake. */
-export function handsOf(town: Town, playerId: string): { ok: true; who: Actor } | { ok: false; reason: 'noPlayer' | 'asleep' | 'fainted' } {
+/** Why someone can do nothing with their hands. */
+export type NoHands = 'noPlayer' | 'lifting' | Helpless;
+/** Whether it is that they are out cold, or down. */
+export const isDown = (reason: string): reason is Helpless => reason === 'asleep' || reason === 'fainted' || reason === 'collapsed';
+
+/** Who does something with their hands: a CLI player, awake and on their feet, with nobody in their arms. */
+export function handsOf(town: Town, playerId: string): { ok: true; who: Actor } | { ok: false; reason: NoHands } {
   const who = town.playerOf(playerId);
   if (!who?.human) return { ok: false, reason: 'noPlayer' };
-  const out = outCold(who);
+  const out = helpless(who) ?? (who.lifting === undefined ? undefined : 'lifting');
   return out ? { ok: false, reason: out } : { ok: true, who };
 }
 
@@ -170,7 +175,7 @@ export const doer = (game: Game, playerId: string) => ({ playerId, character: ga
 
 function usualError(name: string, playerId: string, reason: string) {
   if (reason === 'noPlayer') return `No CLI player ${playerId}`;
-  if (reason === 'asleep' || reason === 'fainted') return `Can't carry while ${reason}`;
+  if (isDown(reason)) return `Can't carry while ${reason}`;
   return `Can't ${name}: ${reason}`;
 }
 

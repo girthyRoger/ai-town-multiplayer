@@ -496,11 +496,11 @@ export const setEnergy = internalMutation({
   },
 });
 
-// Development only: set a CLI player's health (town-0jt.1), as setHunger: `npx convex run testing:setHealth
-// '{"name":"Sam","value":30}'`. It falls only while they are starving (`setHunger` to 0) or freezing. At 0 they die at the next
-// tick, unless their hunger is fine and they are warm.
-export const setHealth = internalMutation({
-  args: { name: v.string(), value: v.number() },
+// Development only: give a CLI player a condition (aiTown/body.ts), at a severity from 0 (none) to 100: `npx convex run testing:setCondition
+// '{"name":"Sam","kind":"hypothermia","severity":60}'`; of frostbite, `where` too, `hands` or `feet`. Minor from 0, moderate from 30, severe from 60, extreme
+// from 85, and at 100 hypothermia and starvation kill. It goes on from there as the cold and their hunger have it.
+export const setCondition = internalMutation({
+  args: { name: v.string(), kind: v.string(), severity: v.number(), where: v.optional(v.union(v.literal('hands'), v.literal('feet'))) },
   handler: async (ctx, args) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const descriptions = await ctx.db
@@ -514,10 +514,10 @@ export const setHealth = internalMutation({
     if (!player) {
       throw new Error(`No player named ${args.name} in the town`);
     }
-    if (!player.health) {
+    if (!player.body) {
       throw new Error(`${args.name}'s CLI doesn't know about health`);
     }
-    await insertInput(ctx, worldStatus.worldId, 'setHealth', { playerId: player.id, value: args.value });
+    await insertInput(ctx, worldStatus.worldId, 'setCondition', { playerId: player.id, condition: args.kind, severity: args.severity, ...(args.where ? { where: args.where } : {}) });
   },
 });
 
@@ -538,7 +538,7 @@ export const setWarmth = internalMutation({
     if (!player) {
       throw new Error(`No player named ${args.name} in the town`);
     }
-    if (!player.health) {
+    if (!player.body) {
       throw new Error(`${args.name}'s CLI doesn't know about health`);
     }
     await insertInput(ctx, worldStatus.worldId, 'setWarmth', { playerId: player.id, value: args.value });
@@ -796,6 +796,7 @@ export const startOver = internalMutation({
         hunger: undefined,
         social: undefined,
         energy: undefined,
+        body: undefined,
         health: undefined,
         mood: undefined,
         coins: undefined,

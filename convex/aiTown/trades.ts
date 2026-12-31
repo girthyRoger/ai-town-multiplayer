@@ -24,7 +24,7 @@ import { toolIs } from './toolWords';
 import { isTool } from './tools';
 import { amountText, fromNow } from './debtWords';
 import { conversationId } from './ids';
-import { outCold } from './rest';
+import { Helpless, helpless } from './rest';
 import { Carrying, Freshness, STACK_KINDS, areSeveral, freshness, isStackKind, knowsStack, some, stackKindOf, stackLimit, told, tooWorn, tradeable, wordFor } from './stacks';
 import { Stores, storesOf } from './stores';
 import { WearWord, worstWord } from './wear';
@@ -103,6 +103,7 @@ export const endValidator = v.object({
     v.literal('apart'),
     v.literal('asleep'),
     v.literal('fainted'),
+    v.literal('collapsed'),
     v.literal('left'),
     v.literal('died'),
     v.literal('dayPassed'),
@@ -227,6 +228,8 @@ export function overText(offer: Pick<Offer, 'from' | 'to'> & Terms, ended: ToldE
       return `${it} is over: ${who} fell asleep.`;
     case 'fainted':
       return `${it} is over: ${who} fainted.`;
+    case 'collapsed':
+      return `${it} is over: ${who} collapsed.`;
     case 'left':
       return `${it} is over: ${who} left the town.`;
     case 'died':
@@ -256,6 +259,7 @@ export function offerStory(offer: Pick<Offer, 'from' | 'to'> & Terms, end: End |
     apart: 'They moved apart.',
     asleep: `${by} fell asleep.`,
     fainted: `${by} fainted.`,
+    collapsed: `${by} has collapsed.`,
     left: `${by} left the town.`,
     died: `${by} died.`,
     dayPassed: 'Its day passed.',
@@ -339,7 +343,7 @@ export function lacking(side: Side, who: Actor, keeping: Keeping): { reason: 'la
 
 type Party = 'from' | 'to';
 /** Why two can't trade now, whatever the offer: one has left the town or is out cold, or they are not within reach. */
-type Parted = { ok: false; reason: 'left' | 'asleep' | 'fainted'; who: Party } | { ok: false; reason: 'apart' };
+type Parted = { ok: false; reason: 'left' | Helpless; who: Party } | { ok: false; reason: 'apart' };
 /** Why a side can't be met: `who` lacks an item, has bread that is stale now or a tool that is nearly worn out, or no room for what they would get. */
 type Unmet = { ok: false; reason: 'lacks' | 'stale' | 'worn' | 'noRoom'; who: Party; item: Item };
 /** Why a day that an offer names can't be owed by any more: it is over, or its chapter is. */
@@ -353,7 +357,7 @@ type Calendar = Pick<Town['world'], 'chapterNow' | 'clock'>;
 function parted(from: Actor | undefined, to: Actor | undefined): Parted | undefined {
   if (!from || !to) return { ok: false, reason: 'left', who: from ? 'to' : 'from' };
   for (const [who, p] of [['from', from], ['to', to]] as const) {
-    const out = outCold(p);
+    const out = helpless(p);
     if (out) return { ok: false, reason: out, who };
   }
   return handsReach(from, to) ? undefined : { ok: false, reason: 'apart' };
@@ -398,6 +402,7 @@ export function endOf(offer: Pick<Offer, 'from' | 'to'>, plan: TradePlan): End {
     case 'left':
     case 'asleep':
     case 'fainted':
+    case 'collapsed':
       return { how: plan.reason, by: offer[plan.who] };
     case 'apart':
     case 'dayPassed':

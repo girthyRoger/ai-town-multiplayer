@@ -74,12 +74,12 @@ export const QUIET_END_TEXT = 'Nobody spoke for two minutes, so the conversation
 export const closeEnough = (a: Pick<Player, 'position' | 'seat'>, b: Pick<Player, 'position' | 'seat'>) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b) || besideTable(a, b);
 
 /** Whether someone is not to be moved for a talk: they are on a chair (town-7lw.1), or at work or a meal that goes on through it. */
-const staysPut = (p: Player) => !!p.seat || !!goesOnWith(p);
+const staysPut = (p: Player) => !!p.seat || !!goesOnWith(p) || !!p.collapsed || p.liftedBy !== undefined;
 /** Nor turned: who eats turns to those they talk with, as they need not face their food. */
 const keepsFacing = (p: Player) => !!p.seat || !!workThroughTalk(p);
 
 type Stands = { id: string; position: Point; pathfinding?: unknown };
-type Meets = Stands & Pick<Player, 'seat' | 'tilling' | 'farming' | 'crafting' | 'eating'>;
+type Meets = Stands & Pick<Player, 'collapsed' | 'seat' | 'tilling' | 'farming' | 'crafting' | 'eating'>;
 /**
  * How two come together once an invite is accepted. `here`: they are near enough already. `steps`: the longer walk; both walk, but for
  * who goes on with their work or meal (`goesOn`), or keeps a seat at a table (`keepsSeat`): the other comes to them.
@@ -89,6 +89,9 @@ export type Meeting =
   // Why not: both are at work, or at a meal, that keeps them where they are; there is no free place beside the one who is; or no way between them.
   | { ok: false; reason: 'bothStay' | 'noRoom' | 'noWay' };
 
+/** Whether the other comes all the way to someone: they go on with their work or meal, keep a seat at a table, or can't get up. */
+const isComeTo = (p: Meets) => !!goesOnWith(p) || keepsSeat(p) || !!p.collapsed;
+
 /** The rule for it, for the engine and the player API alike. `everyone`: in the town. */
 export function planMeeting(map: Parameters<typeof meetingPlan>[0], inviter: Meets, invitee: Meets, everyone: Iterable<Stands>): Meeting {
   const goesOn = [inviter, invitee].flatMap((p) => {
@@ -96,6 +99,14 @@ export function planMeeting(map: Parameters<typeof meetingPlan>[0], inviter: Mee
     return doing ? [{ playerId: p.id, doing }] : [];
   });
   if (closeEnough(inviter, invitee)) return { ok: true, here: true, steps: 0, goesOn };
+  // Whoever can't get up is come to, whatever the other is at.
+  const down = [inviter, invitee].filter((p) => p.collapsed);
+  if (down.length === 1) {
+    const [stays, walks] = down[0] === inviter ? [inviter, invitee] : [invitee, inviter];
+    const walk = goesOnWith(walks) ? null : walkBeside(map, walks.position, stays.position, positionsBut(everyone, walks.id));
+    if (walk) return { ok: true, steps: walk.steps, goesOn: [] };
+  }
+  if (down.length) return { ok: false, reason: shortestWalk(map, inviter.position, invitee.position) ? 'bothStay' : 'noWay' };
   if (goesOn.length > 1) return { ok: false, reason: shortestWalk(map, inviter.position, invitee.position) ? 'bothStay' : 'noWay' };
   if (!goesOn.length) {
     // From a seat at a table nobody gets up while the other can come to them.
@@ -404,7 +415,7 @@ export class Conversation {
       return;
     }
     // Someone at work, at a meal or at a table waits for it there, and then for the other to come.
-    if (goesOnWith(player) || keepsSeat(player)) return;
+    if (isComeTo(player)) return;
 
     // Keep moving towards the other player: a walk of the player's own goes on (an inviter's
     // while the invite waits; an accept cancels both players' walks).
@@ -425,7 +436,7 @@ export class Conversation {
   walkOverTo(game: Game, player: Player, other: Player): Point | null {
     const standing = standingBut(game.world.players.values(), player.id, other.id);
     if (this.state()?.state === 'accepted') {
-      if (goesOnWith(other) || keepsSeat(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
+      if (isComeTo(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
       const inviter = this.creator === player.id ? player : other;
       const invitee = inviter === player ? other : player;
       const plan = meetingPlan(game.worldMap, inviter.position, invitee.position, standing);
