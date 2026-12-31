@@ -137,7 +137,7 @@ export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue, states:
 // Why the work ended: done (all milled; as many baked as asked for), the oven ran out, its fire or
 // the pit's went out, no more bread or fish fits in the arms, the arms hold something else now, the thing is no longer there, the tool
 // that it can't be done without is no longer on the belt, or cut short.
-export type CraftEndReason = 'done' | 'noTool' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'wornOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
+export type CraftEndReason = 'done' | 'tooWeak' | 'noTool' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'wornOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
 
 /** Milling as it begins, in the engine and in the player API's replay. */
 export const beginMilling = ({ spirits }: InSpirits): Crafting => ({ doing: 'milling', worked: 0, ...(spirits ? { spirits } : {}) });
@@ -177,13 +177,14 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   otherKind: 'What you carry has changed.',
   gone: 'What you worked at is gone.',
   noTool: 'The tool for it is no longer on your belt.',
+  tooWeak: 'You are too weak for it now.',
 };
 
 /** How the end of eating one of FOODS is told. `state`: the word for their hunger now. */
 export function ateText(reason: StopEatingReason, food: string, state: string): string {
   const { one, many, fills } = FOODS[food] ?? { one: food, fills: WHOLE_MEAL };
   if (reason === 'full') return `You ate ${one}${fills === 0 ? '' : fills >= WHOLE_MEAL ? ', and you are full' : state === 'fine' ? '' : `, and you are still ${state}`}.`;
-  return reason === 'moved' || reason === 'stopped' || reason === 'talking' || reason === 'died'
+  return reason === 'moved' || reason === 'stopped' || reason === 'talking' || reason === 'collapsed' || reason === 'died'
     ? `You didn't finish the ${food}, and ${many ? 'they are' : 'it is'} untouched. ${CUT_SHORT[reason]}`
     : `The ${food} you were eating ${many ? 'are' : 'is'} gone.`;
 }

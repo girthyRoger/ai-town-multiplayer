@@ -26,6 +26,12 @@ describe('what a character carries, on the sheet', () => {
     expect(line({ carrying: { kind: 'bread', count: 3, age: staleAt } })).toBe('Standing around, carrying 3 stale bread');
   });
 
+  test('someone who has collapsed, and who has them in their arms', () => {
+    expect(line({ lifting: 'p:2', pathfinding: {} })).toBe('Walking, carrying someone');
+    expect(line({ collapsed: { since: 1 }, liftedBy: 'p:2' })).toBe('Collapsed, carried by someone');
+    expect(line({ collapsed: { since: 1 } })).toBe('Collapsed');
+  });
+
   test('nothing said with empty arms', () => {
     expect(line({})).toBe('Standing around');
   });

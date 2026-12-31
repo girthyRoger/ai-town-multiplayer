@@ -182,7 +182,8 @@ export const PixiGame = (props: {
         <LeanTos layer="under" things={map.things} placed={placed} players={players} area={room?.id} tileDim={tileDim} />
         {players.filter(isAtTable).map(playerShown)}
         <Tables things={map.things} states={states} area={room?.id} tileDim={tileDim} />
-        {players.filter((p) => !isAtTable(p) && !isUnderLeanTo(p, placed)).map(playerShown)}
+        {/* Who is carried is over whoever carries them. */}
+        {players.filter((p) => !isAtTable(p) && !isUnderLeanTo(p, placed)).sort((a, b) => Number(!!a.liftedBy) - Number(!!b.liftedBy)).map(playerShown)}
         {!room && <MerchantAndHorse layer="over" {...visiting} />}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsHands things={map.things} area={room?.id} tileDim={tileDim} />

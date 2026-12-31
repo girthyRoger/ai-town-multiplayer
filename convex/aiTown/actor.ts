@@ -1,4 +1,5 @@
 import type { Point, Vector } from '../util/types';
+import type { Body } from './body';
 import type { Commitment } from './commitment';
 import type { Crafting } from './crafting';
 import type { Farming, Tilling } from './farming';
@@ -40,6 +41,11 @@ export type Actor = {
   crafting?: Crafting;
   /** How warm they are, while a hard winter is on (cold.ts); absent: warm. */
   warmth?: { value: number; level?: number };
+  /** What their body suffers from (body.ts); absent: their CLI knows of none. */
+  body?: Body;
+  /** Whom they carry, and who carries them (lifting.ts). */
+  lifting?: string;
+  liftedBy?: string;
   /** Of a CLI player: how full they are. */
   hunger?: { value?: number };
   /** What they set out to do, and why. */

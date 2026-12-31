@@ -34,7 +34,7 @@ const holding = { kind: 'wood', count: HELD };
 /** All that a plan that is refused may say beside why. */
 export const PLAN = {
   holding, there: holding, stack: holding, belt: [{ kind: 'mallet' }], tool: 'mallet', what: 'wheat', kind: 'windmill', kinds: ['stand'], items: [holding],
-  store: 'chest', into: 'oven', by: 'p:2', price: 2, coins: 1, owner: { name: 'Rosa' }, field: {}, passed: [{ where: '(1, 2)', why: 'indoors' }], last: [63, 63], box: 'here',
+  why: 'You are too weak for that.', store: 'chest', into: 'oven', by: 'p:2', price: 2, coins: 1, owner: { name: 'Rosa' }, field: {}, passed: [{ where: '(1, 2)', why: 'indoors' }], last: [63, 63], box: 'here',
 };
 /** Every reason that a function has a sentence for, by its own `case`s. */
 const reasonsOf = (refusal: (...args: never[]) => string) => [...new Set([...refusal.toString().matchAll(/case ['"](\w+)['"]/g)].map(([, reason]) => reason))];

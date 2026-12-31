@@ -1,6 +1,7 @@
 // The books (town-0jt.2, town-p59.9, town-beo.9, town-r1r.6): that each trade's tells all of it, out of the game's own tables,
 // and what no other does; what can be bought; and what stays with a character. What players are told by the
 // commands is in convex/town.test.ts.
+import { conditionAt } from './body';
 import { TREAT_KINDS, isTreat } from './treats';
 import { ECONOMY_CONTRACT } from '../contract';
 import { defaultWorldMap } from '../map';
@@ -374,14 +375,14 @@ test('a book is sold at no more than its reader was told, by the engine too, and
 });
 
 test('a book is paid for once, and stays with its character as they die, leave and come back (criteria 2, 5)', () => {
-  const t = coinsTown([{ id: 'p:1', coins: 25, hunger: { value: 0, level: 2 }, health: { value: 100, level: 0 } }], { things: [SHELF] });
+  const t = coinsTown([{ id: 'p:1', coins: 25, hunger: { value: 0, level: 2 }, body: { conditions: [] } }], { things: [SHELF] });
   expect(['farming', 'farming'].map((book) => t.attempt('buy', { playerId: 'p:1', book }))).toEqual(['done', "Can't buy: bought"]);
   expect([t.p('p:1').coins, t.p('p:1').books]).toEqual([15, ['farming 2']]);
   expect(t.events('bookBought').map((e) => e.data)).toMatchObject([{ book: 'farming', coins: 10, character: 'human p:1' }]);
   t.input('startChapter');
   t.input('endChapter');
   t.p('p:1').coins = 3;
-  t.p('p:1').health!.value = 0;
+  t.p('p:1').body = { conditions: [conditionAt('starvation', 99.99999)] };
   t.pass(1000);
   // Dead: the coins are gone, and the book is not.
   expect([t.p('p:1').coins, t.p('p:1').books]).toEqual([0, ['farming 2']]);

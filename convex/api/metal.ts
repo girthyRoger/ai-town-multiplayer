@@ -9,6 +9,7 @@ import { ANVIL } from '../aiTown/fittings';
 import { isFurniture } from '../aiTown/furniture';
 import type { Aimed } from '../aiTown/commands';
 import type { InputArgs } from '../aiTown/inputs';
+import { tooWeakFor } from '../aiTown/body';
 import { planMine } from '../aiTown/mining';
 import { ROCKS } from '../aiTown/rocks';
 import { SOMEONE, aThing } from '../aiTown/names';
@@ -63,6 +64,8 @@ export const mine = {
       const rock = things.find((t) => t.id === now.thingId)?.kind ?? 'rock';
       return { ...answer(rock, now.count - now.done), already: true, text: 'You are mining already.' };
     }
+    const weak = tooWeakFor(who);
+    if (weak) throw new ConvexError(weak.why);
     const plan = planMine(things, carry.states, who, (id) => workerAt(others, 'mining', id)?.id, asked);
     if (!plan.ok) {
       // Rocks are of more than one kind: the nearest with ore in it, whichever it is.

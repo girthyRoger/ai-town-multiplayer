@@ -1,9 +1,12 @@
-// Health, and dying of hunger (town-0jt.1): how the meter moves, what death takes, keeps and ends, and who is told.
+// What a body suffers from (body.ts), what that keeps someone from, collapsing and being carried (lifting.ts); and dying (town-0jt.1): what
+// death takes, keeps and ends, and who is told.
 import { jest } from '@jest/globals';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
-import { EventData, tellEvent } from './eventLog';
-import { HEALTH_MS, HEALTH_WORDS, diedText, healthState, healthText } from './health';
+import { EventData, knowsKind, tellEvent } from './eventLog';
+import { Body, ConditionKind, bodyOf, cantStand, conditionAt, conditionsTold, freshBody, functionsOf, healthState, isTooWeak, paceOf, tooWeakText } from './body';
+import { diedText } from './dying';
+import { settleLifting } from './lifting';
 import { meterAt } from './needs';
 import { SerializedPlayer } from './player';
 import { baseScore, endsActivity, guaranteed, intensityOf, stimulusOf } from './salience';
@@ -18,7 +21,7 @@ type Town = ReturnType<typeof coinsTown>;
 type Start = Partial<SerializedPlayer> & { id: string };
 
 /** Someone starving, with so much health. */
-const starving = (id: string, health = 100, extra: Partial<SerializedPlayer> = {}): Start => ({ id, hunger: { ...STARVING }, health: meterAt(health), ...extra });
+const starving = (id: string, health = 100, extra: Partial<SerializedPlayer> = {}): Start => ({ id, hunger: { ...STARVING }, body: { conditions: health < 100 ? [conditionAt('starvation', 100 - health)] : [] }, ...extra });
 /** Someone who dies at the next tick. */
 const last = (id: string, extra: Partial<SerializedPlayer> = {}) => starving(id, 0.00001, extra);
 const of = (t: Town, id: string, ...kinds: string[]) =>
@@ -34,114 +37,207 @@ const minutesUntil = (t: Town, done: () => boolean, most = 1000) => {
   return Infinity;
 };
 
-describe('the meter', () => {
-  test('town-0jt.1, criterion 1: from full to none in three bands, at the thresholds of the needs, better only with their gap', () => {
-    expect(HEALTH_WORDS).toEqual(['healthy', 'weak', 'dying']);
-    expect([100, 50.1, 50, 25.1, 25, 0].map((value) => healthState(meterAt(value)))).toEqual(['healthy', 'healthy', 'weak', 'weak', 'dying', 'dying']);
-    const t = coinsTown([{ id: 'p:1', hunger: full(), energy: full(), health: { value: 0.1, level: 2 } }]);
-    const at: number[] = [];
-    let was = 'dying';
-    while (was !== 'healthy') {
-      t.p('p:1').hunger = full();
-      t.pass(MIN / 10);
-      const state = healthState(t.p('p:1').health!);
-      if (state !== was) at.push(Math.round(t.p('p:1').health!.value));
-      was = state;
-    }
-    expect(at).toEqual([35, 60]);
-  });
+/** A body with one condition. */
+const has = (kind: ConditionKind, severity: number, where?: 'hands' | 'feet') => ({ conditions: [conditionAt(kind, severity, where)] });
+const severities = (p: { body?: Body }) => p.body!.conditions.map(({ kind, severity, where }) => [kind, ...(where ? [where] : []), Math.round(severity)]);
 
-  test('town-0jt.1, criterion 2: it falls while starving, all of it in 2 town days, awake or asleep alike', () => {
-    expect(HEALTH_MS).toBe(2 * DAY_MS);
-    const awake = coinsTown([starving('p:1')]);
-    const asleep = coinsTown([starving('p:1', 100, { energy: { value: 5 }, sleep: { on: 'ground', since: 0 } })]);
-    for (let i = 0; i < 30; i++) {
-      awake.pass(MIN);
-      asleep.p('p:1').energy = { value: 5, level: 2 };
-      asleep.pass(MIN);
-    }
-    expect(asleep.p('p:1').outCold).toBe('asleep');
-    expect(awake.p('p:1').health!.value).toBeCloseTo(75);
-    expect(asleep.p('p:1').health!.value).toBeCloseTo(75);
-    let died = false;
-    const minutes = 30 + minutesUntil(awake, () => (awake.p('p:1').energy = full(), died ||= of(awake, 'p:1', 'died').length > 0));
-    expect(minutes).toBe((2 * DAY_MS) / MIN);
-  });
-
-  test('town-0jt.1, criteria 3 and 4: it stands still while hungry, also at the edges of the bands, and rises only while hunger is fine, all of it in 2 town days', () => {
-    const after = (hunger: SerializedPlayer['hunger'], health: number, ms = MIN) => {
-      const t = coinsTown([{ id: 'p:1', hunger, health: meterAt(health) }]);
-      t.pass(ms);
-      return t.p('p:1').health!.value;
-    };
-    const perMinute = 100 / 120;
-    // Hungry, on the way down and on the way up: a meter at 55 that was at 45 is hungry still, and one at 30 that was at 20, starving.
-    for (const hunger of [{ value: 49, level: 1 }, { value: 27, level: 1 }, { value: 58, level: 1 }]) expect(after(hunger, 70, 1000)).toBe(70);
-    expect(after({ value: 33, level: 2 }, 70)).toBeCloseTo(70 - perMinute);
-    expect(after({ value: 55, level: 0 }, 70)).toBeCloseTo(70 + perMinute);
-    expect(after(full(), 100)).toBe(100);
-    const t = coinsTown([{ id: 'p:1', hunger: full(), health: { value: 0.0001, level: 2 } }]);
-    const minutes = minutesUntil(t, () => ((t.p('p:1').hunger = full()), (t.p('p:1').energy = full()), t.p('p:1').health!.value >= 100 - 1e-3));
-    expect(minutes).toBe((2 * DAY_MS) / MIN);
-  });
-
-  test('town-0jt.1: from a full meal with nothing more to eat, 142.5 minutes to death: weak for 30, then dying for 30', () => {
-    const t = coinsTown([{ id: 'p:1', hunger: full(), health: full() }]);
+describe('conditions', () => {
+  test('starvation begins with no food in them, rises to death in 112 minutes, and falls as fast once they have eaten; a hungry person who has something in them has none', () => {
+    const t = coinsTown([{ id: 'p:1', hunger: full(), body: freshBody() }]);
     const at: Record<string, number> = {};
-    for (let m = 1 / 12; !at.died; m += 1 / 12) {
+    for (let m = 1 / 4; !at.died; m += 1 / 4) {
       t.p('p:1').energy = full();
-      t.pass(MIN / 12);
-      for (const e of t.events()) if (['hunger', 'health', 'died'].includes(e.data.kind)) at[(e.data as any).state ?? e.data.kind] ??= Math.round(m * 2) / 2;
+      t.pass(MIN / 4);
+      for (const e of t.events()) if (['hunger', 'condition', 'died'].includes(e.data.kind)) at[(e.data as any).state ?? (e.data as any).stage ?? e.data.kind] ??= Math.round(m);
     }
-    expect(at).toEqual({ hungry: 15, starving: 22.5, weak: 82.5, dying: 112.5, died: 142.5 });
+    // About two town days from a full meal, as it always was.
+    expect(at).toEqual({ hungry: 15, starving: 23, 0: 30, 1: 64, 2: 97, 3: 125, died: 142 });
+    const eats = coinsTown([{ id: 'p:1', hunger: full(), body: has('starvation', 50) }]);
+    eats.pass(28 * MIN);
+    expect(severities(eats.p('p:1'))).toEqual([['starvation', 25]]);
+    const hungry = coinsTown([{ id: 'p:1', hunger: { value: 20, level: 2 }, body: freshBody() }]);
+    hungry.pass(MIN);
+    expect(severities(hungry.p('p:1'))).toEqual([]);
+  });
+
+  test('each is told by its name, its stage, what it comes from and what it does, when it begins, changes its stage and is gone; never what to do, nor a number', () => {
+    const t = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, body: freshBody() }]);
+    const tell = () => of(t, 'p:1', 'condition').map((e) => text(e, 'p:1'));
+    t.pass(MIN);
+    expect(tell()).toEqual([expect.stringMatching(/^You have starvation: minor, from hunger\. /)]);
+    t.p('p:1').body = has('starvation', 29.9);
+    t.pass(MIN);
+    expect(tell()).toEqual([expect.stringMatching(/^Your starvation is worse: moderate, from hunger\. /)]);
+    t.pass(MIN);
+    expect(tell()).toEqual([]);
+    t.p('p:1').hunger = full();
+    t.p('p:1').body = { conditions: [{ ...conditionAt('starvation', 31), severity: 25.1 }] };
+    t.pass(MIN);
+    expect(tell()).toEqual([expect.stringMatching(/^Your starvation is better: minor, /)]);
+    t.p('p:1').body = has('starvation', 0.1);
+    t.pass(MIN);
+    expect(tell()).toEqual(['Your starvation is gone.']);
+    const all = (['starvation', 'hypothermia', 'frostbite'] as const).flatMap((kind) => [5, 40, 70, 90].map((n) => conditionsTold(has(kind, n, kind === 'frostbite' ? 'hands' : undefined))[0].text));
+    expect(all.filter((words) => /\d|%|town |should/.test(words))).toEqual([]);
+    expect(all[6]).toMatch(/^Hypothermia, severe, from the cold\./);
+  });
+
+  test('getting worse to moderate and beyond gets through whatever they are at; getting better wakes nobody', () => {
+    const event = (stage: number | undefined, was: number | undefined) => ({ kind: 'condition' as const, playerId: 'p:1', condition: 'hypothermia' as const, stage, was });
+    expect([event(0, undefined), event(1, 0), event(3, 2), event(1, 2), event(undefined, 0)].map((e) => [guaranteed(e), endsActivity(e), intensityOf(e) > 0])).toEqual([
+      [false, false, true], [true, false, true], [true, false, true], [false, false, false], [false, false, false],
+    ]);
+  });
+
+  test('healthy, weak and dying are still told, by what they have; a CLI from before conditions gets the words as they change', () => {
+    const word = (body: Body, collapsed?: object) => healthState({ body, collapsed });
+    expect([freshBody(), has('hypothermia', 20), has('hypothermia', 40), has('hypothermia', 70), has('hypothermia', 90), has('frostbite', 90, 'feet')].map((b) => word(b))).toEqual(['healthy', 'healthy', 'weak', 'weak', 'dying', 'weak']);
+    expect(word(freshBody(), {})).toBe('dying');
+    const t = coinsTown([starving('p:1', 70.1)]);
+    t.pass(MIN);
+    expect(of(t, 'p:1', 'health').map((e) => text(e, 'p:1'))).toEqual(['You are weak.']);
+    expect(['0.4.35', '0.4.36'].map((contract) => ['health', 'condition', 'collapsed'].filter((kind) => knowsKind(contract, kind)))).toEqual([['health', 'condition', 'collapsed'], ['condition', 'collapsed']]);
+  });
+
+  test('two at once weigh more than either', () => {
+    const f = (body: Body) => functionsOf({ body });
+    const both = { conditions: [...has('hypothermia', 40).conditions, ...has('starvation', 40).conditions] };
+    expect(f(both).consciousness).toBeLessThan(Math.min(f(has('hypothermia', 40)).consciousness, f(has('starvation', 40)).consciousness));
+    expect(isTooWeak({ body: { conditions: [...has('hypothermia', 70).conditions, ...has('starvation', 40).conditions] } })).toBe(true);
+    expect([has('hypothermia', 70), has('starvation', 40)].map((body) => isTooWeak({ body }))).toEqual([false, false]);
+  });
+
+  test('someone saved with the health there was before has the stage that matches, and does not die of the change', () => {
+    const was = (value: number, more: object = {}) => bodyOf({ health: meterAt(value), hunger: full(), ...more })!.conditions.map(({ kind, stage }) => [kind, stage]);
+    expect([was(100), was(80), was(40), was(10, { hunger: STARVING }), was(0, { warmth: meterAt(5) })]).toEqual([[], [], [['starvation', 2]], [['starvation', 2]], [['hypothermia', 2]]]);
+    expect(bodyOf({})).toBeUndefined();
   });
 });
 
-describe('what they are told', () => {
-  test('town-0jt.1, criterion 6: each change of band, once; getting worse gets through whatever they are at, getting better wakes nobody', () => {
-    const t = coinsTown([starving('p:1', 50.1)]);
-    const tell = () => of(t, 'p:1', 'health').map((e) => [e.state, text(e, 'p:1')]);
-    t.pass(MIN);
-    expect(tell()).toEqual([['weak', 'You are weak.']]);
-    t.pass(MIN);
-    expect(tell()).toEqual([]);
-    t.p('p:1').health!.value = 25.1;
-    t.pass(MIN);
-    expect(tell()).toEqual([['dying', 'You are dying.']]);
-    for (const [value, words] of [[34.9, ['weak', 'You are no longer dying. You are weak.']], [59.9, ['healthy', 'You are healthy again.']]] as const) {
-      t.p('p:1').health!.value = value;
-      t.p('p:1').hunger = full();
-      t.pass(MIN);
-      expect(tell()).toEqual([words]);
-    }
-    const event = (state: 'healthy' | 'weak' | 'dying', was: 'healthy' | 'weak' | 'dying') => ({ kind: 'health' as const, playerId: 'p:1', state, was });
-    expect([event('weak', 'healthy'), event('dying', 'weak'), event('weak', 'dying'), event('healthy', 'weak')].map((e) => [guaranteed(e), endsActivity(e), intensityOf(e)])).toEqual([
-      [true, false, 1], [true, false, 1], [true, false, 1], [false, false, 0],
-    ]);
-    expect(healthText('weak', 'healthy')).toBe('You are weak.');
+describe('too weak, and hardly able to walk', () => {
+  const things = [{ id: 'tree:9,3', kind: 'tree', cells: [[9, 4], [9, 3]] as Array<[number, number]> }];
+  test('under half their strength they can neither fell nor go on felling, and are told why; they can still eat and talk', () => {
+    const t = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, body: has('starvation', 70), carrying: { kind: 'bread', count: 2 } }], { things });
+    expect(isTooWeak(t.p('p:1'))).toBe(true);
+    expect(t.attempt('chop', { playerId: 'p:1', seed: 1 })).toBe("Can't chop: tooWeak");
+    expect(tooWeakText(t.p('p:1'))).toBe('You are too weak for that: you have severe starvation.');
+    expect(t.attempt('eat', { playerId: 'p:1', food: 'bread' })).toBe('done');
+    const chopping = { doing: 'chopping', thingId: 'tree:9,3', left: 1e8, done: 0, seed: 7 } as any;
+    const at = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, body: has('starvation', 59.9), crafting: chopping }], { things });
+    at.pass(MIN);
+    expect(at.p('p:1').crafting).toBeUndefined();
+    expect(text(of(at, 'p:1', 'chopped')[0], 'p:1')).toContain('too weak');
   });
 
-  test('town-0jt.1, criteria 2, 6 and 7: starving, weak and dying each wake a sleeper; who sleeps on dies of it, and is awake at the arrival spot', () => {
-    const t = coinsTown([{ id: 'p:1', hunger: { value: 25.01, level: 1 }, health: meterAt(51.2), energy: { value: 5 }, sleep: { on: 'ground', since: 0 } }]);
-    const again = () => {
-      t.p('p:1').energy = meterAt(5);
-      t.input('sleep', { playerId: 'p:1' });
-      t.events();
-    };
-    const woken = () => t.events().filter((e) => ['hunger', 'health', 'wokeUp', 'died'].includes(e.data.kind)).map((e) => [e.data.kind, (e.data as any).state ?? (e.data as any).reason]);
+  test('frostbite in the feet slows a walk; hardly able to walk, they get no farther than the nearest building', () => {
+    const feet = { body: has('frostbite', 90, 'feet') };
+    expect([paceOf({}), paceOf(feet), paceOf({ ...feet, lifting: 'p:2' })]).toEqual([1, 0.3, 0.15]);
+    const door = { id: 'door:1', kind: 'door', cells: [[12, 5]] as Array<[number, number]>, leads: 'house' };
+    const t = coinsTown([{ id: 'p:1', hunger: full(), ...feet }], { things: [door] });
+    expect(t.attempt('moveTo', { playerId: 'p:1', destination: { x: 9, y: 12 } })).toBe("Can't walk farther than the nearest building");
+    expect(t.attempt('moveTo', { playerId: 'p:1', destination: { x: 11, y: 5 } })).toBe('done');
+  });
+});
+
+describe('collapsing', () => {
+  const down = (id: string, extra: Partial<SerializedPlayer> = {}): Start => ({ id, hunger: { ...STARVING }, body: { conditions: [conditionAt('hypothermia', 90), conditionAt('starvation', 65)] }, ...extra });
+
+  test('too cold and too hungry to stand, they lie where they are with all they carry, and whoever sees it is told where', () => {
+    const t = coinsTown([down('p:1', { carrying: { kind: 'wood', count: 2 } }), { id: 'p:2' }, { id: 'p:3', position: { x: 9, y: 19 } }]);
+    t.pass(1);
+    expect([!!t.p('p:1').collapsed, t.p('p:1').carrying]).toEqual([true, { kind: 'wood', count: 2 }]);
+    expect(text(of(t, 'p:1', 'collapsed')[0] ?? { kind: 'collapsed', playerId: 'p:1' }, 'p:1')).toBe('You have collapsed: you are too weak to stand. You can look, listen and speak, and nothing else.');
+    const again = coinsTown([down('p:1'), { id: 'p:2' }, { id: 'p:3', position: { x: 9, y: 19 } }]);
+    again.pass(1);
+    const seen = again.events('collapseSeen');
+    expect(seen.map((e) => e.to)).toEqual([['p:2']]);
+    expect(text(seen[0].data, 'p:2', { 'p:1': 'Bo' })).toMatch(/^Bo collapsed .+, and can't get up\.$/);
+  });
+
+  test('they can talk and be talked to, and the other comes to them; everything else is refused', () => {
+    const t = coinsTown([down('p:1', { carrying: { kind: 'bread', count: 2 }, energy: full() }), { id: 'p:2', position: { x: 14, y: 5 } }]);
+    t.pass(1);
+    const refused = [t.attempt('moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } }), t.attempt('eat', { playerId: 'p:1', food: 'bread' }), t.attempt('drop', { playerId: 'p:1' }), t.attempt('sleep', { playerId: 'p:1' }), t.attempt('moveTo', { playerId: 'p:1', destination: null })];
+    expect(refused.filter((why) => !/collapsed/.test(why))).toEqual([]);
+    t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    const [c] = t.game.world.conversations.values();
+    t.input('acceptInvite', { playerId: 'p:2', conversationId: c.id });
+    const at = { ...t.p('p:1').position };
+    for (let i = 0; i < 12; i++) t.pass(1000);
+    expect([c.state()?.state, t.p('p:1').position]).toEqual(['talking', at]);
+  });
+
+  test('no energy left is the same collapse: they come round by themselves once they have lain a while, and are told', () => {
+    const t = coinsTown([{ id: 'p:1', hunger: full(), energy: { value: 0.01, level: 2 }, body: freshBody() }, { id: 'p:2' }]);
     t.pass(MIN);
-    expect([woken(), t.p('p:1').outCold]).toEqual([[['hunger', 'starving'], ['wokeUp', 'hungry']], undefined]);
-    again();
+    expect([!!t.p('p:1').collapsed, t.p('p:1').sleep]).toEqual([true, undefined]);
+    expect(t.events('fellAsleep')).toEqual([]);
+    // Nobody plays them any more, and they stay for all that.
+    t.p('p:1').lastInput = 0;
+    const minutes = minutesUntil(t, () => !t.p('p:1').collapsed, 30);
+    expect(minutes).toBeGreaterThan(5);
+    expect(minutes).toBeLessThan(10);
+    const told = t.events('cameRound', 'collapseSeen');
+    expect(told.map((e) => [e.data.kind, e.to])).toEqual([['cameRound', ['p:1']], ['collapseSeen', ['p:2']]]);
+    t.pass(1000);
+    expect(t.p('p:1').collapsed).toBeUndefined();
+  });
+
+  test('hunger, cold and tiredness add up to it, where each alone does not', () => {
+    const exhausted = { value: 10, level: 2 };
+    expect([cantStand({ body: has('hypothermia', 70), energy: full() }), cantStand({ body: has('starvation', 70), energy: full() }), cantStand({ body: freshBody(), energy: exhausted })]).toEqual([false, false, false]);
+    expect(cantStand({ body: { conditions: [conditionAt('hypothermia', 70), conditionAt('starvation', 70)] }, energy: exhausted })).toBe(true);
+  });
+
+  test('anyone near with empty arms and the strength can carry them, at half speed, and put them down; nobody on their feet can be carried', () => {
+    const t = coinsTown([down('p:1'), { id: 'p:2', hunger: full(), body: freshBody() }, { id: 'p:3', body: freshBody() }]);
+    t.pass(1);
+    expect(t.attempt('lift', { playerId: 'p:2', other: 'p:3' })).toBe("Can't lift: standing");
+    expect(t.attempt('lift', { playerId: 'p:2', other: 'p:1' })).toBe('done');
+    expect(t.attempt('lift', { playerId: 'p:3', other: 'p:1' })).toBe("Can't lift: carried");
+    expect(t.attempt('drop', { playerId: 'p:2' })).toBe("Can't drop: lifting");
+    const start = { ...t.p('p:2').position };
+    t.input('moveTo', { playerId: 'p:2', destination: { x: start.x, y: start.y + 8 } });
+    for (let i = 0; i < 6; i++) t.pass(1000);
+    const walked = t.p('p:2').position.y - start.y;
+    expect(walked).toBeGreaterThan(1);
+    expect(walked).toBeLessThan(4);
+    expect(t.p('p:1').position).toEqual(t.p('p:2').position);
+    t.input('moveTo', { playerId: 'p:2', destination: null });
+    t.events();
+    expect(t.attempt('layDown', { playerId: 'p:2' })).toBe('done');
+    t.pass(1);
+    expect([t.p('p:1').liftedBy, t.p('p:2').lifting]).toEqual([undefined, undefined]);
+    expect(t.p('p:1').position).not.toEqual(t.p('p:2').position);
+    const weak = coinsTown([down('p:1'), { id: 'p:2', hunger: { ...STARVING }, body: has('starvation', 70) }]);
+    weak.pass(1);
+    expect(weak.attempt('lift', { playerId: 'p:2', other: 'p:1' })).toBe("Can't lift: tooWeak");
+  });
+
+  test('they go through a door with who carries them, are put down if that one collapses too, and nobody can trade with them', () => {
+    const t = coinsTown([down('p:1', { liftedBy: 'p:2', collapsed: { since: 0 }, coins: 9 }), { id: 'p:2', hunger: full(), body: freshBody(), energy: { value: 0.001, level: 2 }, lifting: 'p:1', coins: 9 }, { id: 'p:3', coins: 9 }]);
+    t.p('p:2').inside = 'house' as any;
+    settleLifting(t.game);
+    expect(t.p('p:1').inside).toBe('house');
+    delete t.p('p:2').inside;
     t.pass(MIN);
-    expect([woken(), t.p('p:1').outCold]).toEqual([[['health', 'weak'], ['wokeUp', 'hungry']], undefined]);
-    again();
-    t.p('p:1').health!.value = 25.1;
+    expect([!!t.p('p:2').collapsed, t.p('p:1').liftedBy, t.p('p:2').lifting]).toEqual([true, undefined, undefined]);
+    t.input('offerTrade', { playerId: 'p:3', to: 'p:1', offer: 'o', give: [{ what: 'coins', count: 1, when: 'now' }], want: [{ what: 'coins', count: 9, when: 'now' }], at: 0 });
+    expect(t.game.world.offers).toEqual([]);
+  });
+});
+
+describe('what they are told of dying', () => {
+  test('town-0jt.1: getting worse wakes a sleeper, who sleeps on dies of it, and is awake at the arrival spot', () => {
+    const t = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, body: has('starvation', 29.9), energy: { value: 5 }, sleep: { on: 'ground', since: 0 } }]);
     t.pass(MIN);
-    expect([woken(), t.p('p:1').outCold]).toEqual([[['health', 'dying'], ['wokeUp', 'hungry']], undefined]);
-    again();
-    t.p('p:1').health!.value = 0.1;
+    expect([of(t, 'p:1', 'wokeUp').map((e) => e.reason), t.p('p:1').outCold]).toEqual([['hungry'], undefined]);
+    t.p('p:1').energy = meterAt(5);
+    t.input('sleep', { playerId: 'p:1' });
+    t.p('p:1').body = has('starvation', 99.9);
+    t.events();
     t.pass(MIN);
-    expect([woken().map(([kind]) => kind), t.p('p:1').outCold]).toEqual([['died'], undefined]);
+    expect([of(t, 'p:1', 'died').length, t.p('p:1').outCold]).toEqual([1, undefined]);
   });
 
   test('town-0jt.1, criterion 7: at no health they die, told why, what is gone and what is not, and where they are', () => {
@@ -151,10 +247,10 @@ describe('what they are told', () => {
     const { x, y } = t.p('p:1').position;
     expect(died).toMatchObject({ coins: 12, dropped: { kind: 'wheat', count: 3 }, at: { x, y } });
     expect(text(died, 'p:1')).toBe(
-      `You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (${x}, ${y}). Your needs and your health are those of someone new to the town, and what you felt is behind you.`,
+      `You starved to death. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (${x}, ${y}). Your needs and your body are those of someone new to the town, and what you felt is behind you.`,
     );
     expect(diedText({ coins: 1, at: { x: 2, y: 3 }, talking: true }, 'You spilled 2 water.')).toBe(
-      'You starved: you had no health left, and you died. You spilled 2 water where you died. The 1 coin you had is gone. The conversation you were in is over. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (2, 3). Your needs and your health are those of someone new to the town, and what you felt is behind you.',
+      'You starved to death. You spilled 2 water where you died. The 1 coin you had is gone. The conversation you were in is over. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (2, 3). Your needs and your body are those of someone new to the town, and what you felt is behind you.',
     );
     // It is a break-through, and first of what the tick told them.
     expect([guaranteed(died), endsActivity(died), stimulusOf(died)]).toEqual([true, false, null]);
@@ -164,7 +260,7 @@ describe('what they are told', () => {
     const bread = { carrying: { kind: 'bread', count: 2 } };
     const eats = coinsTown([starving('p:1', 0.1, { ...bread, eating: { breadLeft: 500 } })]);
     eats.pass(1000);
-    expect([of(eats, 'p:1', 'died'), eats.p('p:1').carrying?.count, eats.p('p:1').health!.value > 0.1]).toEqual([[], 1, true]);
+    expect([of(eats, 'p:1', 'died'), eats.p('p:1').carrying?.count, eats.p('p:1').body!.conditions[0].severity < 99.9]).toEqual([[], 1, true]);
     const late = coinsTown([starving('p:1', 0.0001, { ...bread, eating: { breadLeft: 5000 } })]);
     late.pass(1000);
     const told = late.events().filter((e) => e.to.includes('p:1'));
@@ -230,9 +326,9 @@ describe('what death takes, keeps and ends', () => {
   });
 
   const FELT = { feelings: [{ kind: 'malnourished' }, { kind: 'veryLonely' }, { kind: 'sleptOnGround', left: 1e9 }, { kind: 'ateBread', left: 1e9 }], level: 0 };
-  const stats = ({ hunger, social, energy, health, mood, unwellFor }: Partial<SerializedPlayer>) => structuredClone({ hunger, social, energy, health, mood, unwellFor });
+  const stats = ({ hunger, social, energy, body, mood, unwellFor }: Partial<SerializedPlayer>) => structuredClone({ hunger, social, energy, body, mood, unwellFor });
 
-  test.each([['in the morning', 0, 100], ['at night', DAY_MS - 1, undefined]])('town-0jt.1: their needs, health and mood are what one who enters for the first time has, %s, and nothing more is told of it', (_when, time, energy) => {
+  test.each([['in the morning', 0, 100], ['at night', DAY_MS - 1, undefined]])('town-0jt.1: their needs, body and mood are what one who enters for the first time has, %s, and nothing more is told of it', (_when, time, energy) => {
     const random = jest.spyOn(Math, 'random').mockReturnValue(0.5);
     try {
       const worn = { social: { value: 5, level: 2 }, energy: { value: 5, level: 2 }, mood: FELT, unwellFor: 5000 };
@@ -244,10 +340,10 @@ describe('what death takes, keeps and ends', () => {
       expect(told.filter((kind) => kind !== 'timeOfDay')).toEqual(['died']);
       const died = stats(t.p('p:1').serialize());
       const other = coinsTown([], { world: { clock } });
-      other.input('join', { name: 'New', character: 'f1', description: '', tokenIdentifier: 'human new', rests: true, moods: true, health: full() });
+      other.input('join', { name: 'New', character: 'f1', description: '', tokenIdentifier: 'human new', rests: true, moods: true, body: freshBody() });
       const [arrival] = other.game.world.players.values();
       expect(died).toEqual(stats(arrival.serialize()));
-      expect(died).toMatchObject({ hunger: full(), social: { value: 80, level: 0 }, health: full(), mood: { feelings: [], level: 2 } });
+      expect(died).toMatchObject({ hunger: full(), social: { value: 80, level: 0 }, body: freshBody(), mood: { feelings: [], level: 2 } });
       if (energy) expect(died.energy!.value).toBeCloseTo(energy);
       else expect([died.energy!.level, died.energy!.value < 50]).toEqual([1, true]);
       // Nor in the steps after it.
@@ -295,9 +391,9 @@ describe('what death takes, keeps and ends', () => {
     expect(three.events('memberLeft')).toMatchObject([{ to: ['p:2', 'p:3'], data: { leaver: 'p:1', reason: 'died' } }]);
     expect([...three.game.world.conversations.values()].map((c) => [...c.participants.keys()])).toEqual([['p:2', 'p:3']]);
 
-    const invite = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, health: meterAt(1) }, { id: 'p:2' }]);
+    const invite = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, body: has('starvation', 99) }, { id: 'p:2' }]);
     invite.input('startConversation', { playerId: 'p:2', invitee: 'p:1' });
-    invite.p('p:1').health!.value = 1e-6;
+    invite.p('p:1').body = has('starvation', 100 - 1e-6);
     invite.events();
     invite.pass(1);
     expect(invite.events('ended')).toMatchObject([{ to: ['p:2'], data: { reason: 'died', reached: 'invited' } }]);
@@ -316,7 +412,7 @@ describe('what death takes, keeps and ends', () => {
       t.p('p:1').coins = 3;
       t.input('offerTrade', { playerId: from, to, offer: `o ${from}`, give: side('coins', 1), want: side('wheat', 2), at: 0 });
       t.p('p:1').hunger = { ...STARVING };
-      t.p('p:1').health!.value = 1e-6;
+      t.p('p:1').body = has('starvation', 100 - 1e-6);
       t.events();
       t.pass(1);
       expect(t.game.world.offers).toEqual([]);
@@ -368,10 +464,10 @@ describe('what death takes, keeps and ends', () => {
 
   test('town-0jt.1, criterion 11: a game of draughts is lost by it, and the chair is free', () => {
     const table = { id: 'table:1', kind: 'draughts table', cells: [[9, 5], [10, 5], [11, 5]] as Array<[number, number]> };
-    const t = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, health: full(), position: { x: 9, y: 6 } }, { id: 'p:2', position: { x: 11, y: 6 } }], { things: [table], names: { 'p:1': 'Rosa', 'p:2': 'Bo' } });
+    const t = coinsTown([{ id: 'p:1', hunger: { ...STARVING }, body: freshBody(), position: { x: 9, y: 6 } }, { id: 'p:2', position: { x: 11, y: 6 } }], { things: [table], names: { 'p:1': 'Rosa', 'p:2': 'Bo' } });
     t.input('askToPlay', { playerId: 'p:1', to: 'p:2', sit: { thingId: 'table:1', chair: 0 } });
     t.input('askToPlay', { playerId: 'p:2', to: 'p:1', sit: { thingId: 'table:1', chair: 1 } });
-    t.p('p:1').health!.value = 1e-6;
+    t.p('p:1').body = has('starvation', 100 - 1e-6);
     t.events();
     t.pass(1);
     const over = t.events('draughts').map((e) => text(e.data, e.to[0], { 'p:1': 'Rosa', 'p:2': 'Bo' }));
@@ -379,11 +475,11 @@ describe('what death takes, keeps and ends', () => {
     expect([t.p('p:1').seat, t.game.takeDiff().savedDraughts]).toMatchObject([undefined, [{ pair: 'human p:1|human p:2' }]]);
   });
 
-  test('town-0jt.1, criterion 13: without health, as on an older CLI or built in, nobody weakens or dies', () => {
+  test('town-0jt.1, criterion 13: without a body, as on an older CLI or built in, nobody weakens or dies', () => {
     const t = coinsTown([{ id: 'p:1', hunger: { ...STARVING } }, { id: 'p:9' }]);
     for (let i = 0; i < 300; i++) t.pass(MIN);
     expect(t.events('health', 'died', 'deathSeen')).toEqual([]);
-    expect(['p:1', 'p:9'].map((id) => t.p(id).health)).toEqual([undefined, undefined]);
+    expect(['p:1', 'p:9'].map((id) => t.p(id).body)).toEqual([undefined, undefined]);
   });
 });
 
@@ -397,9 +493,9 @@ test("town-0jt.1, criterion 15: the town's own log has each death, and how long 
     at += MIN;
     rows.push(...(t.game.takeDiff().events ?? []).map(({ data }: any) => ({ at, kind: data.kind, data })));
   };
-  for (let i = 0; i < 75; i++) step();
+  for (let i = 0; i < 68; i++) step();
   const days = townDays(rows, 0, at).map((d) => characterDay(d, 'human p:1', String).health);
-  // Day 1 has the 11 minutes until its end; day 2 the other 19 or so, 30 dying, and the death.
-  expect(days).toEqual([{ deaths: 0, weakMinutes: 11, dyingMinutes: 0 }, { deaths: 1, weakMinutes: 19, dyingMinutes: 30 }]);
+  // Day 1 has the 11 minutes until its end; day 2 the other 29, 16 dying, and the death.
+  expect(days).toEqual([{ deaths: 0, weakMinutes: 11, dyingMinutes: 0 }, { deaths: 1, weakMinutes: 29, dyingMinutes: 16 }]);
   expect(rows.filter((r) => r.kind === 'death').map((r) => r.data)).toEqual([{ kind: 'death', playerId: 'p:1', character: 'human p:1', coins: 4, what: 'wheat', count: 3, day: 2 }]);
 });

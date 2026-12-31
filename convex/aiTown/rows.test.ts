@@ -285,7 +285,7 @@ describe('the world document stays far from the 1 MiB it can hold', () => {
     const who = (i: number) => `k17characterswithlongids${String(i).padStart(8, '0')}`;
     const players = Array.from({ length: MAX_HUMAN_PLAYERS }, (_, i): SerializedPlayer => ({
       id: `p:${i}`, human: who(i), lastInput: 1.7e12, position: { x: i + 0.5, y: 1 }, facing: { dx: 1, dy: 0 }, speed: 0.75, coins: 999,
-      hunger: { value: 51.5, level: 1 }, social: { value: 51.5, level: 1 }, energy: { value: 51.5, level: 1 }, health: { value: 51.5, level: 1 },
+      hunger: { value: 51.5, level: 1 }, social: { value: 51.5, level: 1 }, energy: { value: 51.5, level: 1 }, body: { conditions: [{ kind: 'hypothermia', severity: 51.5, stage: 1 }] },
       mood: { feelings: [{ kind: 'sleptOnGround', left: 9e6 }, { kind: 'malnourished' }], level: 0 },
       carrying: { kind: 'bread', count: 5, age: 1234567.5 }, books: ['farming', 'cooking'],
       commitment: { kind: 'walk', label: '(34, 12)', since: 1.7e12, because: 'x'.repeat(120) },

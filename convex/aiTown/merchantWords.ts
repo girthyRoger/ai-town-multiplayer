@@ -1,5 +1,6 @@
 // The visiting merchant and the treats in words (town-3fb.18). Never what a treat is good for: only what is done with it, and, of one that
 // was had, what it did.
+import type { NoHands } from './command';
 import type { BuyTreatPlan, GivePlan, PourPlan } from './merchantCommands';
 import { cellText } from './cells';
 import { coinsText } from './chapter';
@@ -39,7 +40,7 @@ export function standingText(merchant: Merchant, character: string | undefined):
   return `${MERCHANT_NAME} sells: ${wares.map(wareText).join('; ')}. Nobody can buy more than one of each on a visit.${had.length ? ` You have bought ${listNames(had.map(aThing))}.` : ''}`;
 }
 
-export function buyTreatRefusal(plan: No<Exclude<BuyTreatPlan, { reason: 'noPlayer' | 'asleep' | 'fainted' }>>): string {
+export function buyTreatRefusal(plan: No<Exclude<BuyTreatPlan, { reason: NoHands }>>): string {
   switch (plan.reason) {
     case 'notHere':
       return `${MERCHANT_NAME} the merchant is not in the town. ${nextText(plan.next)}`;
@@ -72,7 +73,7 @@ const USES: Record<(typeof TREATS)[string]['does'], (kind: string) => string> = 
 export const useText = (kind: string) => USES[TREATS[kind].does](kind);
 export const boughtTreatText = ({ kind, price }: BuyTreatPlan & { ok: true }) => `You bought ${aThing(kind)} from ${MERCHANT_NAME} for ${coinsText(price)}. ${useText(kind)}`;
 
-export function pourRefusal(plan: No<Exclude<PourPlan, { reason: 'noPlayer' | 'asleep' | 'fainted' }>>): string {
+export function pourRefusal(plan: No<Exclude<PourPlan, { reason: NoHands }>>): string {
   switch (plan.reason) {
     case 'noTea':
       return `You're not carrying ${aThing(POT_OF_TEA)}.`;
@@ -82,7 +83,7 @@ export function pourRefusal(plan: No<Exclude<PourPlan, { reason: 'noPlayer' | 'a
 }
 export const pouredText = (names: string[]) => `You pour the tea for ${listNames(names)} and yourself. The pot is empty.`;
 
-export function giveRefusal(plan: No<Exclude<GivePlan, { reason: 'noPlayer' | 'asleep' | 'fainted' }>>, name: string): string {
+export function giveRefusal(plan: No<Exclude<GivePlan, { reason: NoHands }>>, name: string): string {
   switch (plan.reason) {
     case 'noGift':
       return `You're not carrying ${aThing(WRAPPED_GIFT)}. Anything else changes hands with town trade.`;

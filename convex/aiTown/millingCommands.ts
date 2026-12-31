@@ -1,7 +1,7 @@
 // The command that begins to mill, declared as command.ts says (town-ryd.5, town-0jt.3). The rules are in crafting.ts, and
 // of the fee in rents.ts. The player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
-import { aimedAtOnce, handsOf } from './command';
+import { aimedAtOnce, handsOf, isDown } from './command';
 import { MillPlan, beginMilling, planMill } from './crafting';
 import { millRefusal } from './refusals';
 import { feesDue } from './rents';
@@ -24,7 +24,7 @@ export const millingCommands = {
     apply: (town, { playerId, because, spirits }) => beginWork(town, playerId, beginMilling({ spirits }), { because }),
     // As the engine has always said it, of all work.
     error: (_, { reason }) =>
-      reason === 'asleep' || reason === 'fainted' ? `Can't work while ${reason}` : reason === 'talking' ? "Can't work while in a conversation" : reason === 'already' ? 'Already milling' : undefined,
+      isDown(reason) ? `Can't work while ${reason}` : reason === 'talking' ? "Can't work while in a conversation" : reason === 'already' ? 'Already milling' : undefined,
     refusal: (_, plan) => millRefusal(plan),
   }),
 };

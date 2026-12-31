@@ -1,5 +1,6 @@
 // Trades (town-3fb.21): which work is whose, how one is gained, kept and lost, and what is told of them. That work of one's own
 // trade goes faster is in workSpeed.test.ts for the work of an ordinary day; the engine and the API's replay agreeing, in convex/commands.test.ts.
+import { conditionAt } from './body';
 import { PRACTICE_CONTRACT, POSTS_CONTRACT } from '../contract';
 import { boardSections, tradesUp, withWaiting } from './board';
 import { PIECE_MS } from './building';
@@ -181,7 +182,7 @@ describe('in the town', () => {
 
   test('a death does not change it (criterion 12)', () => {
     const practice: Practice = { day: 10, trade: 'farmer', days: [{ farmer: 40 * MINUTE }] };
-    const t = started({ health: { value: 0.0001, level: 2 }, hunger: { value: 0, level: 2 } });
+    const t = started({ body: { conditions: [conditionAt('starvation', 99.99999)] }, hunger: { value: 0, level: 2 } });
     t.p('p:1').practice = structuredClone(practice);
     t.pass(DAY_MS / 24);
     expect(t.events('died')).toHaveLength(1);

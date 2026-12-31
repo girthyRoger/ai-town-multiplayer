@@ -14,6 +14,7 @@ import { Infer, v } from 'convex/values';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { memoryKey } from '../playerMemory/core';
+import { isWorse } from './body';
 import { CRITICAL_WORDS, storedLevel } from './needs';
 import { lowers, moodFell } from './mood';
 import { Commitment } from './commitment';
@@ -50,8 +51,11 @@ const ALWAYS = new Set([
   // Rest (town-4rn.3): falling asleep where you stand, and waking by yourself.
   'fellAsleep',
   'wokeUp',
-  // Dying (town-0jt.1).
+  // Dying (town-0jt.1), collapsing and coming round (body.ts), and being picked up or put down.
   'died',
+  'collapsed',
+  'cameRound',
+  'lifted',
   // Groups (town-a4x.8): the newcomer is in (their own joinEnded is below).
   'admitted',
 ]);
@@ -134,6 +138,8 @@ export const INTENSITY: Record<string, number> = {
   draughts: 1,
   // Someone in view died (town-0jt.1): as loud as anything seen can be, so whoever waits or walks in sight of it is told.
   deathSeen: 1,
+  // So that whoever could help is told.
+  collapseSeen: 1,
   draughtsNews: 0.4,
   talkingNearby: 0.3,
   outOfView: 0.1,
@@ -153,6 +159,7 @@ export function proximityAt(d: number): number {
 /** A need band that is critical (starving, very lonely) is a guaranteed break-through, and so are weak and dying (town-0jt.1). */
 const critical = (data: EventData) =>
   (data.kind === 'health' && data.state !== 'healthy') ||
+  (data.kind === 'condition' && isWorse(data) && data.stage! >= 1) ||
   (data.kind === 'warmth' && (data.state === 'freezing' || data.was === 'warm')) ||
   data.kind === 'winterNews' ||
   (data.kind === 'hunger' || data.kind === 'social' || data.kind === 'energy') && CRITICAL_WORDS.has(data.state);
@@ -172,7 +179,7 @@ export function intensityOf(data: EventData): number {
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   // Warm again wakes whoever does little, as they may be waiting for it; only less cold wakes nobody.
   if (data.kind === 'warmth' && data.state !== 'warm') return 0;
-  if (data.kind === 'health' || data.kind === 'usedTo' || data.kind === 'practice') return 0;
+  if ((data.kind === 'condition' && !isWorse(data)) || data.kind === 'health' || data.kind === 'usedTo' || data.kind === 'practice') return 0;
   if (data.kind === 'treat' && (data.what === 'gave' || (data.what === 'tea' && !data.by))) return 0;
   // It is told with whatever comes next, all of it together.
   if (data.kind === 'takings' && data.there) return 0;
@@ -228,6 +235,10 @@ const OWN = new Set([
   'social',
   'energy',
   'health',
+  'condition',
+  'collapsed',
+  'cameRound',
+  'lifted',
   'warmth',
   'winterNews',
   'died',
@@ -389,7 +400,7 @@ export function stimulusOf(data: EventData): { key: string; content: string; hal
     case 'inView':
       return {
         key: `inView:${data.other}`,
-        content: [data.status, data.withPlayer ?? (data.withSomeone ? 'someone' : ''), (data.movement as any)?.relative ?? (data.movement as any)?.kind ?? '', data.fainted ? 'fainted' : ''].join('|'),
+        content: [data.status, data.withPlayer ?? (data.withSomeone ? 'someone' : ''), (data.movement as any)?.relative ?? (data.movement as any)?.kind ?? '', data.fainted ? 'fainted' : data.collapsed ? 'collapsed' : ''].join('|'),
         halfLife: PEOPLE_HALF_LIFE,
       };
     case 'outOfView':
@@ -487,7 +498,7 @@ export function guaranteed(data: EventData) {
 
 /** The player's own activity ending, as opposed to a break-through. */
 export function endsActivity(data: EventData) {
-  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'died' && data.kind !== 'removed') || ownJoinEnded(data) || (data.kind === 'draughts' && (data.what === 'over' || data.what === 'paused'));
+  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'died' && data.kind !== 'collapsed' && data.kind !== 'cameRound' && data.kind !== 'lifted' && data.kind !== 'removed') || ownJoinEnded(data) || (data.kind === 'draughts' && (data.what === 'over' || data.what === 'paused'));
 }
 
 // ---------------------------------------------------------------------------

@@ -22,7 +22,7 @@ import { hashSecret } from './util/signIn';
 type Point = { x: number; y: number };
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const FRESH = { hunger: { value: 100 }, energy: { value: 100 }, social: { value: 100 }, health: { value: 100 } };
+const FRESH = { hunger: { value: 100 }, energy: { value: 100 }, social: { value: 100 }, body: { conditions: [] } };
 
 /** `needs`: they get hungry and tired, and it is for them to eat and sleep. */
 async function town(people: Record<string, Point & { coins?: number }>, { needs = false } = {}) {
@@ -381,7 +381,7 @@ test('from bare hands to a night in their own bed by a lit hearth: a smithy, a s
   expect((await thing('bed')).text).toMatch(/^Your bed\./);
   expect(along.meals).toBeGreaterThan(days());
   expect(along.nights).toBeGreaterThan(1);
-  expect(self().health.value).toBe(100);
+  expect(self().body.conditions).toEqual([]);
   expect(days()).toBeGreaterThan(DAYS_TO_A_HOUSE.least);
   expect(days()).toBeLessThan(DAYS_TO_A_HOUSE.most);
 }, 480_000);

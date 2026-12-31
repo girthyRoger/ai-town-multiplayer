@@ -1,6 +1,7 @@
 // A tool keeps its own wear through every way it goes from one place to another (town-p59.6), a case for each. In each there
 // are several tools of one kind, no two of them alike, and one is where the tool goes already: joined, averaged or lost, one
 // of them would be missing from what the town has of them afterwards.
+import { conditionAt } from './body';
 import { DAY_MS } from './clock';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { coinsTown } from './coinsTown.forTests';
@@ -54,7 +55,7 @@ test.each<[string, Way]>([
 });
 
 test('at death what is on the belt falls with what they carried, each where there is ground for it, and they are told', () => {
-  const t = wornTown({ rosa: { carrying: axe(40), belt: [axe(10), { kind: 'wooden hoe', count: 1, wear: 5 }], health: { value: 0.001 }, hunger: { value: 0 } }, stacks: [lies(9, 5, 70)] });
+  const t = wornTown({ rosa: { carrying: axe(40), belt: [axe(10), { kind: 'wooden hoe', count: 1, wear: 5 }], body: { conditions: [conditionAt('starvation', 99.99999)] }, hunger: { value: 0 } }, stacks: [lies(9, 5, 70)] });
   t.pass(DAY_MS / 100);
   expect(t.where()).toEqual({ ground: [5, 10, 40, 70] });
   expect(t.p('p:1').belt).toBeUndefined();

@@ -1,5 +1,6 @@
 // The chapter (town-3fb.1): its rules, and what the engine does with them. What players are told when
 // they come in, and the host's calls, are in convex/town.test.ts.
+import { conditionAt } from './body';
 import { boardSections, standings, withWaiting } from './board';
 import { CHAPTER_DAYS, Chapter, chapterDay, chapterText, goodDaysOf, loadChapter, loadMark, markOf, planMove, storedChapter } from './chapter';
 import { DAY_MS } from './clock';
@@ -266,7 +267,7 @@ describe('a chapter won by good days (town-3fb.17)', () => {
   test('a death keeps the good days there were (criterion 4)', () => {
     const t = started();
     t.pass(DAY_MS / 4);
-    t.p('p:1').health = { value: 0.0001, level: 2 } as any;
+    t.p('p:1').body = { conditions: [conditionAt('starvation', 99.99999)] };
     t.p('p:1').hunger = { value: 0, level: 2 } as any;
     t.pass(DAY_MS / 24);
     expect(t.events('died')).toHaveLength(1);

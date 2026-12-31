@@ -263,6 +263,7 @@ const visitOf = (more: Partial<Visit> = {}): Visit => ({
 });
 const AT_MERCHANT = (who: Partial<SerializedPlayer> = {}, more: Partial<Visit> = {}): Start => ({ players: { 'p:1': { ...AT_BOARD, coins: 25, ...who } }, world: { chapter: RUNNING, merchant: { chapter: 5, been: [], prices: [], visit: visitOf(more) } } });
 const TEA = { carrying: { kind: 'pot of tea', count: 1 } };
+const DOWN = { collapsed: { since: 0 }, energy: { value: 1, level: 2 }, body: { conditions: [] } };
 const GIFT = { carrying: { kind: 'wrapped gift', count: 2 } };
 
 // For every declared command (the type checker asks for a new one here): from a start, what the engine answers.
@@ -809,6 +810,16 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['alone', { players: { 'p:1': TEA } }, ['pourTea', { playerId: 'p:1' }], "Can't pourTea: alone"],
     ['no tea', { world: { conversations: [talk('p:1', 'p:2')] } }, ['pourTea', { playerId: 'p:1' }], "Can't pourTea: noTea"],
   ],
+  lift: [
+    ['one who has collapsed', { players: { 'p:1': {}, 'p:2': DOWN } }, ['lift', { playerId: 'p:1', other: 'p:2' }], 'done'],
+    ['one on their feet', {}, ['lift', { playerId: 'p:1', other: 'p:2' }], "Can't lift: standing"],
+    ['with something in their arms', { players: { 'p:1': { carrying: bread(1) }, 'p:2': DOWN } }, ['lift', { playerId: 'p:1', other: 'p:2' }], "Can't lift: armsFull"],
+    ['one far off', { players: { 'p:2': { ...DOWN, position: { x: 18, y: 15 } } } }, ['lift', { playerId: 'p:1', other: 'p:2' }], "Can't lift: apart"],
+  ],
+  layDown: [
+    ['whom they carry', { players: { 'p:1': { lifting: 'p:2' }, 'p:2': { ...DOWN, liftedBy: 'p:1' } } }, ['layDown', { playerId: 'p:1' }], 'done'],
+    ['nobody', {}, ['layDown', { playerId: 'p:1' }], "Can't layDown: nobody"],
+  ],
   giveGift: [
     ['to one beside them', { players: { 'p:1': GIFT } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], 'done'],
     ['no gift', { players: { 'p:1': { carrying: bread(1) } } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], "Can't giveGift: noGift"],
@@ -974,6 +985,18 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       // A round that goes on once time has passed is for the trees too: often one of them is where these can be built over.
       const goesOn = round % 6 === 0;
       if (goesOn && random(2)) Object.assign(players['p:1'], { position: BY_GROVE });
+      // Now and then one has collapsed, beside one with empty arms.
+      const down = random(15) ? undefined : 'p:3';
+      if (down) {
+        players[down] = { ...players[down], ...DOWN } as (typeof players)[string];
+        delete (players[down] as { position?: object }).position;
+        players['p:1'] = { coins: 1 };
+        // Of those, some are being carried by them.
+        if (random(2)) {
+          Object.assign(players['p:1'], { lifting: down });
+          Object.assign(players[down], { liftedBy: 'p:1' });
+        }
+      }
       const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [some(pick(KINDS), 1 + random(15))] }));
       const debts = [1, 2, 3].map((number) => {
         const [a, b] = random(2) ? [pick(CLI), 'p:1'] : ['p:2', 'p:3'];
@@ -1058,6 +1081,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           buyTreat: () => ({ kind: pick(TREAT_KINDS), price: 30 }),
           pourTea: () => ({}),
           giveGift: () => ({ to: pick(CLI) }),
+          lift: () => ({ other: down ?? pick(CLI) }),
+          layDown: () => ({}),
           startChapter: () => ({}),
           endChapter: () => ({}),
         };
@@ -1065,7 +1090,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const hosts = ['startChapter', 'endChapter'] as const;
         const { position } = players[playerId] as { position?: Point };
         // One by a rock, in a smithy, by the grove, or with a treat to share, does mostly what is done there.
-        const there = position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : position === BY_GROVE ? ['placeSite' as const] : playerId === holder ? ['giveGift' as const, 'pourTea' as const] : [];
+        const there = down && playerId === 'p:1' ? ['lift' as const, 'layDown' as const] : position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : position === BY_GROVE ? ['placeSite' as const] : playerId === holder ? ['giveGift' as const, 'pourTea' as const] : [];
         if (there.length && random(2)) {
           const name = pick(there);
           return [name, { playerId, ...make[name]() }];

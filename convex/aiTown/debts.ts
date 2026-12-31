@@ -10,14 +10,14 @@ import { v } from 'convex/values';
 import { chapterId, dayOf } from './chapter';
 import type { Actor } from './actor';
 import { placesFor, setBelt, takeTool } from './belt';
-import { Town, command, handsOf } from './command';
+import { Town, command, NoHands, handsOf } from './command';
 import { BoardDebt, CantPay, Debt, DebtChange, DebtState, debtStateValidator } from './debt';
 import { debtText } from './debtWords';
 import type { Game } from './game';
 import { nextNumber } from './jobs';
 import { tellNews } from './happenings';
 import { atBoard, keepCoins, keepGoods } from './kept';
-import { outCold } from './rest';
+import { helpless } from './rest';
 import { Carrying, freshness, stackLimit, together } from './stacks';
 import { countOf, leastWorn } from './tally';
 import type { Takings, TookIn } from './takings';
@@ -143,7 +143,7 @@ const canTake = (who: Actor, kind: string, count: number) =>
 const atHand = ({ carrying, belt = [] }: Actor, kind: string): Carrying[] => leastWorn([...(carrying ? [carrying] : []), ...(isTool(kind) ? belt : [])].filter((g) => g.kind === kind));
 
 // `through`: the town, as the other is not there to take it.
-type PayPlan = { ok: true; debt: Debt; count: number; through: boolean } | { ok: false; reason: 'noPlayer' | 'asleep' | 'fainted' } | ({ ok: false; debt?: Debt } & CantPay);
+type PayPlan = { ok: true; debt: Debt; count: number; through: boolean } | { ok: false; reason: NoHands } | ({ ok: false; debt?: Debt } & CantPay);
 
 /** What paying `count` of a debt, or all that is still owed on it, would do. `chapter`: whose debt it is, by its id. */
 export function planPay(town: Town, { playerId, chapter, debt: number, count }: { playerId: string; chapter: number; debt: number; count?: number }): PayPlan {
@@ -178,8 +178,8 @@ export function planPay(town: Town, { playerId, chapter, debt: number, count }: 
 function cantTakeIt(town: Town, who: Actor, { what, owed }: Debt, count: number): CantPay['reason'] | undefined {
   const other = playerFor(town, owed.character);
   if (!other || !handsReach(who, other)) return 'apart';
-  const out = outCold(other);
-  if (out) return out === 'asleep' ? 'otherAsleep' : 'otherFainted';
+  const out = helpless(other);
+  if (out) return ({ asleep: 'otherAsleep', fainted: 'otherFainted', collapsed: 'otherCollapsed' } as const)[out];
   return what === COINS || canTake(other, what, count) ? undefined : 'cantTake';
 }
 
@@ -274,6 +274,10 @@ export function cantPay(plan: PayPlan & { ok: false }): { why: CantPay; left?: n
       return { why: { reason: 'youAsleep' } };
     case 'fainted':
       return { why: { reason: 'youFainted' } };
+    case 'collapsed':
+      return { why: { reason: 'youCollapsed' } };
+    case 'lifting':
+      return { why: { reason: 'youLift' } };
     case 'noPlayer':
       return { why: { reason: 'youLeft' } };
     default: {

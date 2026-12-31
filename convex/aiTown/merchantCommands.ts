@@ -4,18 +4,18 @@ import { v } from 'convex/values';
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
 import { NoRoom, Taking, roomFor, take, taking } from './belt';
-import { Town, answeredAtOnce, doer, handsOf } from './command';
+import { Town, answeredAtOnce, doer, NoHands, handsOf } from './command';
 import { TreatWare, nextVisit, standsAt } from './merchant';
 import { MERCHANT, standOn } from './merchantPlace';
 import { buyTreatRefusal, giveRefusal, pourRefusal } from './merchantWords';
 import { distance } from '../util/geometry';
 import { withinReach } from './reach';
-import { outCold } from './rest';
+import { helpless } from './rest';
 import type { Carrying } from './stacks';
 import { handsReach } from './trades';
 import { POT_OF_TEA, TEA_FOR, WRAPPED_GIFT } from './treats';
 
-type OutCold = { ok: false; reason: 'noPlayer' | 'asleep' | 'fainted' };
+type OutCold = { ok: false; reason: NoHands };
 
 export type BuyTreatPlan =
   | ({ ok: true; kind: string; price: number; left: number } & Taking)
@@ -81,7 +81,7 @@ export function planPour(town: Pick<Town, 'playerOf' | 'players' | 'talkOf'>, pl
   const { who } = hands;
   if (who.carrying?.kind !== POT_OF_TEA) return { ok: false, reason: 'noTea' };
   const others = [...town.players()]
-    .filter((p) => p.id !== playerId && p.human && !outCold(p) && town.talkOf(playerId, p.id) !== undefined)
+    .filter((p) => p.id !== playerId && p.human && !helpless(p) && town.talkOf(playerId, p.id) !== undefined)
     .sort((a, b) => distance(a.position, who.position) - distance(b.position, who.position));
   return others.length ? { ok: true, with: others.slice(0, TEA_FOR - 1).map((p) => p.id) } : { ok: false, reason: 'alone' };
 }
@@ -98,7 +98,7 @@ export function planGive(town: Pick<Town, 'playerOf'>, playerId: string, to: str
   const them = town.playerOf(to);
   if (!them) return { ok: false, reason: 'gone' };
   if (!them.human || to === playerId) return { ok: false, reason: 'cannot' };
-  if (outCold(them)) return { ok: false, reason: 'theyAreOut' };
+  if (helpless(them)) return { ok: false, reason: 'theyAreOut' };
   return handsReach(hands.who, them) ? { ok: true } : { ok: false, reason: 'apart' };
 }
 

@@ -12,6 +12,7 @@ import { findTarget, visiblePlayerIds } from './aiTown/vision';
 import { groundOf } from './aiTown/mapRefresh';
 import { isFurniture } from './aiTown/furniture';
 import { Carrying, Stack, checkCount, dropAll, knowsStack, spills } from './aiTown/stacks';
+import { isTooFar } from './aiTown/lame';
 import { positionAt } from './aiTown/movement';
 import { goesOnWith, workOf, workerAt } from './aiTown/crafting';
 import { closeEnough } from './aiTown/conversation';
@@ -43,7 +44,8 @@ import { Bought, boughtToday } from './aiTown/buyers';
 import { isAtWrongSide, withinReach } from './aiTown/reach';
 import { sittersAt } from './aiTown/seating';
 import { playingText } from './aiTown/draughts';
-import { HANDS, canGetUp, isHands, maySleep, outCold, spotIn } from './aiTown/rest';
+import { COLLAPSED_TEXT, LAME_TEXT, TooWeak, isTooWeak } from './aiTown/body';
+import { HANDS, canGetUp, helpless, isHands, maySleep, outCold, spotIn } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
@@ -113,12 +115,14 @@ export function speedTold(how: InSpirits | undefined, contract: string | undefin
 /** A command's plan, their hands being free for it: `meAfter` has seen to that. */
 export function withHands<Plan extends { ok: true } | { ok: false; reason: string }>(plan: Plan) {
   if (!plan.ok && isHands(plan.reason)) throw new ConvexError(HANDS[plan.reason]);
-  return plan as Exclude<Plan, { ok: false; reason: keyof typeof HANDS }>;
+  // Nor can they be too weak for it.
+  if (!plan.ok && plan.reason === 'tooWeak') throw new ConvexError((plan as unknown as TooWeak).why);
+  return plan as Exclude<Plan, { ok: false; reason: keyof typeof HANDS | 'tooWeak' }>;
 }
 
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'wornOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'noTool' | 'notLet' | 'rubble' | 'noPickaxe' | 'tooSoft' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+export type WorkRefused = TooWeak | { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'wornOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'noTool' | 'notLet' | 'rubble' | 'noPickaxe' | 'tooSoft' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
@@ -315,7 +319,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       carriers.delete(args.playerId);
       continue;
     }
-    if (!who || outCold(who)) continue;
+    if (!who || helpless(who)) continue;
     if (ENDS_WORK.has(input.name) && !talksAtWork(world, who, input.name, args.conversationId)) {
       putDownWork(who, ground);
       delete who.eating;
@@ -345,6 +349,7 @@ export function meAfter(carry: CarryState, me: WorldPlayer, what: string, contra
   const mine = carry.carrierOf(me.id);
   if (!mine) throw new ConvexError(NOT_IN_TOWN);
   refuseIfFainted(mine, what, contract);
+  if (mine.lifting !== undefined) throw new ConvexError(HANDS.lifting);
   return mine;
 }
 
@@ -438,7 +443,7 @@ export function thingsFrom(
   const eaters = new Map(queued);
   const states = carry?.states ?? statesIn(world);
   for (const p of world.players) if (p.eating?.thingId) eaters.set(p.eating.thingId, p.id);
-  return thingsInView({
+  const told = thingsInView({
     from: me.position,
     meId: me.id,
     things: [...withRubble(map.things ?? [], states).filter((t) => carry || !isFarmThing(t)), ...thingsWalking(world, map)],
@@ -461,7 +466,7 @@ export function thingsFrom(
     belt: carry?.carrierOf(me.id)?.belt,
     character: me.human,
     // Also once a sleep I sent is applied.
-    outCold: !!(outCold(me) ?? outCold(carry?.carrierOf(me.id))),
+    outCold: !!(helpless(me) ?? helpless(carry?.carrierOf(me.id))) || carry?.carrierOf(me.id)?.lifting !== undefined,
     soil: carry?.soil,
     mayWork: carry && mayWork(carry.town.world, me),
     doing: carry && workOf(carry.carrierOf(me.id) ?? {}),
@@ -476,6 +481,8 @@ export function thingsFrom(
       ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, allowing: carry.town.world, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, merchant: carry.town.world.merchant, putBy: carry.town.world.putBy, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
+  // Heavy work is not offered to someone too weak for it.
+  return isTooWeak(me) ? told.map((t) => ({ ...t, actions: t.actions.filter((a) => !/^(chop|mine|build)\b/.test(a)) })) : told;
 }
 
 // Something seen a moment ago, as a target. Where a player was is a place: they may have gone.
@@ -577,12 +584,13 @@ export function findMe(world: WorldDoc, tokenDoc: Doc<'characters'>): WorldPlaye
 // A fainted player can't move, talk or invite until they wake (town-3xm.1): nobody faints now, so only
 // someone saved as fainted, until the engine's next step (town-eno.2). Nor can a sleeping one
 // until they wake or get up (town-4rn.3).
-export function refuseIfFainted(me: WorldPlayer, what: string, contract: string | undefined) {
-  const refused = outColdRefusal(me, what, contract);
+// Someone who has collapsed can do none of it either, but listen and speak (`down`: `can`).
+export function refuseIfFainted(me: WorldPlayer, what: string, contract: string | undefined, down?: 'can') {
+  const refused = outColdRefusal(me, what, contract, down);
   if (refused) throw new ConvexError(refused);
 }
 
-export function outColdRefusal(me: WorldPlayer, what: string, contract: string | undefined): string | undefined {
+export function outColdRefusal(me: WorldPlayer, what: string, contract: string | undefined, down?: 'can'): string | undefined {
   if (outCold(me) === 'asleep') {
     return canGetUp(me.sleep!, me.energy)
       ? `You are asleep and can't ${what}. town stop wakes you.`
@@ -594,7 +602,12 @@ export function outColdRefusal(me: WorldPlayer, what: string, contract: string |
       ? `You have fainted from hunger and can't ${what} until you come round, after a while.`
       : `You have fainted from hunger and can't ${what} until you wake, in about ${secondsUntilAwake(me.hunger)} s.`;
   }
-  return undefined;
+  return me.collapsed && !down ? COLLAPSED_TEXT : undefined;
+}
+
+/** Someone who can hardly walk gets no farther than the nearest building. */
+export function refuseIfTooFar(map: SerializedWorldMap | null | undefined, me: WorldPlayer, to: { x: number; y: number }) {
+  if (map && isTooFar(map, me, to)) throw new ConvexError(LAME_TEXT);
 }
 
 export async function loadPlayerInfo(db: DatabaseReader, worldId: Id<'worlds'>, playerIds: string[]) {

@@ -4,7 +4,7 @@
 import { v } from 'convex/values';
 import { isCold } from './cold';
 import { handSpeed } from './practice';
-import { Town, answeredAtOnce, handsOf } from './command';
+import { Town, answeredAtOnce, handsOf, isDown } from './command';
 import { workOf } from './crafting';
 import { townWidth } from './areas';
 import { Box, boxCells, boxText, parseBox, shapeText } from './cells';
@@ -102,7 +102,7 @@ export function planTill(town: Town, playerId: string, { x, y, count = 1, box }:
 
 /** The error the engine keeps, in the words it has always had. */
 const failed = (what: string, reason: string) => {
-  if (reason === 'asleep' || reason === 'fainted') return `Can't work while ${reason}`;
+  if (isDown(reason)) return `Can't work while ${reason}`;
   if (reason === 'talking') return "Can't work while in a conversation";
   return reason === 'noPlayer' ? undefined : `Can't ${what}: ${reason}`;
 };

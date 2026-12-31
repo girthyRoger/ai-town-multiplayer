@@ -1,5 +1,6 @@
 // Getting used to living well (town-eno.20): what a character is used to, how it moves the zero point of their mood, and what
 // is told of it. The days are those of criterion 21.
+import { conditionAt } from './body';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { EventData, tellEvent } from './eventLog';
@@ -166,7 +167,7 @@ describe('what is told of it (criteria 12 to 16, 18 to 20)', () => {
     expect([25, 24.9, 13, 12.9, 3, 2.9].map((zero) => at(3, zero))).toEqual([3, 2, 2, 1, 1, 0]);
   });
 
-  const person = (mood: Mood, more: object = {}) => ({ id: 'p:1', mood, energy: { value: 90 }, health: { value: 100 }, ...more }) as any;
+  const person = (mood: Mood, more: object = {}) => ({ id: 'p:1', mood, energy: { value: 90 }, body: { conditions: [] }, ...more }) as any;
   const tell = (data: EventData, contract: string) => tellEvent(1, { at: 0, data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract });
 
   test('told once as it changes, to them alone, and it wakes nobody', () => {
@@ -181,12 +182,12 @@ describe('what is told of it (criteria 12 to 16, 18 to 20)', () => {
   });
 
   test('a death leaves it, and says so to a CLI that knows of it', () => {
-    const t = coinsTown([person({ ...freshMood(), standard: 60, used: 3, level: 1, height: -20, feelings: [{ kind: 'malnourished' }] }, { health: { value: 1e-6, level: 2 }, hunger: { value: 0, level: 2 } })]);
+    const t = coinsTown([person({ ...freshMood(), standard: 60, used: 3, level: 1, height: -20, feelings: [{ kind: 'malnourished' }] }, { body: { conditions: [conditionAt('starvation', 99.99999)] }, hunger: { value: 0, level: 2 } })]);
     t.events();
     t.pass(1000);
     const [{ data }] = t.events('died');
     expect(t.p('p:1').mood).toMatchObject({ feelings: [], level: 2, used: 3, standard: expect.closeTo(60, 1), height: expect.closeTo(0, 1) });
-    const end = 'Your needs and your health are those of someone new to the town, and what you felt is behind you.';
+    const end = 'Your needs and your body are those of someone new to the town, and what you felt is behind you.';
     expect(tell(data, USED_TO_CONTRACT).text).toMatch(new RegExp(`${end} You are still used to a fine life: it takes a lot to please you\\.$`));
     expect(tell(data, TITLES_CONTRACT).text).toMatch(new RegExp(`${end}$`));
   });

@@ -124,7 +124,7 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
   }
 }
 
-export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | WorkKind | 'walking' | 'waiting' | 'sitting' | 'playing' | 'nothing';
+export type ActivityKind = 'fainted' | 'asleep' | 'collapsed' | 'talking' | 'joining' | 'inviting' | 'eating' | WorkKind | 'walking' | 'waiting' | 'sitting' | 'playing' | 'nothing';
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
@@ -136,6 +136,8 @@ export function activityOf(opts: {
   fainted: boolean;
   // Asleep (town-4rn.3): where, as it is told ("on the ground").
   asleep?: string;
+  // Too weak to stand (body.ts); they can still talk.
+  collapsed?: boolean;
   talkingWith?: string[];
   // The other left while talking: they can still be answered for a short time (town-hld.13).
   canReplyTo?: string;
@@ -162,7 +164,7 @@ export function activityOf(opts: {
   const food = c?.kind === 'eat' && c.label ? c.label : 'a berry bush';
   const meal = `eating ${isFood(food) ? food : `at ${food}`}`;
   // Work that goes on through a talk, or a meal, is told with it, for the reason they gave for that; else for the one given with the invite.
-  const at = opts.eating ? meal : opts.working && goesOnTalking(opts.working) ? opts.working : undefined;
+  const at = opts.collapsed ? 'collapsed' : opts.eating ? meal : opts.working && goesOnTalking(opts.working) ? opts.working : undefined;
   const alongside = (text: string) => (at ? `${at}, ${text}` : text);
   const whyTalk = c?.kind === 'invite' || (at && c?.kind === (opts.eating ? 'eat' : opts.working && WORK_COMMITMENTS[opts.working])) ? because : {};
   if (opts.fainted) return { kind: 'fainted', text: 'fainted' };
@@ -208,6 +210,7 @@ export function activityOf(opts: {
   if (opts.invited) {
     return { kind: 'inviting', text: alongside(`waiting for ${opts.invited}'s answer`), ...whyTalk };
   }
+  if (opts.collapsed) return { kind: 'collapsed', text: 'collapsed' };
   if (opts.eating) {
     return { kind: 'eating', text: meal, ...(c?.kind === 'eat' ? because : {}) };
   }
@@ -239,6 +242,7 @@ const WORK_SHIELD = 0.3;
 export const SHIELDS: Record<ActivityKind, number> = {
   nothing: 0.05,
   sitting: 0.05,
+  collapsed: 0.05,
   waiting: 0.1,
   walking: 0.2,
   eating: 0.3,
@@ -279,6 +283,7 @@ export function activityIn(
     id: string;
     hunger?: { faintedFor?: number };
     sleep?: { on: string };
+    collapsed?: unknown;
     seat?: { kind: string; table?: number[][] };
     pathfinding?: { meeting?: unknown; atWork?: unknown };
     eating?: unknown;
@@ -313,6 +318,7 @@ export function activityIn(
   }
   return activityOf({
     fainted: me.hunger?.faintedFor !== undefined,
+    ...(me.collapsed ? { collapsed: true } : {}),
     ...(asleep ? { asleep: SLEEP_SPOTS[(me.sleep?.on ?? 'ground') as SleepSpotId]?.told ?? 'on the ground' } : {}),
     ...(mine.active && !mine.active.leaving
       ? state === 'accepted'

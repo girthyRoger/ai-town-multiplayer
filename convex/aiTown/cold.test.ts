@@ -5,7 +5,7 @@ import { DAY_MS, phaseStart } from './clock';
 import { COMES_BACK_ABOVE, DEGREES, MILD, Shelter, shelterOf, stepWarmth, temperatureTold, warmthState } from './cold';
 import { coinsTown } from './coinsTown.forTests';
 import { handSpeed } from './practice';
-import { freshHealth } from './health';
+import { Body, conditionAt, freshBody } from './body';
 import { meterAt } from './needs';
 import { WAKES, tellsAll } from './cold.forTests';
 import { PUBLIC_HOUSE_ID, runDownState } from './publicHouse';
@@ -21,7 +21,7 @@ const morningOf = (day: number) => ({ time: (day - 1) * DAY_MS });
 const nightOf = (day: number) => ({ time: (day - 1) * DAY_MS + phaseStart('night') });
 const NAMES = { 'p:1': 'Ada', 'p:2': 'Bo', 'p:3': 'Cy' };
 const FED = { value: 100, level: 0 };
-const someone = (id: string, extra: Partial<SerializedPlayer> = {}) => ({ id, health: freshHealth(), hunger: { ...FED }, ...extra });
+const someone = (id: string, extra: Partial<SerializedPlayer> = {}) => ({ id, body: freshBody(), hunger: { ...FED }, ...extra });
 
 /** A town on a day of a chapter for which a winter is announced. `begun`: it was on already as the engine started. */
 function winterTown(players: Array<Partial<SerializedPlayer> & { id: string }>, { day = DAY, clock = morningOf(day), begun = day > DAY, world = {}, ...opts }: { day?: number; clock?: { time: number }; begun?: boolean; world?: Partial<SerializedWorld>; soil?: any; things?: ThingDef[]; placed?: any } = {}) {
@@ -146,40 +146,66 @@ describe('who is cold', () => {
     expect([t.p('p:1').sleep, t.p('p:1').mood!.feelings.map((f) => f.kind), fast / handSpeed(t.p('p:1'), 'chopping')]).toEqual([undefined, ['cold'], 1.25]);
     expect(t.until(() => t.p('p:1').warmth!.level === 2, 20)).toBe(7);
     expect([t.p('p:1').mood!.feelings.map((f) => f.kind), fast / handSpeed(t.p('p:1'), 'chopping')]).toEqual([['freezing'], 1.5]);
-    expect(tellsAll(t.events('warmth'))).toEqual(['You are freezing: work takes you half as long again, your health is falling, and your mood is a lot lower.']);
+    expect(tellsAll(t.events('warmth'))).toEqual(['You are freezing: work takes you half as long again, and your mood is a lot lower.']);
   });
 
-  test('does not recover health; who is freezing loses it in two days, no faster if they starve too', () => {
-    const after = (warmth: number, hunger: number) => {
-      const t = winterTown([someone('p:1', { health: meterAt(80), warmth: meterAt(warmth), hunger: meterAt(hunger) })], { day: DAY + 1 });
-      t.until(() => false, 1, false);
-      return Math.round((t.p('p:1').health!.value - 80) * 100) / 100;
-    };
-    expect([after(90, 100), after(40, 100), after(10, 100), after(90, 10), after(10, 10)]).toEqual([0.83, 0, -0.83, -0.83, -0.83]);
+  test('left outdoors, fed: cold after 13 minutes, freezing after 20; the cold in the body is moderate at 20, severe at 30 with frostbite, extreme at 40, when they collapse, and kills at 60', () => {
+    const t = winterTown([someone('p:1'), someone('p:2', { inside: 'house', position: { x: 2, y: 2 } })], { day: DAY + 1 });
+    const at: Record<string, number> = {};
+    for (let m = 0.25; t.p('p:1'); m += 0.25) {
+      for (const id of ['p:1', 'p:2']) Object.assign(t.p(id), { hunger: { ...FED }, energy: { ...FED }, lastInput: 1e15 });
+      t.pass(MIN / 4);
+      for (const { data, to } of t.game.events as any[]) {
+        if (!to.includes('p:1')) continue;
+        const name = data.kind === 'warmth' ? data.state : data.kind === 'condition' ? `${data.condition} ${data.stage}` : ['collapsed', 'died'].includes(data.kind) ? data.kind : undefined;
+        if (name) at[name] ??= Math.round(m);
+      }
+      t.events();
+      if (m > 70) break;
+    }
+    const near = (name: string, minutes: number) => expect([name, Math.abs(at[name] - minutes) <= 2]).toEqual([name, true]);
+    Object.entries({ cold: 13, 'hypothermia 0': 13, freezing: 20, 'hypothermia 1': 20, 'hypothermia 2': 30, 'frostbite 1': 30, 'hypothermia 3': 40, collapsed: 40, died: 60 }).forEach(([name, minutes]) => near(name, minutes));
+  });
+
+  test('hypothermia falls by a lit fire, about as fast as it rose; frostbite stays when they are warm, and heals over days', () => {
+    const bitten: Body = { conditions: [conditionAt('hypothermia', 50), conditionAt('frostbite', 40, 'hands')] };
+    const t = winterTown([someone('p:1', { body: bitten, warmth: meterAt(100) })], { day: DAY + 1, things: [{ id: 'fire-pit:1', kind: 'fire pit', cells: [[9, 6]] }], world: { things: [{ id: 'fire-pit:1', burnsFor: 1e9 }] as any } });
+    t.until(() => false, 10);
+    const [cold, frost] = t.p('p:1').body!.conditions;
+    expect([Math.round(cold.severity), frost.severity > 38]).toEqual([25, true]);
+    t.until(() => false, 15);
+    expect(t.p('p:1').body!.conditions.map((c) => [c.kind, c.where])).toEqual([['frostbite', 'hands']]);
+    expect(t.until(() => !t.p('p:1').body!.conditions.length, 9 * 60)).toBeLessThan(4 * 60);
+  });
+
+  test('outside a winter nobody gets it, and what they have falls', () => {
+    const t = winterTown([someone('p:1', { body: { conditions: [conditionAt('hypothermia', 50)] } }), someone('p:2')], { day: DAY - 3 });
+    t.until(() => false, 10);
+    expect([Math.round(t.p('p:1').body!.conditions[0].severity), t.p('p:2').body]).toEqual([25, freshBody()]);
   });
 });
 
 describe('dying in the winter', () => {
   const HOUSE = { id: 'house:3,12', kind: 'house', x: 3, y: 12, owner: { character: 'human p:1', name: 'Ada' }, idleFor: 0, asOf: morningOf(DAY + 3).time };
-  const dying = (health: number) => winterTown(
-    [someone('p:1', { health: meterAt(health), warmth: meterAt(5), carrying: { kind: 'wood', count: 3 }, coins: 7 }), someone('p:2', { warmth: meterAt(100) }), someone('p:3', { warmth: meterAt(100), sleep: { on: 'ground', since: 0 }, energy: { value: 0 } })],
+  const dying = (severity: number) => winterTown(
+    [someone('p:1', { body: { conditions: [conditionAt('hypothermia', severity)] }, warmth: meterAt(5), carrying: { kind: 'wood', count: 3 }, coins: 7 }), someone('p:2', { warmth: meterAt(100) }), someone('p:3', { warmth: meterAt(100), sleep: { on: 'ground', since: 0 }, energy: { value: 0 } })],
     { day: DAY + 3, placed: [HOUSE] },
   );
 
   test('everyone awake is told who is dying of what, and where', () => {
-    const t = dying(25.3);
-    t.until(() => t.p('p:1').health!.level === 2, 2);
+    const t = dying(84.9);
+    t.until(() => t.p('p:1').body!.conditions[0].stage === 3, 2);
     const told = t.events('winterNews');
     expect([told.map((e) => e.to), tellsAll(told)]).toEqual([[['p:2']], ['Ada is dying of the cold, at (9, 5).']]);
   });
 
   test('they are out of the town until the next chapter, everyone is told, what they carried lies there, and what they built is given up', () => {
-    const t = dying(0.00001);
+    const t = dying(99.99999);
     t.pass(1000);
     expect(t.p('p:1')).toBeUndefined();
     const news = t.game.events.filter((e) => e.data.kind === 'winterNews');
     expect([news.map((e) => e.to), tellsAll(news)]).toEqual([[['p:2', 'p:3']], ['Ada has died of the cold, at (9, 5), and is gone until the next chapter.']]);
-    expect(tellsAll(t.game.events.filter((e) => e.data.kind === 'died'))[0]).toBe('You froze to death: you had no health left, and you died. You dropped 3 wood where you died. The 7 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. Whoever dies in the hard winter is gone until the next chapter: you are out of the town, and can come back when that starts.');
+    expect(tellsAll(t.game.events.filter((e) => e.data.kind === 'died'))[0]).toBe('You froze to death. You dropped 3 wood where you died. The 7 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. Whoever dies in the hard winter is gone until the next chapter: you are out of the town, and can come back when that starts.');
     expect(t.game.events.some((e) => e.data.kind === 'deathSeen')).toBe(false);
     expect(t.game.world.winter!.dead).toEqual([{ character: 'human p:1', name: 'Ada', day: DAY + 3, of: 'cold' }]);
     expect([...t.game.world.stacks.values()].map(({ kind, count }) => [kind, count])).toEqual([['wood', 3]]);
@@ -190,7 +216,7 @@ describe('dying in the winter', () => {
 
   test('hunger kills too, and outside a winter whoever dies is back in the town as before', () => {
     const starved = (begun: boolean) => {
-      const t = winterTown([someone('p:1', { health: meterAt(0.00001), hunger: { value: 0, level: 2 } })], { day: begun ? DAY + 3 : DAY - 3 });
+      const t = winterTown([someone('p:1', { body: { conditions: [conditionAt('starvation', 99.99999)] }, hunger: { value: 0, level: 2 } })], { day: begun ? DAY + 3 : DAY - 3 });
       t.pass(1000);
       return [!!t.p('p:1'), t.game.world.winter!.dead?.map((d) => d.of)];
     };

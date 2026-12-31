@@ -2,7 +2,7 @@
 // API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
 import { isCold } from './cold';
-import { answeredAtOnce, handsOf } from './command';
+import { answeredAtOnce, handsOf, isDown } from './command';
 import { workerAt } from './crafting';
 import { FishPlan, planFish, waitForFish } from './fishing';
 import { fishRefusal } from './refusals';
@@ -31,7 +31,7 @@ export const fishingCommands = {
         { doing: 'fishing', thingId: thing.id, done: 0, ...waitForFish(seed, { spirits }) },
         { because, towards: town.map && waterInReach(town.map, town.playerOf(playerId)!) },
       ),
-    error: (_, { reason }) => (reason === 'asleep' || reason === 'fainted' ? `Can't fish while ${reason}` : undefined),
+    error: (_, { reason }) => (isDown(reason) ? `Can't fish while ${reason}` : undefined),
     refusal: (_, plan, town) => fishRefusal(plan, town.nameOf),
   }),
 };

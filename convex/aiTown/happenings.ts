@@ -14,7 +14,8 @@ import type { Player } from './player';
 import type { Debt, DebtNews } from './debt';
 import type { EventData } from './eventLog';
 import type { Game } from './game';
-import type { HealthHappened } from './health';
+import type { DeathHappened } from './dying';
+import type { LiftHappened } from './lifting';
 import { parseGameId } from './ids';
 import { playerName } from './names';
 import { FLUTE_HEARD, MerchantHappened } from './merchant';
@@ -43,7 +44,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = MerchantHappened | TreatHappened | JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened | PutAway;
+export type Happened = MerchantHappened | TreatHappened | JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | DeathHappened | LiftHappened | WitheredHappened | NotDoneHappened | PutAway;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -327,6 +328,14 @@ const FOLLOWS: Follows = {
     }
     game.happened(tradesLeft(game, playerId, 'died'));
     if (seat) SEATING_KINDS[seat.kind]?.onLeave?.(game, player, 'died');
+  },
+  // Nobody can go on talking with someone who is carried off, but the one who carries them.
+  lifted: (game, { by, playerId, now }) => {
+    playerOf(game, playerId)?.endTalks(game, now, by);
+    game.recordEvent({ kind: 'lifted', playerId, by, what: 'lifted' }, [playerId]);
+  },
+  laidDown: (game, { by, playerId }) => {
+    game.recordEvent({ kind: 'lifted', playerId, by, what: 'laidDown' }, [playerId]);
   },
   merchantComing: (game) => tellMerchant(game, { what: 'coming' }),
   merchantSelling: (game, { at }) => tellMerchant(game, { what: 'selling', spot: at }),

@@ -13,7 +13,7 @@
 import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import { VISION } from '../constants';
-import { outCold } from './rest';
+import { helpless, outCold } from './rest';
 import { isTree } from './trees';
 import { GROUND_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { sinceThing } from './toldKinds';
@@ -38,7 +38,7 @@ export const HEAR_TALKING_BELOW = 9;
 /** Something lies ahead of a walker within this angle of their heading. */
 export const TOWARDS_DEGREES = 22.5;
 
-export type Activity = 'standing' | 'walking' | 'eating' | EatingFood | Work | 'talking' | 'fainted' | 'asleep';
+export type Activity = 'standing' | 'walking' | 'eating' | EatingFood | Work | 'talking' | 'fainted' | 'asleep' | 'collapsed';
 
 type PlayerLike = {
   id: string;
@@ -46,6 +46,7 @@ type PlayerLike = {
   human?: string;
   hunger?: { faintedFor?: number };
   sleep?: unknown;
+  collapsed?: unknown;
   inside?: string;
   pathfinding?: { state: { kind: string; path?: number[][] } };
   eating?: { thingId?: string; breadLeft?: number; food?: string };
@@ -79,7 +80,7 @@ function talkingConversations(conversations: Iterable<ConversationLike>) {
 }
 
 function outwardOf(p: PlayerLike, talking: Map<string, string[]>): Outward {
-  const out = outCold(p);
+  const out = helpless(p);
   if (out) return { activity: out };
   for (const members of talking.values()) {
     if (members.includes(p.id)) return { activity: 'talking', with: members.filter((m) => m !== p.id) };
@@ -281,6 +282,8 @@ export function perceptionEvents(
       // Someone who worked or ate on through a talk is told of as having stopped talking, not as having begun that.
       const b: Outward = a.activity === 'talking' && goesOnWith(other) && now.outward.activity !== 'talking' ? { activity: 'standing' } : now.outward;
       if (a.activity === b.activity && a.thingId === b.thingId) continue;
+      // That someone collapsed, or is on their feet again, is told by itself (Player.tickBody).
+      if (a.activity === 'collapsed' || b.activity === 'collapsed') continue;
       if (b.activity === 'walking' && comingToMe.has(other.id)) continue;
       // Joining a conversation with the viewer is told by the conversation itself.
       if (b.with?.includes(viewer.id) || a.with?.includes(viewer.id)) continue;

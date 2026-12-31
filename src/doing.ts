@@ -25,6 +25,9 @@ type Doer = {
   id: string;
   hunger?: { faintedFor?: number };
   sleep?: { on: string };
+  collapsed?: unknown;
+  lifting?: string;
+  liftedBy?: string;
   seat?: { kind: string };
   pathfinding?: { meeting?: unknown };
   eating?: unknown;
@@ -53,6 +56,6 @@ export function doingLine(
   const room = player.inside && WITH_ROOM.includes(activity.kind) ? areaName(buildingOf(player.inside)!) : undefined;
   // Which food or tool, where there are several (town-eno.9).
   const making = player.crafting?.makes && !SAID[activity.kind] && activity.kind === player.crafting.doing ? ` ${player.crafting.makes}` : '';
-  const text = (SAID[activity.kind] ?? activity.text) + making + (room ? ` ${isUpstairs(player.inside) ? 'upstairs in' : 'in'} ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : '');
+  const text = (SAID[activity.kind] ?? activity.text) + making + (room ? ` ${isUpstairs(player.inside) ? 'upstairs in' : 'in'} ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : player.lifting ? `, carrying ${nameOf(player.lifting)}` : player.liftedBy ? `, carried by ${nameOf(player.liftedBy)}` : '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

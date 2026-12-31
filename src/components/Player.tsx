@@ -68,11 +68,14 @@ export const Player = ({
   const cloudSince = useSince(cloud);
   const bubbleSince = useRef<{ kind?: string; since: number }>({ since: 0 });
 
-  const locationBuffer = game.world.historicalLocations?.get(player.id);
+  // Who is carried is drawn over whoever carries them, all along their way (convex/aiTown/lifting.ts).
+  const carrier = player.liftedBy === undefined ? undefined : game.world.players.get(player.liftedBy as GameId<'players'>);
+  const goer = carrier ?? player;
+  const locationBuffer = game.world.historicalLocations?.get(goer.id);
   const historicalLocation = useHistoricalValue<Location>(
     locationFields,
     historicalTime,
-    playerLocation(player),
+    playerLocation(goer),
     locationBuffer,
   );
   // Someone who has just come in, whose looks the server has not sent yet: they are drawn as soon as it has.
@@ -117,7 +120,7 @@ export const Player = ({
   const sleep = arrived ? player.sleep : undefined;
   const seat = arrived ? player.seat : undefined;
   const asleep = !!sleep;
-  const showCloud = !asleep && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
+  const showCloud = !asleep && !player.collapsed && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
   // Asleep in a bed (town-4rn.4): the pack's sleep pose, placed from the bed's top cell (its
   // pillow end), whatever cell of the bed the server keeps the sleeper on.
@@ -134,7 +137,8 @@ export const Player = ({
   // Work is shown turned the way they stand at the end of the step, or the first moments of it (a line thrown out, town-8lk.1)
   // would face the wrong way.
   const working = arrived ? workOf(player) : undefined;
-  const facing = straw ? { dx: 1, dy: 0 } : chair?.facing ?? (working ? player.facing : { dx: historicalLocation.dx, dy: historicalLocation.dy });
+  // Someone carried lies across the arms: seen from the front, their head alone would show.
+  const facing = straw || carrier ? { dx: 1, dy: 0 } : chair?.facing ?? (working ? player.facing : { dx: historicalLocation.dx, dy: historicalLocation.dy });
   return (
     <>
       <Character
@@ -146,7 +150,9 @@ export const Player = ({
         isThinking={isThinking && !showCloud && !asleep}
         isSpeaking={isSpeaking && !showCloud && !asleep}
         hunger={showCloud ? cloud : undefined}
-        fainted={hunger === 'fainted'}
+        lies={hunger === 'fainted' || !!player.collapsed}
+        carried={!!carrier}
+        lifting={player.lifting !== undefined}
         asleep={asleep ? (bed && !straw ? 'bed' : 'ground') : undefined}
         hidesZs={bed?.kind === LEAN_TO}
         tapOn={bed?.kind === LEAN_TO ? IN_LEAN_TO : undefined}

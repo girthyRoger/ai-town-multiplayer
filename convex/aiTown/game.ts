@@ -66,7 +66,8 @@ import { StoredMark, chapterId, chapterMarkValidator, loadChapter } from './chap
 import { hungerValidator } from './hunger';
 import { socialValidator } from './social';
 import { energyValidator } from './energy';
-import { healthValidator } from './health';
+import { bodyOf, bodyValidator } from './body';
+import { settleLifting } from './lifting';
 import { townOf } from './command';
 import { Happened, follow } from './happenings';
 import { standsAt } from './merchant';
@@ -96,8 +97,8 @@ const gameState = v.object({
 });
 type GameState = Infer<typeof gameState>;
 
-// The needs, health and mood of someone who died in the step they left in (town-0jt.1).
-const needsValidator = v.object({ hunger: v.optional(hungerValidator), social: v.optional(socialValidator), energy: v.optional(energyValidator), health: v.optional(healthValidator), mood: v.optional(moodValidator) });
+// The needs, body and mood of someone who died in the step they left in (town-0jt.1).
+const needsValidator = v.object({ hunger: v.optional(hungerValidator), social: v.optional(socialValidator), energy: v.optional(energyValidator), body: v.optional(bodyValidator), mood: v.optional(moodValidator) });
 
 const gameStateDiff = v.object({
   world: v.object(serializedWorld),
@@ -493,7 +494,7 @@ export class Game extends AbstractGame {
       player.tickHunger(this, dt);
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
-      player.tickHealth(this, now, dt);
+      player.tickBody(this, now, dt);
     }
     this.happened(this.world.tickThings(dt, this.worldMap.heldTrees, this.worldMap.isIndoors));
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
@@ -511,6 +512,7 @@ export class Game extends AbstractGame {
     for (const player of this.world.players.values()) {
       player.tickPosition(this, now);
     }
+    settleLifting(this);
     for (const player of this.world.players.values()) {
       player.noticeStores(this);
       player.noticeKept(this);
@@ -657,7 +659,7 @@ export class Game extends AbstractGame {
             ...(player.social ? { social: player.social } : {}),
             ...(player.energy ? { energy: player.energy } : {}),
             ...(player.mood ? { mood: player.mood } : {}),
-            ...(player.health ? { health: player.health } : {}),
+            ...(bodyOf(player) ? { body: bodyOf(player), health: undefined } : {}),
             warmth: player.warmth,
             ...(token.visitStartedAt !== undefined
               ? {

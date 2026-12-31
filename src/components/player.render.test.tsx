@@ -79,3 +79,19 @@ test('someone whose looks have not been sent yet is not drawn, and stops nothing
   const game: any = { playerDescriptions: new Map(), world: { conversations: new Map(), agents: new Map() }, worldMap: { tileDim: 16, things: [] } };
   expect(renderToStaticMarkup(<Player game={game} player={player} onClick={() => undefined} />)).toBe('');
 });
+
+test('who has collapsed lies, with no cloud of hunger; who is carried lies over whoever carries them, all along the way', () => {
+  const people: any[] = [
+    { id: 'p:1', position: { x: 5, y: 5 }, facing: { dx: 0, dy: 1 }, speed: 0, lifting: 'p:2' },
+    { id: 'p:2', position: { x: 9, y: 9 }, facing: { dx: 0, dy: 1 }, speed: 0, collapsed: { since: 1 }, liftedBy: 'p:1', hunger: { value: 5, level: 2 } },
+  ];
+  const game: any = { playerDescriptions: new Map(people.map((p) => [p.id, { character: 'f1' }])), world: { players: new Map(people.map((p) => [p.id, p])), conversations: new Map(), agents: new Map() }, worldMap: { tileDim: 16, things: [] } };
+  const draw = (player: object) => {
+    renderToStaticMarkup(<Player game={game} player={player as any} onClick={() => undefined} />);
+    return drawn;
+  };
+  const [x, y] = [5.5 * 16, 5.5 * 16];
+  expect(draw(people[0])).toMatchObject({ x, y, lies: false, lifting: true, carried: false });
+  expect(draw(people[1])).toMatchObject({ x, y, orientation: 0, lies: true, lifting: false, carried: true, hunger: undefined });
+  expect(draw({ ...people[1], liftedBy: undefined })).toMatchObject({ x: 9.5 * 16, lies: true, carried: false, hunger: undefined });
+});

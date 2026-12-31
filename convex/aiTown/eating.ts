@@ -6,7 +6,7 @@ import { v } from 'convex/values';
 import { Town, command } from './command';
 import { FOODS, isFilling, isFood } from './foods';
 import { withinReach } from './reach';
-import { outCold } from './rest';
+import { Helpless, helpless } from './rest';
 import { BREAD } from './stacks';
 import { foodNear } from './tableFood';
 import { ThingDef, berriesOf } from './things';
@@ -16,13 +16,13 @@ type EatArgs = { playerId: string; thingId?: string; food?: string };
 export type EatPlan =
   | { ok: true; bush: ThingDef }
   | { ok: true; food: string }
-  | { ok: false; reason: 'noHunger' | 'fainted' | 'asleep' | 'meeting' | 'noFood' | 'none' | 'notThere' | 'bare' | 'taken' | 'full' };
+  | { ok: false; reason: 'noHunger' | Helpless | 'lifting' | 'meeting' | 'noFood' | 'none' | 'notThere' | 'bare' | 'taken' | 'full' };
 
 function planEat(town: Town, { playerId, thingId, food = BREAD }: EatArgs): EatPlan {
   const no = (reason: (EatPlan & { ok: false })['reason']): EatPlan => ({ ok: false, reason });
   const who = town.playerOf(playerId);
   if (!who?.hunger) return no('noHunger');
-  const out = outCold(who);
+  const out = helpless(who) ?? (who.lifting === undefined ? undefined : 'lifting');
   if (out) return no(out);
   if (town.meeting(playerId)) return no('meeting');
   const full = (who.hunger.value ?? 0) >= 100;
@@ -45,6 +45,8 @@ function errorOf({ playerId, thingId, food = BREAD }: EatArgs, reason: (EatPlan 
       return `No player with hunger: ${playerId}`;
     case 'fainted':
     case 'asleep':
+    case 'collapsed':
+    case 'lifting':
       return `Can't eat while ${reason}`;
     case 'meeting':
       return `Can't eat while one of the two is walking over to talk`;

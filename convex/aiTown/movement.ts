@@ -6,9 +6,10 @@ import { Path, Point, Vector } from '../util/types';
 import { Game } from './game';
 import { GameId } from './ids';
 import { Player, SerializedPlayer } from './player';
+import { paceOf } from './body';
 import { isRoadCell } from './tileClasses';
 import { standStill } from './work';
-import { WorldMap } from './worldMap';
+import type { SerializedWorldMap, WorldMap } from './worldMap';
 
 type PathCandidate = {
   position: Point;
@@ -35,8 +36,8 @@ export function giveUpWalk(player: Player, now: number, reason: 'blocked') {
   }
 }
 
-// Where those of `players` are who can be in someone's way: not those in a doorway, who are walked through.
-const inTheWay = (map: WorldMap, players: Player[]) => players.map((p) => p.position).filter((position) => !map.isInDoorway(position));
+// Where those of `players` are who can be in someone's way: not those in a doorway, who are walked through, nor those who are carried.
+const inTheWay = (map: WorldMap, players: Player[]) => players.filter((p) => p.liftedBy === undefined).map((p) => p.position).filter((position) => !map.isInDoorway(position));
 
 // The cell nearest to `from`, on foot past `others`, that `wanted` takes, and the steps to it.
 function nearestCell(map: WorldMap, from: Point, others: Point[], wanted: (cell: Point) => boolean) {
@@ -194,7 +195,7 @@ export function passWalkers(
 // Whether another player stands on `spot`, or so near it that `player` can't stand there.
 export function standsOn(game: Game, spot: Point, player: Player) {
   return [...game.world.players.values()].some(
-    (p) => p.id !== player.id && !p.pathfinding && distance(p.position, spot) < COLLISION_THRESHOLD,
+    (p) => p.id !== player.id && !p.pathfinding && p.liftedBy === undefined && distance(p.position, spot) < COLLISION_THRESHOLD,
   );
 }
 
@@ -306,7 +307,7 @@ export function findRoute(
         position,
         facing,
         // Movement speed is in tiles per second, on plain ground.
-        t: current.t + (step / movementSpeed) * 1000,
+        t: current.t + (step / speed) * 1000,
         length,
         cost: length + remaining,
         prev: current,
@@ -322,6 +323,7 @@ export function findRoute(
     return next;
   };
 
+  const speed = movementSpeed * paceOf(player);
   const startingLocation = player.position;
   const startingPosition = { x: startingLocation.x, y: startingLocation.y };
   let current: PathCandidate | undefined = {
@@ -379,7 +381,7 @@ export function blockedOnWalk(game: Game, pos: Point, walker: Player) {
 /** What keeps someone from being put, or sent to stand, at `pos`: anyone who is there, in a doorway too. */
 export function blocked(game: Game, now: number, pos: Point, playerId?: GameId<'players'>) {
   const otherPositions = [...game.world.players.values()]
-    .filter((p) => p.id !== playerId)
+    .filter((p) => p.id !== playerId && p.liftedBy === undefined)
     .map((p) => p.position);
   return blockedWithPositions(pos, otherPositions, game.worldMap);
 }

@@ -14,7 +14,7 @@ import type { JobTerms, JobWork } from '../aiTown/job';
 import { jobDidText, jobToldText } from '../aiTown/jobWords';
 import { playerName } from '../aiTown/names';
 import { inOneLine } from '../aiTown/notices';
-import { outCold, outColdText } from '../aiTown/rest';
+import { helpless, outColdText } from '../aiTown/rest';
 import { CROPS } from '../aiTown/soil';
 import { knowsStack, shown, some, stackKindOf, told } from '../aiTown/stacks';
 import { storesOf } from '../aiTown/stores';
@@ -56,7 +56,7 @@ async function cantOfferTo(db: DatabaseReader, me: WorldPlayer, other: WorldPlay
   if (!character || !knows(character.contract, NEEDS[what].since)) {
     return `${them} ${cant}${character ? ": their town CLI is older and doesn't know how" : ''}.`;
   }
-  const out = outCold(other);
+  const out = helpless(other);
   if (out) return `${them} ${cant}: ${outColdText(them, out)}`;
   if (handsReach(me, other)) return undefined;
   return tooFar(contract, me.position, them, other.position, what);

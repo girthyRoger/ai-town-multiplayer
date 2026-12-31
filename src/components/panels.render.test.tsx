@@ -282,6 +282,23 @@ test('a character has a gauge of their warmth only while there is one, with wher
   }
 });
 
+test('a character has what their body suffers from beside their needs, with how bad each is, and bars for what it can still do under About', async () => {
+  const { CharacterTab, CharacterTop } = await import('./PlayerDetails');
+  const { conditionAt } = await import('../../convex/aiTown/body');
+  const sheet = (own: object) => {
+    const props: any = { game: gameOf([person('p:1', 5, 5, own as any)]), playerId: 'p:1' };
+    return { top: read(renderToStaticMarkup(<CharacterTop {...props} />)), about: renderToStaticMarkup(<CharacterTab tab="About" {...props} />) };
+  };
+  const ill = sheet({ hunger: { value: 100, level: 0 }, body: { conditions: [conditionAt('starvation', 10), conditionAt('hypothermia', 90), conditionAt('frostbite', 40, 'hands')] } });
+  expect(ill.top.replaceAll('|', '')).toContain('Hypothermia, extremeFrostbite in the hands, moderateStarvation, minor');
+  expect([...ill.about.matchAll(/capitalize">(\w+)<.*?width:(\d+)%/g)].map(([, name, width]) => `${name} ${width}`)).toEqual(['consciousness 25', 'strength 25', 'moving 40', 'circulation 100', 'digestion 100', 'healing 100']);
+  const well = sheet({ hunger: { value: 100, level: 0 }, body: { conditions: [] } });
+  expect(well.top).toContain('|Healthy|');
+  // One without a body, as a built-in character is.
+  const none = sheet({});
+  expect([none.top.includes('Healthy'), none.about.includes('consciousness')]).toEqual([false, false]);
+});
+
 test('a character has their trade under their name, and the board has everyone’s (town-3fb.21)', async () => {
   const { CharacterTrade } = await import('./PlayerDetails');
   const under = (practice?: object) => read(renderToStaticMarkup(<CharacterTrade game={gameOf([person('p:1', 5, 5, { practice } as any)])} playerId={'p:1' as any} />));

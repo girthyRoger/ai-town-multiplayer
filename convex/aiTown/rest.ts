@@ -7,8 +7,9 @@
 // free one (the rooms inside the houses, town-4rn.4), or on straw out in the town, with a lean-to
 // over it or none (shelter.ts, town-4rn.19), else on the ground where they stand.
 //
-// Out cold (`outCold`): fainted (hunger.ts) or asleep. One rule for everything a player who is
-// out cold can't do, and for what others are told of them.
+// Out cold (`outCold`): fainted (hunger.ts) or asleep. One rule for what a player who is out cold can't
+// do or notice, and for what others are told of them. Helpless (`helpless`): that, or collapsed (body.ts): who has
+// collapsed notices all, and can talk, and can do nothing else.
 import { Infer, v } from 'convex/values';
 import { Meter, storedLevel } from './needs';
 import { point } from '../util/types';
@@ -91,7 +92,8 @@ export const spotFor = (on: SleepSpotId, contract: string | undefined): SleepSpo
 export type WokeUpReason = 'rested' | 'hungry' | 'cold';
 
 export type OutCold = 'fainted' | 'asleep';
-export type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: unknown };
+export type Helpless = OutCold | 'collapsed';
+export type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: unknown; collapsed?: unknown };
 
 /** Fainted or asleep, else undefined. Fainting comes first: a sleeper who faints is fainted. */
 export function outCold(p: MaybeOut | undefined): OutCold | undefined {
@@ -100,16 +102,19 @@ export function outCold(p: MaybeOut | undefined): OutCold | undefined {
   return undefined;
 }
 
+/** Out cold or collapsed, else undefined: they can do nothing with their hands or feet. */
+export const helpless = (p: MaybeOut | undefined): Helpless | undefined => outCold(p) ?? (p?.collapsed ? 'collapsed' : undefined);
+
 export const isAsleep = (p: MaybeOut | undefined) => outCold(p) === 'asleep';
 
 /** "Rosa has fainted." / "Rosa is asleep.": why someone can't be invited, joined or waited for. */
-export const outColdText = (name: string, out: OutCold) =>
-  out === 'fainted' ? `${name} has fainted.` : `${name} is asleep.`;
+export const outColdText = (name: string, out: Helpless) =>
+  out === 'asleep' ? `${name} is asleep.` : `${name} has ${out}.`;
 
 /** Whether a sleeper may get up by choice (`town stop`): not while still spent after collapsing. */
 export const canGetUp = (sleep: Sleep, energy: { value: number } | undefined) =>
   !sleep.collapsed || (energy?.value ?? 100) >= COLLAPSE_WAKE_AT;
 
 /** Why they could do nothing with their hands (`handsOf` in command.ts), told once it is over. */
-export const HANDS = { asleep: 'You were asleep.', fainted: 'You had fainted.', noPlayer: 'You had left the town.' };
+export const HANDS = { asleep: 'You were asleep.', fainted: 'You had fainted.', collapsed: 'You had collapsed.', lifting: 'You are carrying someone, so your hands are full. town put down lays them down.', noPlayer: 'You had left the town.' };
 export const isHands = (reason: string): reason is keyof typeof HANDS => Object.hasOwn(HANDS, reason);

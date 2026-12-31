@@ -115,7 +115,7 @@ function worldOf(characters: Map<string, string>): SerializedWorld {
       hunger: { value: 90, level: 0 },
       social: { value: 90, level: 0 },
       energy: { value: 90, level: 0 },
-      health: { value: 100, level: 0 },
+      body: { conditions: [] },
       mood: { feelings: [], level: 2 },
       coins: 0,
       knowsDebts: true,
