@@ -3,7 +3,7 @@
 // step, brings the one along with the other, and parts them as soon as it can't go on: whoever is carried stands again, or the
 // carrier can't carry any more, sits down or is gone. So nothing else has to see to it.
 //
-// They can be laid in a bed too: the carrier's own, their own, or one that is the town's or nobody's, as those in the public house; never one with a price on
+// They can be laid in a bed too: the carrier's own, their own, or one that is nobody's; never one with a price on
 // it. They lie in it (`collapsed.bed`, rest.ts) until they come round or are picked up again, and nobody else can have it.
 //
 // The commands are declared as command.ts says; the player API refuses first, with the reason.
@@ -141,7 +141,7 @@ export function layDownRefusal({ reason }: { reason: string }): string {
     case 'bedLet':
       return 'The bed next to you is let at a price, and nobody is laid in one of those.';
     case 'bedNotYours':
-      return 'The bed next to you is neither yours nor theirs. You can lay them in a bed of yours or theirs, or in one in the public house.';
+      return 'The bed next to you is neither yours nor theirs. You can lay them in a bed of yours or theirs, or in one that is nobody\'s.';
   }
 }
 

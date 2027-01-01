@@ -205,6 +205,7 @@ describe('as they are asked and answered', () => {
     expect(await t.as('Bram', layDown, { bed: true })).toMatchObject({ did: 'laidDown', with: 'Rosa', bed: 'bed', text: 'You lay Rosa in a bed.' });
     await t.engine();
     expect((await t.me('Rosa')).collapsed.bed).toMatchObject({ thingId: BEDS[0], on: 'bed' });
+    expect([(await rosa()).liesIn, (await t.as('Rosa', look)).me.liesIn, (await t.thing('Bram', BEDS[0])).sleeper]).toEqual(['a bed', 'a bed', 'Rosa']);
     expect((await t.heard('Rosa')).filter((e) => e.kind === 'lifted').map((e) => e.text)).toEqual(['Bram picked you up, and is carrying you.', expect.stringMatching(/^Bram laid you in a bed in .*house/)]);
     expect((await t.as('Rosa', character)).conditions.find((c: any) => c.name.startsWith('frostbite')).text).toMatch(/Resting in a bed is helping/);
     await t.change('Bram', { carrying: bread() });

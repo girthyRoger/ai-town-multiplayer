@@ -92,10 +92,11 @@ export const liftAction = (carry: CarryState | undefined, me: WorldPlayer, to: s
   ];
 };
 
-/** Who carries this person in view, by what is still to be applied too. */
+/** Who carries this person in view, and the bed that they lie in once they have collapsed, by what is still to be applied too. */
 export function carriedNow(carry: CarryState | undefined, me: WorldPlayer, playerId: string, nameOf: (id: string) => string, contract: string | undefined) {
-  const by = knows(contract, BODY_CONTRACT) ? carry?.carrierOf(playerId)?.liftedBy : undefined;
-  return by === undefined ? {} : { carriedBy: by === me.id ? 'you' : nameOf(by) };
+  const them = knows(contract, BODY_CONTRACT) ? carry?.carrierOf(playerId) : undefined;
+  const by = them?.liftedBy;
+  return { ...(by === undefined ? {} : { carriedBy: by === me.id ? 'you' : nameOf(by) }), ...(them?.collapsed?.bed ? { liesIn: inBed(them.collapsed.bed.on) } : {}) };
 }
 
 /** That I have collapsed, and in what bed I lie, whom I carry, and who carries me: to a CLI that knows of it. */
