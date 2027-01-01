@@ -16,6 +16,7 @@
 
 import { Infer, v } from 'convex/values';
 import { Clock, DAY_MS, timeOfDay } from './clock';
+import { wellNourished } from './body';
 import { Town, command } from './command';
 import { permissionsOver } from './permissions';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
@@ -38,8 +39,8 @@ export type Score = Infer<typeof scoreValidator>;
 export const USUAL_SCORE: Score = 'goodDays';
 
 type State = 'none' | 'running' | 'ended';
-/** `score`: absent for coins, as in chapters from before there was another. */
-type Run = { id: number; firstDay: number; days: number; score?: 'goodDays' };
+/** `score`: absent for coins, as in chapters from before there was another. `nutrition`: what people eat counts in it, and not only how much (nutrients.ts); absent in chapters that were begun before there was that, which go on without it to their end. */
+type Run = { id: number; firstDay: number; days: number; score?: 'goodDays'; nutrition?: true };
 export type Running = Run & { state: 'running' };
 /**
  * The town's chapter: none yet, the one running, or the last one, which has ended (town-gko.4). `id` tells one
@@ -54,20 +55,21 @@ export const chapterValidator = v.object({
   firstDay: v.number(),
   days: v.number(),
   score: v.optional(v.literal('goodDays')),
+  nutrition: v.optional(v.literal(true)),
   ended: v.optional(v.boolean()),
 });
 export type StoredChapter = Infer<typeof chapterValidator>;
 
 export function loadChapter(stored: StoredChapter | undefined): Chapter {
   if (!stored) return NO_CHAPTER;
-  const { id, firstDay, days, score, ended } = stored;
-  return { state: ended ? 'ended' : 'running', id, firstDay, days, ...(score ? { score } : {}) };
+  const { id, firstDay, days, score, nutrition, ended } = stored;
+  return { state: ended ? 'ended' : 'running', id, firstDay, days, ...(score ? { score } : {}), ...(nutrition ? { nutrition } : {}) };
 }
 
 export function storedChapter(chapter: Chapter): StoredChapter | undefined {
   if (chapter.state === 'none') return undefined;
-  const { state, id, firstDay, days, score } = chapter;
-  return { id, firstDay, days, ...(score ? { score } : {}), ...(state === 'ended' ? { ended: true } : {}) };
+  const { state, id, firstDay, days, score, nutrition } = chapter;
+  return { id, firstDay, days, ...(score ? { score } : {}), ...(nutrition ? { nutrition } : {}), ...(state === 'ended' ? { ended: true } : {}) };
 }
 
 /** What tells one chapter from another, and the time before the first from them all: coins are of one of these. */
@@ -75,6 +77,9 @@ export const chapterId = (chapter: Chapter) => (chapter.state === 'none' ? 0 : c
 
 /** Whether good days are what counts in it, or did in the last one. */
 export const byGoodDays = (chapter: Chapter) => chapter.state !== 'none' && chapter.score === 'goodDays';
+
+/** Whether what people eat counts now (nutrients.ts): from the start of a chapter that has it, until another starts. */
+export const hasNutrition = (chapter: Chapter) => chapter.state !== 'none' && !!chapter.nutrition;
 
 /** What time in each mood is worth, in good time (town-3fb.17): a day content is one good day, and a day happy two. */
 const GOOD_SHARE: Partial<Record<MoodWord, number>> = { content: 1, happy: 2 };
@@ -251,15 +256,16 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Nobody has had a good day in it yet, nor a trade. Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
+/** Nobody has had a good day in it yet, nor a trade, and all begin it well nourished. Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
 function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score, winter?: number): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
   const id = Math.max(town.now, last.state === 'none' ? 1 : last.id + 1);
   const score = counts === 'goodDays' ? { score: counts } : {};
-  move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS, ...score });
+  move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS, ...score, nutrition: true });
   for (const p of humans(town)) {
     p.coins = 0;
+    if (p.body) p.body = wellNourished(p.body);
     if (counts === 'goodDays') {
       p.goodTime = 0;
       p.practice = newPractice(timeOfDay(clock).day);

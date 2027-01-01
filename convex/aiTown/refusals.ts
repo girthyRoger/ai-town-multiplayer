@@ -92,7 +92,7 @@ export function depositRefusal(plan: No<DepositPlan>, known: (kind: string) => b
       return only(plan.holding);
     case 'full': {
       const { kind } = plan.holding;
-      return `Your store is full of ${some(kind)}: ${storeHolds(plan.store, kind)} is as much as it holds.`;
+      return plan.house ? `Your house is full of ${some(kind)}: it keeps ${plan.holds} at most, in all its chests.` : `Your store is full of ${some(kind)}: ${plan.holds} is as much as it holds.`;
     }
   }
 }

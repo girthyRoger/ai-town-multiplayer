@@ -27,6 +27,9 @@ import { BUYERS } from './buyers';
 import { whereText } from './cells';
 import { CHOP_MS, YIELD } from './chopping';
 import { DAY_MS } from './clock';
+import { LACKS } from './body';
+import { CURES, CURES_IN, CURING_HOLDS, PICKLING_BARREL, SALTING_BARREL } from './curing';
+import { COVERS_MS, NUTRIENTS, carriedBy, nutrientsText } from './nutrients';
 import { CONTAINERS, HOLDS_IN_ALL } from './containers';
 import { MILL_MS } from './crafting';
 import { TILL_ENERGY, TILL_MS } from './farming';
@@ -46,7 +49,7 @@ import { BookId, RECIPES, Recipe } from './recipeTable';
 import { SLEEP_SPOTS } from './rest';
 import { isShelter } from './shelter';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
-import { BAKED_POTATO, BREAD, COOKED_FISH, FISH_STEW, GUTTED_FISH, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, STACK_KINDS, WOOD, isOneThing, knowsStack, some as severalOf, stackLimit, told } from './stacks';
+import { BAKED_POTATO, BREAD, COOKED_FISH, FISH_STEW, GUTTED_FISH, PUMPKIN_PIE, PICKLED_CABBAGE, PUMPKIN_SOUP, RAW_FISH, SALT, SALTED_FISH, STACK_KINDS, WOOD, isOneThing, knowsStack, some as severalOf, stackLimit, told } from './stacks';
 import { CHEST, storeHolds } from './stores';
 import { kindName } from './telling';
 import { placeBy } from './things';
@@ -54,13 +57,13 @@ import { COPPER_ROCK, IRON_ROCK, kindFor } from './toldKinds';
 import { Job, TIERS, TOOLS, Tier } from './tools';
 import { TREE_REGROW_MS } from './trees';
 import { SALVAGE, WORN_OUT } from './wear';
-import { MEALS_A_DAY, WINTER_DAYS } from './winter';
+import { MAKES_A_MEAL, MEALS_A_DAY, WINTER_DAYS } from './winter';
 import type { SerializedWorldMap } from './worldMap';
 
 /** One part of a book, as `read` tells it. */
 export type BookSection = { kind: 'book'; text: string; lines: string[] };
-/** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. `evenPaced`: mood changes nothing in how fast work goes (`moodSpeedsWork`). `winter`: false while no hard winter was announced, and then no book speaks of one. */
-export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null; evenPaced?: boolean; winter?: boolean };
+/** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. `evenPaced`: mood changes nothing in how fast work goes (`moodSpeedsWork`). `winter`: false while no hard winter was announced, and then no book speaks of one. `nutrition`: false while what people eat does not count, and then none says what comes of going without. */
+export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null; evenPaced?: boolean; winter?: boolean; nutrition?: boolean };
 const inWinter = ({ winter = true }: Reading, line: string) => (winter ? [line] : []);
 
 /** Of the tools for each job: the book of the trade, which tells of them too, beside the one that tells of all; and what they are used on. */
@@ -94,6 +97,9 @@ const goodsText = (takes: Record<string, number>) => listNames(Object.entries(ta
 /** "a, b or c" */
 const anyOf = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
 
+/** Of each food, in a house (stores.ts). */
+const HOUSE_KEEPS = 'an armful';
+
 /** What is built or fitted, by the name that players give it; or else its kind. */
 const nameOf = (kind: string) => (BUILDS[kind] ?? FITTINGS[kind])?.names[0] ?? kind;
 /** The buildings that a kind of thing is part of; none: it stands by itself. */
@@ -111,6 +117,14 @@ const readyPlace = (on: Reading, kind: string) => placeText(on, kind, burnsLogs(
 function keepsText(kind: string): string {
   const { keepsMs = Infinity, keepsOutdoorsMs } = STACK_KINDS[kind];
   return keepsMs === keepsOutdoorsMs ? `${timeText(keepsMs)}, in a room or out in the town` : `${timeText(keepsMs)} in a room and ${timeText(keepsOutdoorsMs!)} out in the town`;
+}
+
+/** "Carries carbs and fibre." */
+const carriesText = (kind: string) => `Carries ${nutrientsText(carriedBy(kind) ?? [])}.`;
+/** What salt makes of something in a barrel. */
+function cureLine(makes: string): string {
+  const { of, at } = CURES[makes];
+  return `${capital(makes)}: ${told({ kind: of, count: 1 })} and ${told({ kind: SALT, count: 1 })} for each, in ${aThing(at)}, ready after ${timeText(CURES_IN)}. One holds ${CURING_HOLDS} of a kind.`;
 }
 
 /** How many of a trade's goods the arms carry: of all but tools and furniture, which go one by one. */
@@ -274,15 +288,18 @@ function fishing(on: Reading): BookSection[] {
       'A rod on the belt, which takes less time over each.',
       'A knife: gutted fish, which keep longer.',
       `${capital(fire)}: cooked fish, which fill you up and which the town's stand buys.`,
+      `Salt and ${aThing(SALTING_BARREL)}: salted fish, which never spoil, cook as raw fish do, and can't be eaten uncooked.`,
       `How long a fish keeps: ${[RAW_FISH, GUTTED_FISH, COOKED_FISH].map((kind) => `${kind}, ${keepsText(kind)}`).join('; ')}.`,
     ],
     takes: [
       `Raw fish: a bite usually takes ${timeText(mean)}. Two in three come between ${timeText(mean - deviation)} and ${timeText(mean + deviation)}, none before ${timeText(least)} and none after ${timeText(most)}.`,
-      ...recipesOf('fishing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms, wherever you stand, ${timeText(makingMs(makes))} with a copper knife. It is done for the keeping; no fish has to be gutted.`),
+      ...recipesOf('fishing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms, wherever you stand, ${timeText(makingMs(makes))} with a copper knife. It is done for the keeping; but for salting, no fish has to be gutted.`),
+      cureLine(SALTED_FISH),
+      `Fish of every kind carries ${nutrientsText(carriedBy(RAW_FISH)!)}.`,
       woodenLine('wooden rod'),
       partnerLine(on, 'copper knife', 1, 'smith'),
     ],
-    others: ['A smith: the knife. A woodcutter: wood for a fire.', aloneLine(on)],
+    others: ['A smith: the knife. A woodcutter: wood for a fire. The visiting merchant: salt.', aloneLine(on)],
     wants: [`A cook makes cooked fish of it, and fish stew. A baker makes fish tacos of cooked fish.`],
     work: [
       'Patience is most of it. Stand at a fishing spot with nothing in your arms but raw fish, and fish. A spot is for one at a time, and the water never runs out.',
@@ -309,8 +326,12 @@ function yieldText(yields: (touching: number) => number): string {
   if (byCount.size === 1) return `A cell gives ${yields(0)}, whatever is beside it.`;
   return `Count which of the 4 cells beside one are of the same field: ${[...byCount].map(([count, touching]) => `with ${anyOf(touching.map(String))} it gives ${count}`).join(', ')}.`;
 }
+/** "bean", of beans. */
+const oneOf = (kind: string) => told({ kind, count: 1 }).slice(2);
 /** "10 cells of wheat, 11 of potatoes or 5 of pumpkins" */
-const cellsText = (need: 'always' | 'winter') => anyOf(Object.keys(CROPS).map((kind, i) => `${cellsFor(kind)[need]} ${i ? '' : 'cells '}of ${severalOf(kind)}`));
+/** Those of which each makes a meal; beans are only a part of one. */
+const FILLING = Object.keys(CROPS).filter((kind) => MAKES_A_MEAL.includes(kind));
+const cellsText = (need: 'always' | 'winter') => anyOf(FILLING.map((kind, i) => `${cellsFor(kind)[need]} ${i ? '' : 'cells '}of ${severalOf(kind)}`));
 const farming = (on: Reading): BookSection[] => {
   const straw = BUILDS[STRAW_BED].takes.wheat;
   return laidOut({
@@ -320,21 +341,22 @@ const farming = (on: Reading): BookSection[] => {
       'A hoe and a watering can on the belt take less time over each cell.',
     ],
     takes: [
-      `The work in one, all in: ${listNames(Object.keys(CROPS).map((kind) => `${aThing(kind)} about ${aboutText(workIn(kind))}`))}, in a field of ${FIELD} by ${FIELD}. That is sowing, watering and harvesting with bare hands; tilling and fetching the water come on top.`,
+      `The work in one, all in: ${listNames(Object.keys(CROPS).map((kind) => `${aThing(oneOf(kind))} about ${aboutText(workIn(kind))}`))}, in a field of ${FIELD} by ${FIELD}. That is sowing, watering and harvesting with bare hands; tilling and fetching the water come on top.`,
       `Wheat gives more in a block than in a row: ${FIELD ** 2} cells of ${FIELD} by ${FIELD} give ${harvest('wheat')}, and ${FIELD ** 2} cells in one row give ${harvest('wheat', FIELD ** 2, 1)}.`,
-      `Whoever sleeps through the nights eats about ${Math.round(MEALS_A_DAY * 10) / 10} meals a town day, and one ${anyOf(Object.keys(CROPS))} makes one meal, once it is cooked or baked. To feed one person all the time takes about ${cellsText('always')}, watered in time and sown again at each harvest.`,
+      `Whoever sleeps through the nights eats about ${Math.round(MEALS_A_DAY * 10) / 10} meals a town day, and one ${anyOf(FILLING)} makes one meal, once it is cooked, baked or pickled. To feed one person all the time takes about ${cellsText('always')}, watered in time and sown again at each harvest.`,
       ...inWinter(on, `To feed one person through a hard winter of ${WINTER_DAYS} town days takes about ${cellsText('winter')}, harvested once and kept.`),
       ...Object.entries(CROPS).map(
         ([kind, { ripensMs, waterLastsMs, withersMs, yields }]) =>
-          `${capital(kind)} is ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers. ${yieldText(yields)}`,
+          `${capital(kind)} ${oneOf(kind) === kind ? 'is' : 'are'} ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers. ${yieldText(yields)}`,
       ),
+      `What they carry: ${Object.keys(CROPS).map((kind) => `${severalOf(kind)}, ${nutrientsText(carriedBy(kind) ?? [])}`).join('; ')}.`,
       `A cell takes ${timeText(TILL_MS)} to till, and ${TILL_ENERGY}% of your energy; ${timeText(SOW_MS)} to sow, and the seed costs nothing; ${timeText(WATER_MS)} to water; and ${timeText(REAP_MS)} to harvest.`,
       woodenLine('wooden hoe'),
       `${partnerLine(on, 'copper watering can', 1, 'smith')} There is none of wood.`,
     ],
     others: ['A smith: the watering can. Anyone at all: a hand with the watering, which is nearly all the work of a field.', aloneLine(on)],
     wants: [
-      `A cook makes food of potatoes and pumpkins. A baker needs 1 wheat for each flour, and ${told({ kind: 'pumpkin', count: RECIPES[PUMPKIN_PIE].takes.pumpkin })} for each pie.`,
+      `A cook makes food of potatoes, pumpkins, beans and cabbages. A baker needs 1 wheat for each flour, and ${told({ kind: 'pumpkin', count: RECIPES[PUMPKIN_PIE].takes.pumpkin })} for each pie.`,
       `${capital(aThing(STRAW_BED))} takes ${straw} wheat${isToldOfFurniture(on) ? `, and a cushioned chair ${RECIPES['cushioned chair'].takes.wheat}` : ''}.`,
     ],
     work: [
@@ -397,7 +419,7 @@ function foodText(kind: string, keeps = true): string {
   const [it, fill, lift, leave, keep] = many ? ['They', 'fill', 'lift', 'leave', 'keep'] : ['It', 'fills', 'lifts', 'leaves', 'keeps'];
   const def = feeling && FEELINGS[feeling];
   const lifts = def ? `${lift} your spirits by ${def.strength} for ${timeText(def.lastsMs)}` : `${leave} no feeling`;
-  return `${it} ${fill} ${fills >= WHOLE_MEAL ? 'you up' : `you ${percent(fills / WHOLE_MEAL)} of the way`}${keeps ? `, ${lifts}, and ${keep} ${keepsText(kind)}` : ` and ${lifts}`}.`;
+  return `${it} ${fill} ${fills >= WHOLE_MEAL ? 'you up' : `you ${percent(fills / WHOLE_MEAL)} of the way`}${keeps ? `, ${lifts}, and ${keep} ${keepsText(kind)}` : ` and ${lifts}`}. ${carriesText(kind)}`;
 }
 /** A house's fire is told of to a CLI that knows of houses (town-mzt.2). */
 const isTold = ({ contract = SERVER_VERSION }: Reading, fire: string) => !FIRES[fire].as || knows(contract, HOMES_CONTRACT);
@@ -424,22 +446,24 @@ function cooking(on: Reading): BookSection[] {
       ...foodByPlace(on, 'cooking'),
       ...(isTold(on, FIREPLACE) ? [`There is a ${STOVE} in ${PUBLIC_HOUSE}.`] : []),
       `Each fills you up, and lifts your spirits: ${listNames(made.map(([makes]) => `${FOODS[makes].one} by ${FEELINGS[FOODS[makes].feeling!].strength}`))}.`,
-      `How long food keeps, in a room and out in the town: ${[...made.map(([makes]) => makes), ...found].map((kind) => `${kind}, ${timeText(STACK_KINDS[kind].keepsMs!)} and ${timeText(STACK_KINDS[kind].keepsOutdoorsMs!)}`).join('; ')}. Raw potatoes and pumpkins never spoil.`,
+      `How long food keeps, in a room and out in the town: ${[...made.map(([makes]) => makes), ...found.filter((kind) => STACK_KINDS[kind].keepsMs)].map((kind) => `${kind}, ${timeText(STACK_KINDS[kind].keepsMs!)} and ${timeText(STACK_KINDS[kind].keepsOutdoorsMs!)}`).join('; ')}. Raw crops, salt and ${PICKLED_CABBAGE} never spoil.`,
       ...inWinter(on, 'In a hard winter the berry bushes are bare.'),
     ],
     takes: [
       ...madeLines(on, made, (makes) => ` ${foodText(makes, false)}`),
       ...found.map((kind) => `${capital(kind)}: ${foodText(kind, false).replace(/^\w+ /, '')}`),
+      cureLine(PICKLED_CABBAGE),
       partnerLine(on, 'pumpkin', 1, 'farmer'),
       partnerLine(on, 'potato', 1, 'farmer'),
       partnerLine(on, RAW_FISH, 1, 'fisher'),
       `A wood is about ${aboutText(workIn(WOOD))} of work, and burns for as long as ${perLog(BAKED_POTATO)} potatoes take to bake.`,
     ],
-    others: ['A farmer: potatoes and pumpkins. A fisher: fish. A woodcutter: wood.', aloneLine(on)],
+    others: ['A farmer: potatoes, pumpkins, beans and cabbages. A fisher: fish. A woodcutter: wood. The visiting merchant: salt.', aloneLine(on)],
     wants: ['Everyone eats. A baker makes fish tacos of cooked fish.'],
     work: [
       'Put wood in and it is lit. Then put in what the food is made of, unless it is cooked out of your arms.',
       ...fireLines(on, 'cooking'),
+      ...(on.nutrition === false ? [] : [`Food carries ${nutrientsText(NUTRIENTS)}, and a meal covers what it carries for ${timeText(COVERS_MS)}. What comes of going without: ${NUTRIENTS.map((n) => `no ${n}, ${LACKS[n] === 'bad stomach' ? aThing(LACKS[n]) : LACKS[n]}`).join('; ')}. It goes again with eating what was lacking.`]),
       `The feelings of different foods add up. Used to little, you are content once all you feel together has lifted you to ${FIRST_AT}, and happy at ${SECOND_AT}; used to better, it takes more. Your mood follows what you feel slowly, over a day or two.`,
       `The same food again lifts you less: the first gives all it can, and the next ones ${listNames(LADDER.slice(1).map((share) => (share ? percent(share) : 'nothing')))}. Eaten while its feeling lasts it adds nothing, and counts all the same. Each town day without it takes it one step back.`,
       ...(isToldOfFurniture(on)
@@ -587,6 +611,7 @@ function building(on: Reading): BookSection[] {
   return laidOut({
     way: [
       `Bare hands: a ${nameOf(FIRE_PIT)} and a lean-to of wood, a straw bed of wheat, and a workbench ("${TITLES.tools}" tells what of).`,
+      'Planks: a salting barrel and a pickling barrel, in which food is put by.',
       'A mallet and wood: a smithy.',
       'A copper blade out of a smithy: a sawmill.',
       `Planks out of a sawmill and nails out of a smithy: a house, a mill, a bakery${isToldOfFurniture(on) ? ', and furniture' : ''}.`,
@@ -607,7 +632,7 @@ function building(on: Reading): BookSection[] {
       ...furniture.work,
       `A night in a bed lifts your spirits by ${sleptInBed.strength}, on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')}, or below you, as you fall asleep adds ${sleptByFire.strength}.`,
       `${capital(aThing(STRAW_BED))} rests you to ${SLEEP_SPOTS[STRAW_BED].fillTo}%, with ${aThing(LEAN_TO)} ${SLEEP_SPOTS[LEAN_TO].fillTo}%.`,
-      `A chest of your own holds all you like. For each, the town's holds ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} armfuls of a kind.`,
+      `A chest of your own holds all you like${on.nutrition === false ? '' : `, but of each food a house keeps no more than ${HOUSE_KEEPS} in all its chests`}. For each, the town's holds ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} armfuls of a kind.`,
       'Anyone may walk in: the fire and what is on the floor are for all. The rest is for the owner, or who pays what they ask: a bed by the night, a workplace by the town day. With none asked, only the owner may. What was paid for the day is given back if the thing is taken down, and else not.',
     ],
     charge: [

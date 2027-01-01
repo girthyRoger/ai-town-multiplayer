@@ -653,7 +653,7 @@ describe('crops (town-eno.9)', () => {
 
   test('each ripens in its own time, for as long as it is watered, and withers without (criteria 2, 4)', () => {
     // [days to ripe, days a watering lasts]
-    const rows = { wheat: [7, 2], potato: [4, 4], pumpkin: [10, 1] };
+    const rows = { wheat: [7, 2], potato: [4, 4], pumpkin: [10, 1], beans: [7, 2], cabbage: [6, 2] };
     expect(Object.keys(CROPS)).toEqual(Object.keys(rows));
     for (const [crop, [ripens, lasts]] of Object.entries(rows)) {
       let cell = sow(crop);

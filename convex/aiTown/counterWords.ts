@@ -1,4 +1,5 @@
 // What players are told of counters (town-beo.21): in `look`, on the board, as they deal at one, and why they can't.
+import { carriedBy, nutrientsText } from './nutrients';
 import type { Actor } from './actor';
 import { areaName } from './areas';
 import { cellText } from './cells';
@@ -33,11 +34,11 @@ function dealsOn(shelves: Shelf[], by?: (shelf: Shelf) => string): string[] {
 }
 
 /** What is on a counter to who stands at it, as data: what `buy`, `sell` and `collect` can name. `who`: whose it is; `price`: of each. */
-type Priced = { kind: string; count: number; told: string; price: number; who: string; mine?: true };
-export type CounterView = { forSale: Priced[]; wanted: Priced[]; waiting: Array<{ kind: string; count: number; told: string }> };
+type Priced = { kind: string; count: number; told: string; /** What food carries (nutrients.ts). */ carries?: string; price: number; who: string; mine?: true };
+export type CounterView = { forSale: Priced[]; wanted: Priced[]; waiting: Array<Pick<Priced, 'kind' | 'count' | 'told' | 'carries'>> };
 const waitingFor = (shelves: Shelf[], { human }: Pick<Actor, 'human'>) => shelves.find((s) => s.who.character === human)?.waiting ?? [];
 const viewOf = (shelves: Shelf[], { human }: Pick<Actor, 'human'>, waiting: Carrying[]): CounterView => {
-  const goods = (kind: string, count: number) => ({ kind, count, told: told({ kind, count }) });
+  const goods = (kind: string, count: number) => ({ kind, count, told: told({ kind, count }), ...(carriedBy(kind) ? { carries: nutrientsText(carriedBy(kind)!) } : {}) });
   const whose = ({ who }: Shelf) => ({ who: who.name, ...(who.character === human ? { mine: true as const } : {}) });
   return {
     forSale: shelves.flatMap((s) => s.wares.map((w) => ({ ...goods(w.kind, countFor(w)), price: w.price, ...whose(s) }))),

@@ -27,5 +27,9 @@ export const TREATS: Record<string, Treat> = {
   [POT_OF_TEA]: { price: 20, oneFor: TEA_FOR, does: 'pour' },
   [WRAPPED_GIFT]: { price: 30, oneFor: 1, does: 'give' },
 };
+/** And what is no treat (town-0jt.7), which anyone may buy as much of as they can carry, and always at the same price: until there is somebody in the town who digs it or deals in it. Trial numbers. */
+export const STAPLES: Record<string, { price: number; /** How many are brought for each of those who have been in the town. */ each: number }> = { salt: { price: 1, each: 50 } };
+export const isStaple = (kind: string) => Object.hasOwn(STAPLES, kind);
+
 export const isTreat = (kind: string) => Object.hasOwn(TREATS, kind);
 export const TREAT_KINDS = Object.keys(TREATS);

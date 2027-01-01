@@ -85,10 +85,10 @@ describe('the numbers', () => {
       millstone: { takes: { plank: 10 }, tool: 'hammer' },
       oven: { takes: { plank: 10 }, tool: 'hammer' },
     });
-    expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'straw bed', 'lean-to', 'counter', 'fireplace']);
+    expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'straw bed', 'lean-to', 'salting barrel', 'pickling barrel', 'counter', 'fireplace']);
     // Whatever goods are made at wears, but for a fire on the ground.
     for (const { at } of Object.values(RECIPES)) if (at && at !== 'fire pit') expect([at, !!repairOf(at)]).toEqual([at, true]);
-    expect(UNUSED).toEqual({ workbench: { ms: 3 * DAY_MS, now: 'anyones' }, building: { ms: 7 * DAY_MS, now: 'abandoned' } });
+    expect(UNUSED).toEqual({ workbench: { ms: 3 * DAY_MS, now: 'anyones' }, barrel: { ms: 28 * DAY_MS, now: 'anyones' }, building: { ms: 7 * DAY_MS, now: 'abandoned' } });
   });
 });
 

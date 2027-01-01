@@ -129,7 +129,7 @@ export type LogData =
   // A thing's fee paid for the day (town-0jt.3); `thing`: its kind; `to`: the character whose it is, if not the town's (town-r1r.4).
   | (Doer & { kind: 'rented'; thing: string; coins: number; to?: string })
   // One of the visiting merchant's treats bought (town-3fb.18); one shared, and with which characters; and what was left of each as they set off.
-  | (Doer & { kind: 'treatBought'; what: string; coins: number })
+  | (Doer & { kind: 'treatBought'; what: string; coins: number; /** Absent: one. */ count?: number })
   | (Doer & { kind: 'treatShared'; what: string; with: string[] })
   | { kind: 'merchantLeft'; wares: Array<{ what: string; price: number; brought: number; left: number }> }
   // A book bought, and one read (town-0jt.2).

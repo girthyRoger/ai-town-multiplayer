@@ -5,7 +5,7 @@ import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { FOODS, isFilling, isFood } from './foods';
-import { type Meter, fill } from './needs';
+import { takeMeal } from './nutrition';
 import { eatFood } from './stacks';
 import { canReach } from './lifting';
 
@@ -41,8 +41,7 @@ export const feedingCommands = {
     apply: (town, { playerId, other }, { food, own }) => {
       const them = town.playerOf(other)!;
       eatFood(new Map(), own ? them : town.playerOf(playerId)!, food);
-      them.hunger = { ...them.hunger };
-      fill(them.hunger as Meter, FOODS[food].fills);
+      takeMeal(them, food);
       return [{ what: 'fed', by: playerId, playerId: other, food, ...(own ? { own } : {}) }];
     },
     refusal: ({ other, food }, { reason }, town) => feedRefusal({ reason }, town.nameOf(other), food),

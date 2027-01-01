@@ -14,14 +14,16 @@ import { bring, wantsOf } from './building';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { ANVIL, FURNACE } from './fittings';
 import { FIREPLACE, FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, burnsLogs, isLit, logsIn } from './fires';
+import { CURES, CURES_IN, CURING_HOLDS, PICKLING_BARREL, SALTING_BARREL, curedIn, isCuring, takenByCuring } from './curing';
 import { FOODS } from './foods';
 import { TABLE } from './furniture';
 import { Recipe, madeIn } from './recipeTable';
-import { Carrying, Stack, WATER, WOOD, aged, knowsStack, stackLimit, stacksInReach, together } from './stacks';
+import { armsHold } from './body';
+import { Carrying, SALT, Stack, WATER, WOOD, aged, knowsStack, stacksInReach, together } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { Placed } from './placed';
 import type { FeeDue, NotLet, Unpaid } from './rents';
-import { PutBy, noteTaken, takeableOf } from './putBy';
+import { PutBy, notePut, noteTaken, takeableOf } from './putBy';
 import { withinReach } from './reach';
 import { nearestCell } from './vision';
 
@@ -47,6 +49,8 @@ export const CONTAINERS: Record<string, Record<string, number>> = {
   [ANVIL]: goodsFor(ANVIL),
   // What furniture is made of. Tools of wood are made out of the arms.
   [WORKBENCH]: goodsFor(WORKBENCH),
+  [SALTING_BARREL]: takenByCuring(SALTING_BARREL),
+  [PICKLING_BARREL]: takenByCuring(PICKLING_BARREL),
   // Food set out to be eaten (town-eno.23): so many pieces in all, of whatever kinds, in plain view and for anyone.
   [TABLE]: Object.fromEntries(Object.keys(FOODS).map((kind) => [kind, TABLE_HOLDS])),
 };
@@ -92,9 +96,42 @@ function addHeld(states: States, id: string, { kind, count, age }: Carrying) {
   const all = together(kind, { count: heldIn(states, id, kind), age: ageOf(states, id, kind) }, { count, age });
   setHeld(states, id, kind, all.count, all.age ?? 0);
 }
-/** Game time passes for the food in things, as for what lies on the ground beside them; what has spoiled is gone. `isIndoors`: whether a thing is in a room. */
-export function tickHeld(states: States, dt: number, isIndoors: (id: string) => boolean) {
-  for (const { id, holds = [] } of states.values()) {
+/** Of a barrel in which both lie: what is to be salted, and as much salt, are in salt from now on. It answers how many. */
+function startCuring(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): number {
+  const makes = curedIn(kind);
+  if (!makes) return 0;
+  const { of } = CURES[makes];
+  const count = Math.min(heldIn(states, id, of), heldIn(states, id, SALT));
+  if (!count) return 0;
+  for (const used of [of, SALT]) setHeld(states, id, used, heldIn(states, id, used) - count);
+  const state = states.get(id) ?? { id };
+  states.set(id, { ...state, curing: [...(state.curing ?? []), { makes, count, left: CURES_IN }] });
+  return count;
+}
+/** How many are in salt in a thing. */
+export const inSalt = (states: States, id: string) => (states.get(id)?.curing ?? []).reduce((sum, { count }) => sum + count, 0);
+/** What is in salt, by who put it in (putBy.ts): it is their own again once it is ready. */
+const SALTED_BY = (makes: string) => `${makes} to be`;
+/** Game time passes for what is in salt: what is ready lies in there with the rest. */
+function tickCuring(states: States, id: string, dt: number, putBy?: PutBy) {
+  for (;;) {
+    const { curing: [first, ...others] = [], ...state } = states.get(id)!;
+    if (!first) return;
+    if (first.left > dt) {
+      states.set(id, { ...state, curing: [first, ...others].map((b) => ({ ...b, left: b.left - dt })) });
+      return;
+    }
+    const { makes, count } = first;
+    if (putBy) notePut(putBy, id, makes, heldIn(states, id, makes), noteTaken(putBy, id, SALTED_BY(makes), inSalt(states, id), count));
+    states.set(id, { ...state, ...(others.length ? { curing: others } : {}) });
+    setHeld(states, id, makes, heldIn(states, id, makes) + count);
+  }
+}
+
+/** Game time passes for the food in things, as for what lies on the ground beside them; what has spoiled is gone. `isIndoors`: whether a thing is in a room; `putBy`: whose it is, where that is kept. */
+export function tickHeld(states: States, dt: number, isIndoors: (id: string) => boolean, putBy?: PutBy) {
+  for (const { id, holds = [], curing } of [...states.values()]) {
+    if (curing && dt > 0) tickCuring(states, id, dt, putBy);
     for (const item of holds) {
       const older = aged(item, dt, isIndoors(id));
       if (older !== item) setHeld(states, id, item.kind, older ? item.count : 0, older?.age);
@@ -110,15 +147,17 @@ export const goodsHeld = (states: States, { id, kind }: Pick<ThingDef, 'id' | 'k
 /** How many more of a kind there is room for in a thing. */
 function roomIn(states: States, thing: ThingDef, kind: string): number {
   if (isLogs(thing.kind, kind)) return capacityOf(thing.kind, kind) - logsIn(states, thing);
+  // All the food in there together, and the salt beside it.
+  if (isCuring(thing.kind) && kind !== SALT) return CURING_HOLDS - goodsHeld(states, thing).reduce((sum, g) => sum + (g.kind === SALT ? 0 : g.count), 0);
   const inAll = HOLDS_IN_ALL[thing.kind];
   if (inAll !== undefined) return inAll - allIn(states, thing).reduce((sum, { count }) => sum + count, 0);
   return capacityOf(thing.kind, kind) - heldIn(states, thing.id, kind);
 }
-/** All that lies in a thing, and the logs of its fire that do not burn yet. */
+/** All that lies in a thing, what is in salt as it went in, and the logs of its fire that do not burn yet. */
 export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Carrying[] {
-  const { flour = 0, water = 0, holds = [], burnsFor = 0 } = states.get(id) ?? {};
+  const { flour = 0, water = 0, holds = [], curing = [], burnsFor = 0 } = states.get(id) ?? {};
   const logs = burnsLogs(kind) ? Math.floor(burnsFor / FIRES[kind].logMs) : 0;
-  return [{ kind: 'flour', count: flour }, { kind: WATER, count: water }, ...holds, { kind: WOOD, count: logs }].filter(({ count }) => count > 0);
+  return [{ kind: 'flour', count: flour }, { kind: WATER, count: water }, ...holds, ...curing.map(({ makes, count }) => ({ kind: CURES[makes].of, count })), { kind: WOOD, count: logs }].filter(({ count }) => count > 0);
 }
 
 // How full a barrel looks, each word from this share of what it holds.
@@ -223,11 +262,18 @@ export function planPut(
 }
 
 /** Does the put: the thing holds more, the arms less. */
-export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }, placed: Map<string, Placed>) {
+export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }, placed: Map<string, Placed>, putBy?: PutBy) {
   const { thing, kind, put } = plan;
   if (thing.kind === BUILDING_SITE) bring(placed, thing.id, kind, put);
   else if (isLogs(thing.kind, kind)) addLogs(states, thing, put);
   else addHeld(states, thing.id, { ...who.carrying!, count: put });
+  if (isCuring(thing.kind)) {
+    const makes = curedIn(thing.kind)!;
+    const { of } = CURES[makes];
+    const [there, before] = [heldIn(states, thing.id, of), inSalt(states, thing.id)];
+    const started = startCuring(states, thing);
+    if (started && putBy) notePut(putBy, thing.id, SALTED_BY(makes), before, noteTaken(putBy, thing.id, of, there, started));
+  }
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
@@ -312,7 +358,7 @@ export function planFill(states: States, who: Actor, source: WaterSource | undef
   if (holding && holding.kind !== WATER) return { ok: false, reason: 'otherKind', holding };
   if (!source) return { ok: false, reason: 'none' };
   const held = holding?.count ?? 0;
-  const free = stackLimit(WATER) - held;
+  const free = armsHold(who, WATER) - held;
   if (holding && free <= 0) return { ok: false, reason: 'full', holding };
   const taken = Math.min(count ?? free, free, source.barrel ? heldIn(states, source.barrel.id, WATER) : Infinity);
   return { ok: true, source, taken, holding: { kind: WATER, count: held + taken } };

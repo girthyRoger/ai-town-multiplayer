@@ -1,4 +1,5 @@
 import { LEAN_TO, STRAW_BED, WORKBENCH } from '../convex/aiTown/builds';
+import { PICKLING_BARREL, SALTING_BARREL } from '../convex/aiTown/curing';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import type { Faces } from '../convex/aiTown/fittings';
@@ -38,6 +39,9 @@ export type Drawn = { name: string; x: number; y: number; w: number; h: number }
  */
 export const THING_PICTURES: Record<string, Drawn> = {
   [WORKBENCH]: { name: 'workbench', x: 0, y: -2, w: 16, h: 18 },
+  // Where salt keeps food (town-0jt.7), each taller than its cell.
+  [SALTING_BARREL]: { name: 'salting-barrel', x: 0, y: -16, w: 16, h: 32 },
+  [PICKLING_BARREL]: { name: 'pickling-barrel', x: 0, y: -12, w: 16, h: 28 },
   [STRAW_BED]: { name: 'straw-bed', x: -1, y: 1, w: 34, h: 14 },
   // Its roof and posts: the straw under it, and whoever sleeps there, are drawn before it (components/LeanTos.tsx).
   [LEAN_TO]: { name: 'lean-to', x: -1, y: -26, w: 34, h: 42 },
@@ -121,6 +125,8 @@ export const CROP_PICTURES: Record<string, CropPicture> = {
   wheat: { name: 'wheat-crop', shows: { sown: 0, sprouting: 1, growing: 2, 'tall and green': 3, 'turning gold': 4, ripe: 5 } },
   // The pack's second is a seed as the first is, and it has none in flower.
   potato: { name: 'potato-crop', shows: { sown: 0, sprouting: 2, growing: 3, bushy: 4, 'in flower': 4, ripe: 5 } },
+  beans: { name: 'beans-crop', shows: { sown: 0, sprouting: 2, growing: 3, bushy: 4, 'in flower': 5, ripe: 6 } },
+  cabbage: { name: 'cabbage-crop', shows: { sown: 0, sprouting: 2, growing: 3, bushy: 5, ripe: 6 } },
   // The pack's second is empty.
   pumpkin: { name: 'pumpkin-crop', shows: { sown: 0, sprouting: 2, spreading: 3, 'in flower': 4, ripe: 5 } },
 };

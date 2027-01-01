@@ -78,7 +78,7 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
 /** What someone who died is told. `dropped`: the sentence of what they carried ("You dropped 3 wheat."); `tools`: those that were on their belt; `used`: what they are used to, for a CLI that knows of it. */
 export function diedText({ coins, at, talking, of = 'hunger', gone }: { coins: number; at: Point; talking?: boolean; of?: Cause; gone?: boolean }, dropped?: string, tools: string[] = [], used?: UsedTo): string {
   return [
-    { hunger: 'You starved to death.', cold: 'You froze to death.', both: 'You were starving and freezing, and you died.' }[of],
+    { hunger: 'You starved to death.', cold: 'You froze to death.', both: 'You were starving and freezing, and you died.', wasting: 'You wasted away from eating no protein, and you died.', scurvy: 'You died of scurvy, from eating no vitamins.' }[of],
     ...(dropped ? [`${dropped.replace(/\.$/, '')} where you died.`] : []),
     ...(tools.length ? [`What was on your belt lies there${dropped ? ' too' : ''}: ${listNames(tools.map(aThing))}.`] : []),
     ...(coins ? [`The ${coins === 1 ? '1 coin you had is' : `${coins} coins you had are`} gone.`] : []),

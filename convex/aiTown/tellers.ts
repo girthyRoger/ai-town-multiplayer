@@ -6,7 +6,10 @@ import type { Actor } from './actor';
 import { tellBuilding, tellShelter, tellSite, tellUpkeep, workbenchText, tellRunDown } from './buildTellers';
 import { RUN_DOWN_HOUSE } from './publicHouse';
 import { BUILDING_SITE, LEAN_TO, STRAW_BED, WORKBENCH } from './builds';
+import { roomFor } from './belt';
 import { planMill } from './crafting';
+import { PICKLING_BARREL, SALTING_BARREL, curingText } from './curing';
+import { aThing, capital } from './names';
 import { tellCounter } from './counterWords';
 import type { Shelves } from './shelves';
 import { fireShown, isLit } from './fires';
@@ -92,6 +95,21 @@ const tellSmithy =
 /** Of a rock (town-beo.6). A mined one is told of as rubble (`withRubble`, mining.ts). */
 const tellRock: Teller = (thing, { viewer, states, free }) => ({ state: CAN_BE_MINED, actions: free && planMine([thing], states, viewer, () => undefined).ok ? ['mine'] : [] });
 
+/** Of a barrel where things are kept in salt (curing.ts): whose it is, how much of what is in it, and what of that they could take out. */
+const tellCuring: Teller = (thing, on) => {
+  const { viewer, states, placed, contract, hands, inReach } = on;
+  const { owner } = placed.get(thing.id) ?? {};
+  const { actions, ...upkeep } = tellUpkeep(thing, on);
+  const held = states.get(thing.id)?.holds ?? [];
+  const canPut = hands && planPut([thing], states, viewer, undefined, undefined, (container, kind) => knowsTaken(contract, container, kind)).ok;
+  const takes = hands && inReach && owner && owner.character === viewer.human ? held.filter(({ kind }) => roomFor(viewer, kind).ok).map(({ kind }) => `grab ${kind}`) : [];
+  return {
+    text: `${capital(owner ? (owner.character === viewer.human ? `your ${thing.kind}` : `${owner.name}'s ${thing.kind}`) : `${aThing(thing.kind)} that is nobody's`)}. ${curingText(thing.kind, held, states.get(thing.id)?.curing)}`,
+    ...upkeep,
+    actions: [...(canPut ? [`put ${thing.kind}`] : []), ...takes, ...actions],
+  };
+};
+
 export const TELLERS: Record<string, Teller> = {
   [BUILDING_SITE]: tellSite,
   [RUN_DOWN_HOUSE]: tellRunDown,
@@ -111,6 +129,9 @@ export const TELLERS: Record<string, Teller> = {
     const making = free ? (['toolmaking', 'woodworking'] as const).flatMap((doing) => foodsMade(doing, (kind) => knowsStack(contract, kind))).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [];
     return { text: workbenchText(thing, on), ...(holds.length ? { holds } : {}), ...upkeep, actions: [...(canPut ? [`put ${WORKBENCH}`] : []), ...making, ...actions] };
   },
+  // For anyone to put things in, and for its owner to take all out of.
+  [SALTING_BARREL]: tellCuring,
+  [PICKLING_BARREL]: tellCuring,
   // Where its owner lets them, or they have paid for today (town-r1r).
   [SAW_BENCH]: (thing, on) => {
     const { viewer, states, contract, free, feeDue } = on;

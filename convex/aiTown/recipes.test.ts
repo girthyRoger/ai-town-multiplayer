@@ -51,7 +51,7 @@ test('cut short, what is made is kept and the rest is still in the pit; the log 
 test('the oven, the fire pit and the stove take what something is made of there, and wood', () => {
   expect(CONTAINERS[OVEN]).toEqual({ flour: 25, water: 25, 'cooked fish': 25, berries: 25, pumpkin: 25, wood: expect.any(Number) });
   expect(CONTAINERS[FIRE_PIT]).toEqual({ potato: 25, wood: expect.any(Number) });
-  expect(CONTAINERS[STOVE]).toEqual({ potato: 25, pumpkin: 25, water: 25, 'cooked fish': 25, wood: expect.any(Number) });
+  expect(CONTAINERS[STOVE]).toEqual({ potato: 25, pumpkin: 25, water: 25, 'cooked fish': 25, beans: 25, cabbage: 25, salt: 25, wood: expect.any(Number) });
 });
 
 test('a recipe that takes several of a kind uses that many for each, and none is lost where too few are left (town-p59)', () => {

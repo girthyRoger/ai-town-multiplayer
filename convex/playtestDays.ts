@@ -187,7 +187,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
       add(r.kind === 'storePut' ? store.put : store.taken, r.what, r.count);
     } else if (r.kind === 'rented') add(fees, r.thing, r.coins);
     else if (r.kind === 'treatBought') {
-      add(treats.bought, r.what, 1);
+      add(treats.bought, r.what, r.count ?? 1);
       treats.coins += r.coins;
     } else if (r.kind === 'treatShared') add(treats.shared, r.what, 1);
     else if (r.kind === 'boardRead') boardReadings += 1;

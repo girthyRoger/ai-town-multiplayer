@@ -18,6 +18,7 @@ import type { Town } from './command';
 import type { Merchant, TreatOffer } from './merchant';
 import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
 import { aThing, capital } from './names';
+import { carriesTo } from './nutrients';
 import { RUN_DOWN_HOUSE } from './publicHouse';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, SWAP_CONTRACT, knows } from '../contract';
@@ -183,6 +184,8 @@ export const thingState = v.object({
   flour: v.optional(v.number()),
   // Goods of any other kind in an oven or a fire pit (town-eno.9); `age`: as on a stack (stacks.ts).
   holds: v.optional(v.array(v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()) }))),
+  // What is in salt there (curing.ts), what went in first first.
+  curing: v.optional(v.array(v.object({ makes: v.string(), count: v.number(), left: v.number() }))),
   // A fire (fires.ts): the game time for which all the wood in it lasts; absent: it is out.
   burnsFor: v.optional(v.number()),
   // Game time left until a felled tree is a tree again (trees.ts); absent: it stands.
@@ -506,6 +509,7 @@ export function thingsInView(opts: {
         state: 'on the ground',
         count: stack.count,
         ...toldTo(opts.contract, stack),
+        ...carriesTo(opts.contract, stack.kind),
         ...(looks ? { freshness: looks } : {}),
         ...(isTool(stack.kind) ? { text: toolDoes(stack.kind) } : {}),
         actions: [...(canGrab ? ['grab'] : []), ...(canSwap ? waysToEquip(viewer, stack.kind, { arms: false, near: [], stores: new Map(), stacks: [stack] }) : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
@@ -543,7 +547,7 @@ export function thingsInView(opts: {
       own = { actions: [] };
     } else if (isBuyer(thing.kind)) {
       own = {
-        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)).map((b) => ({ ...b, ...toldTo(opts.contract, { kind: b.kind, count: b.wants }) })) } : {}),
+        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)).map((b) => ({ ...b, ...toldTo(opts.contract, { kind: b.kind, count: b.wants }), ...carriesTo(opts.contract, b.kind) })) } : {}),
         actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
       };
     } else if (isStore(thing.kind)) {

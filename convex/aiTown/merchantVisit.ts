@@ -8,7 +8,8 @@ import { MinHeap } from '../util/minheap';
 import type { Point } from '../util/types';
 import { townWidth } from './areas';
 import { chance, wholeFrom } from './chance';
-import { dayOf } from './chapter';
+import { isStaple } from './treats';
+import { dayOf, hasNutrition } from './chapter';
 import { timeOfDay } from './clock';
 import type { Town } from './command';
 import { thingsByCell } from './farming';
@@ -46,7 +47,7 @@ function begin(town: VisitTown, merchant: Merchant, day: number): MerchantHappen
   noteWhoIsHere(merchant, town);
   const { at: { x, y }, out } = WAY_IN;
   const way = Array.from({ length: PAST_EDGE + 1 }, (_, i) => [x + out * (PAST_EDGE - i), y]);
-  merchant.visit = { state: 'coming', way, walked: 0, walkedFor: 0, wares: waresFor(merchant.been.length, merchant.prices), flute: { left: 0, seed: day } };
+  merchant.visit = { state: 'coming', way, walked: 0, walkedFor: 0, wares: waresFor(merchant.been.length, merchant.prices, hasNutrition(town.world.chapterNow)), flute: { left: 0, seed: day } };
   return [{ what: 'merchantComing' }];
 }
 
@@ -108,7 +109,8 @@ export function tickMerchant(town: VisitTown, dt: number): MerchantHappened[] {
   const late = isLate(town);
   visit.flute.left = pause(visit.flute.seed, late);
   town.rejoin('merchantStops');
-  return [{ what: 'merchantSelling', at: visit.at! }, ...nightFalls(town, visit)];
+  const also = visit.wares.filter(({ kind }) => isStaple(kind)).map(({ kind }) => kind);
+  return [{ what: 'merchantSelling', at: visit.at!, ...(also.length ? { also } : {}) }, ...nightFalls(town, visit)];
 }
 
 const isLate = ({ world: { clock } }: Pick<Town, 'world'>) => ['evening', 'night'].includes(timeOfDay(clock).phase);

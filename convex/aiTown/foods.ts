@@ -3,7 +3,7 @@
 // Berries eaten at a bush are no goods, and go by things.ts.
 import type { TimedKind } from './mood';
 import { CANDY_CANE, CHOCOLATE, LOLLIPOP, ROCK_CANDY } from './treats';
-import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, PUMPKIN_PIE, PUMPKIN_SOUP } from './stacks';
+import { BAKED_POTATO, BEAN_HOTPOT, PICKLED_CABBAGE, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, PUMPKIN_PIE, PUMPKIN_SOUP } from './stacks';
 
 /** Game time to eat one. */
 export const EAT_BREAD_MS = 5_000;
@@ -36,6 +36,8 @@ export const FOODS: Record<string, Food> = {
   [FISH_STEW]: { ...meal, one: 'a fish stew', feeling: 'ateFishStew', toldBy: 'ateFood' },
   [BLUEBERRY_MUFFIN]: { ...meal, one: 'a blueberry muffin', feeling: 'ateBlueberryMuffin', toldBy: 'ateFood' },
   [PUMPKIN_PIE]: { ...meal, one: 'a pumpkin pie', feeling: 'atePumpkinPie', toldBy: 'ateFood' },
+  [BEAN_HOTPOT]: { ...meal, one: 'a bean hotpot', feeling: 'ateBeanHotpot', toldBy: 'ateFood' },
+  [PICKLED_CABBAGE]: { ...meal, one: 'some pickled cabbage', feeling: 'atePickledCabbage', toldBy: 'ateFood' },
   [BERRIES]: { fills: BERRIES_FILL, ms: EAT_BREAD_MS, one: 'some berries', many: true, toldBy: 'ateFood' },
   // The merchant's candies (treats.ts): nobody is less hungry for one, so they are eaten when full too, and are no meal.
   [ROCK_CANDY]: { fills: 0, ms: EAT_BREAD_MS, one: 'a rock candy', feeling: 'ateRockCandy', toldBy: 'ateFood' },

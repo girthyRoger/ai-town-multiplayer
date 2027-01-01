@@ -14,7 +14,8 @@ import { chance } from './chance';
 import { thingsInReach } from './containers';
 import type { Fishing } from './crafting';
 import { FISHING_SPOT } from './reach';
-import { Carrying, RAW_FISH, stackLimit, together } from './stacks';
+import { armsHold } from './body';
+import { Carrying, RAW_FISH, together } from './stacks';
 import type { ThingDef } from './things';
 import { InSpirits, timed } from './workSpeed';
 
@@ -41,8 +42,8 @@ export function waitForFish(seed: number, how: InSpirits) {
 }
 
 /** Why the arms can't take another raw fish. */
-const noRoom = (carrying: Carrying | undefined) =>
-  !carrying ? undefined : carrying.kind !== RAW_FISH ? ('otherKind' as const) : carrying.count >= stackLimit(RAW_FISH) ? ('full' as const) : undefined;
+const noRoom = ({ carrying, ...who }: Pick<Actor, 'carrying' | 'body'>) =>
+  !carrying ? undefined : carrying.kind !== RAW_FISH ? ('otherKind' as const) : carrying.count >= armsHold(who, RAW_FISH) ? ('full' as const) : undefined;
 
 export type FishPlan =
   | { ok: true; thing: ThingDef }
@@ -58,7 +59,7 @@ export function planFish(things: ThingDef[], who: Actor, fisherOf: (thingId: str
   if (!thing) return { ok: false, reason: 'none' };
   const by = fisherOf(thing.id);
   if (by) return { ok: false, reason: 'taken', by };
-  const problem = noRoom(who.carrying);
+  const problem = noRoom(who);
   return problem ? { ok: false, reason: problem, holding: who.carrying! } : { ok: true, thing };
 }
 
@@ -66,7 +67,7 @@ export function planFish(things: ThingDef[], who: Actor, fisherOf: (thingId: str
 export function workFish(things: ThingDef[], who: Actor, work: Fishing, dt: number, caught: (ms: number) => void = () => {}): 'gone' | 'armsFull' | 'otherKind' | undefined {
   if (!thingsInReach(things, who, (kind) => kind === FISHING_SPOT).some((t) => t.id === work.thingId)) return 'gone';
   for (let time = dt; ; ) {
-    const problem = noRoom(who.carrying);
+    const problem = noRoom(who);
     if (problem) return problem === 'full' ? 'armsFull' : problem;
     if (time < work.left) {
       work.left -= time;

@@ -78,7 +78,7 @@ export const goodsCommands = {
       if (staysTheirs(thing.kind, kind) || (kind === WATER && hasFire(thing.kind))) {
         notePut(world.putBy, thing.id, kind, heldIn(world.things, thing.id, kind), [{ character: who.human, count: put }]);
       }
-      applyPut(world.things, who, plan, world.placed);
+      applyPut(world.things, who, plan, world.placed, world.putBy);
       usePlaced(world, thing.id);
     },
     applied: (game, { playerId }, { thing, kind, put }) => {

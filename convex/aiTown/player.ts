@@ -49,6 +49,7 @@ import { arrivalSpot } from './entrance';
 import {
   Carrying,
   BREAD,
+  BERRIES,
   COOKED_FISH,
   RAW_FISH,
   aged,
@@ -130,7 +131,9 @@ import { Level, Meter, NEEDS, drain, fill, meterAt, meterValidator, nextLevel, s
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
 import { Chill, chillOf, shelterIn, shelterOf, stepWarmth, warmthState, isCold, Cause } from './cold';
 import { goneInWinter, tellDying } from './winterWork';
-import { Body, CollapseCause, HealthState, bodyOf, bodyValidator, cantStand, causeOf, changedSince, CONDITION_KINDS, collapseCause, freshBody, Changed, healthState, isIll, restOf, isDead, isDying, isTooWeak, isWorse, paceOf, setCondition, stepBody } from './body';
+import { Body, CollapseCause, HealthState, bodyOf, bodyValidator, cantStand, causeOf, changedSince, CONDITION_KINDS, collapseCause, freshBody, Changed, healthState, isIll, restOf, isDead, isDying, isTooWeak, isWorse, paceOf, setCondition, stepBody, coolsBy, tiresBy, digests, nourished, wellNourished, isOfFood, goWithout } from './body';
+import { takeMeal } from './nutrition';
+import { carriedBy } from './nutrients';
 import { die } from './dying';
 import { isTooFar } from './lame';
 import { settleLifting } from './lifting';
@@ -140,7 +143,7 @@ import { wearStraw } from './shelter';
 import { Collapsed, SLEEP_SPOTS, SLEPT, Sleep, collapsedValidator, liesIn, SleepSpotId, WokeUpReason, canGetUp, helpless, maySleep, outCold, sleepValidator, sleepsOn, sleptOut, spotIn } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf, byGoodDays, practiceAway } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf, byGoodDays, hasNutrition, practiceAway, wasIn } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { notePurse } from './jobPosts';
@@ -517,7 +520,7 @@ export class Player {
       if (energy.value < fillTo) fill(energy, Math.min(fillTo - energy.value, (dt * 100) / fillMs));
       return;
     }
-    const worse = drainEnergy(energy, game.world.clock, dt);
+    const worse = drainEnergy(energy, game.world.clock, dt, tiresBy(this));
     if (energy.value === 0 && !this.body) {
       this.fallAsleep(game, now, { on: 'ground', collapsed: true });
     } else {
@@ -532,7 +535,7 @@ export class Player {
     if (!warmth) return;
     const was = warmthState(warmth);
     const shelter = shelterOf(this, lit, game.world.things);
-    stepWarmth(warmth, shelter, game.world.clock, dt);
+    stepWarmth(warmth, shelter, game.world.clock, dt, coolsBy(this));
     this.chill = chillOf(warmth, shelter, game.world.clock);
     const state = warmthState(warmth);
     if (state === was) return;
@@ -549,7 +552,7 @@ export class Player {
     const { body, hunger } = this;
     if (!body || !hunger || dt <= 0) return;
     const [lies, before, was, pace, wasDying] = [this.sleep, structuredClone(body.conditions), healthState({ body, collapsed: this.collapsed }), paceOf(this), isDying(body)];
-    stepBody(body, { hunger, chill: this.chill, rest: this.restNow(game) }, dt, () => (Math.random() < 0.5 ? 'hands' : 'feet'));
+    stepBody(body, { hunger, chill: this.chill, rest: this.restNow(game), nutrition: hasNutrition(game.world.chapterNow) }, dt, () => (Math.random() < 0.5 ? 'hands' : 'feet'));
     if (was !== 'healthy') this.unwellFor = (this.unwellFor ?? 0) + dt;
     if (isDead(body)) {
       this.logUnwell(game, was);
@@ -567,7 +570,9 @@ export class Player {
     const felt = feels && feels !== illFeeling({ conditions: before }) ? this.tellsOf(feels) : {};
     const worst = worse.reduce<Changed | undefined>((most, c) => (most && most.stage! >= c.stage! ? most : c), undefined);
     for (const change of changes) game.recordEvent({ kind: 'condition', playerId: this.id, ...change, ...(change === worst ? felt : {}) }, [this.id]);
-    if (worse.length) this.wakeUp(game, worse.some((c) => c.condition === 'starvation') ? 'hungry' : 'cold');
+    // What comes of what they have not been eating can wait until the morning.
+    const waking = worse.filter((c) => !isOfFood(c.condition));
+    if (waking.length) this.wakeUp(game, waking.some((c) => c.condition === 'starvation') ? 'hungry' : 'cold');
     if (!this.collapsed && cantStand(this)) this.collapse(game, now, lies);
     else if (this.collapsed && !cantStand(this)) this.comeRound(game, now);
     if (this.crafting && HEAVY_WORK.has(this.crafting.doing) && isTooWeak(this)) this.stopWork(game, 'tooWeak');
@@ -924,8 +929,10 @@ export class Player {
       return;
     }
     const berries = berriesOf(game.world.things, thingId);
-    const eaten = Math.min((dt * 100) / EAT_FILL_MS, 100 - hunger.value, berries);
-    hunger.value = Math.min(100, hunger.value + eaten);
+    const share = digests(this);
+    const eaten = Math.min((dt * 100) / EAT_FILL_MS, (100 - hunger.value) / share, berries);
+    hunger.value = Math.min(100, hunger.value + eaten * share);
+    if (this.body) this.body = nourished(this.body, carriedBy(BERRIES)!);
     hunger.level = nextLevel(storedLevel(hunger), hunger.value);
     const left = berries - eaten;
     setBerries(game.world.things, thingId, left);
@@ -949,8 +956,7 @@ export class Player {
     if (eating.breadLeft > 0) return;
     const from = eatOne(game.world, things, this, eating.food);
     if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
-    this.hunger = { ...this.hunger! };
-    fill(this.hunger, FOODS[eating.food ?? BREAD]?.fills ?? 0);
+    takeMeal(this, eating.food ?? BREAD);
     this.stopEating(game, 'full');
   }
 
@@ -1674,6 +1680,8 @@ export class Player {
     const goodNow = goodTimeAway(game.world.chapterNow, { goodTime, chapter: was.chapter });
     const practiceNow = practiceAway(game.world.chapterNow, { practice, chapter: was.chapter }) ?? (byGoodDays(game.world.chapterNow) ? newPractice(timeOfDay(game.world.clock).day) : undefined);
     const fresh = newcomerStats(game.world.clock);
+    // Everyone comes into a chapter well nourished, whatever they went without in the one before.
+    if (body && !wasIn(game.world.chapterNow, was)) body = wellNourished(body);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;
     if (tokenIdentifier) {
@@ -2195,6 +2203,7 @@ export const playerInputs = {
       if (!kind) throw new Error(`No such condition: ${args.condition}. There are: ${CONDITION_KINDS.join(', ')}`);
       player.logUnwell(game);
       setCondition(player.body, kind, args.severity, kind === 'frostbite' ? (args.where ?? 'hands') : undefined);
+      if (args.severity > 0) goWithout(player.body, kind);
       return null;
     },
   }),

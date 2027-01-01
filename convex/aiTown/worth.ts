@@ -19,7 +19,7 @@ import type { World } from './world';
  * be set against any other, whatever becomes of those. What is not here is worth nothing.
  */
 export const WORTHS = {
-  buildings: { workbench: 18.3, 'straw bed': 21.6, 'lean-to': 36.7, smithy: 110, sawmill: 91.5, mill: 248.2, bakery: 248.2, house: 80.8 },
+  buildings: { workbench: 18.3, 'straw bed': 21.6, 'lean-to': 36.7, smithy: 110, sawmill: 91.5, mill: 248.2, bakery: 248.2, house: 80.8, 'salting barrel': 5.5, 'pickling barrel': 5.5 },
   furniture: { bed: 14.8, chest: 12.2, table: 9.9, chair: 4.9, candlestick: 11.6, 'potted plant': 2.5, 'iron bed': 27.9, 'iron chest': 21.9, 'iron lantern': 17.8, 'copper hen': 17.4, 'cushioned chair': 22.4 },
   tools: {
     ...{ 'wooden axe': 4, 'wooden hoe': 4, 'wooden rod': 4, mallet: 4, 'wooden pickaxe': 4 },

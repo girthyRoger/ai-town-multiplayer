@@ -16,13 +16,13 @@ import { NEEDS } from './needs';
 import type { Placed } from './placed';
 import { RECIPES } from './recipeTable';
 import { Shelves, goodsOn } from './shelves';
-import { Carrying, GUTTED_FISH, RAW_FISH, WOOD, some, told } from './stacks';
+import { CABBAGE, Carrying, GUTTED_FISH, RAW_FISH, SALTED_FISH, WOOD, some, told } from './stacks';
 import { CROPS } from './soil';
 import type { Stores } from './stores';
 import type { ThingState } from './things';
 import { WORN_OUT } from './wear';
 
-const causeValidator = v.union(v.literal('cold'), v.literal('hunger'), v.literal('both'));
+const causeValidator = v.union(v.literal('cold'), v.literal('hunger'), v.literal('both'), v.literal('wasting'), v.literal('scurvy'));
 // Who died in it: on which day of the chapter, and of what.
 const deadValidator = v.object({ character: v.string(), name: v.string(), day: v.number(), of: causeValidator });
 type Dead = Pick<Infer<typeof deadValidator>, 'name' | 'day' | 'of'>;
@@ -89,7 +89,7 @@ export function neededFrom({ people, dead = [] }: Winter, day: number): Stock | 
 // ---------------------------------------------------------------------------
 
 /** What is no meal yet, and makes one each. */
-const MAKES_A_MEAL = ['wheat', 'flour', 'potato', 'pumpkin', RAW_FISH, GUTTED_FISH];
+export const MAKES_A_MEAL = ['wheat', 'flour', 'potato', 'pumpkin', CABBAGE, RAW_FISH, GUTTED_FISH, SALTED_FISH];
 const mealsIn = ({ kind, count }: Pick<Carrying, 'kind' | 'count'>) => (MAKES_A_MEAL.includes(kind) ? count : (count * (FOODS[kind]?.fills ?? 0)) / WHOLE_MEAL);
 
 type Holding = {
@@ -135,12 +135,12 @@ const costs = (takes: Record<string, number>) => Object.entries(takes).map(([kin
 
 const days = (ms: number) => `${ms / DAY_MS} days`;
 /** How long each crop takes: "wheat 7 days, potatoes 4 days". */
-const ripening = Object.values(CROPS).map(({ names, ripensMs }) => `${names[names.length - 1]} ${days(ripensMs)}`).join(', ');
+const ripening = Object.entries(CROPS).map(([kind, { ripensMs }]) => `${some(kind)} ${days(ripensMs)}`).join(', ');
 
 export const STOPS = 'While it lasts nothing grows and nothing can be sown, the lake is frozen and nobody can fish, and the berry bushes are bare. Ripe crops can still be harvested, and trees felled.';
 export const KILLS = 'The cold can kill, and so can hunger. Whoever dies in the winter is gone until the next chapter.';
 const hasText = (stock: Stock, asOf: string) => `The town has, as of ${asOf}: ${stock.food} food, ${stock.wood} firewood, ${stock.warmBeds} warm ${stock.warmBeds === 1 ? 'bed' : 'beds'}.`;
-const COUNTS = `Food counts meals, and wheat, flour, ${some('potato')}, ${some('pumpkin')} and fish as one meal each.`;
+const COUNTS = `Food counts meals, and wheat, flour, ${some('potato')}, ${some('pumpkin')}, ${some(CABBAGE)} and fish as one meal each.`;
 export const deadText = (dead: Dead[]) => `Died in the winter: ${dead.map(({ name, day, of }) => `${name}, on day ${day}, ${OF[of]}`).join('; ')}.`;
 
 /** While it is on, `day` days into it. */

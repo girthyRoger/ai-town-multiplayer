@@ -6,6 +6,7 @@ import { upstairsOf } from './areas';
 import type { Cells } from './cells';
 import { FITTINGS, COUNTER, SAW_BENCH, Spot } from './fittings';
 import { FIRE_PIT } from './fires';
+import { PICKLING_BARREL, SALTING_BARREL } from './curing';
 import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, LayoutId, slotCorner } from './rooms';
@@ -49,6 +50,9 @@ export const BUILDS: Record<string, Build> = {
   // As long as someone lies on the ground. A lean-to stands on the very cells of the straw bed that it goes over; its roof is drawn over those behind it.
   [STRAW_BED]: { names: [STRAW_BED, 'straw beds', 'straw', 'bed of straw'], size: [2, 1], takes: { wheat: 5 }, owned: true },
   [LEAN_TO]: { names: [LEAN_TO, 'lean-tos', 'lean to', 'leanto', 'shelter'], size: [2, 1], takes: { [WOOD]: 20 }, owned: true },
+  // Where salt keeps fish and cabbage through a winter (curing.ts). Trial numbers.
+  [SALTING_BARREL]: { names: [SALTING_BARREL, 'salting barrels', 'fish barrel'], size: [1, 1], takes: { plank: 3 }, owned: true },
+  [PICKLING_BARREL]: { names: [PICKLING_BARREL, 'pickling barrels', 'pickle barrel'], size: [1, 1], takes: { plank: 3 }, owned: true },
   smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'smithyRoom', upper: 'upperRoom' },
   sawmill: {
     names: ['sawmill'], size: [4, 4], takes: { [WOOD]: 40, 'copper blade': 1 }, tool: 'hammer', owned: true, classId: HOUSE,

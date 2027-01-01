@@ -21,11 +21,12 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, MERCHANT_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows, BETTER_FURNITURE_CONTRACT } from '../contract';
+import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, MERCHANT_CONTRACT, NUTRITION_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows, BETTER_FURNITURE_CONTRACT } from '../contract';
 import { DAY_MS } from './clock';
 import { NoRoom, Taking, offBelt, roomFor, setBelt, take, taking } from './belt';
 import { FURNITURE, isBetter, isFurniture } from './furniture';
 import { aThing } from './names';
+import { carriesTo } from './nutrients';
 import { TOOLS, isTool } from './tools';
 import { CANDY_CANE, CHOCOLATE, LOLLIPOP, POT_OF_TEA, ROCK_CANDY, WRAPPED_GIFT } from './treats';
 import { WearWord, wearWord } from './wear';
@@ -54,6 +55,13 @@ export const BLUEBERRY_MUFFIN = 'blueberry muffin';
 export const PUMPKIN_PIE = 'pumpkin pie';
 // Raw fish still, gutted with a knife (town-beo.8): it keeps three times as long.
 export const GUTTED_FISH = 'gutted fish';
+// What gets people through a winter (town-0jt.7): two crops more, salt, which the merchant brings (merchant.ts), what is made of them, and what salt keeps (curing.ts).
+export const BEANS = 'beans';
+export const CABBAGE = 'cabbage';
+export const SALT = 'salt';
+export const BEAN_HOTPOT = 'bean hotpot';
+export const SALTED_FISH = 'salted fish';
+export const PICKLED_CABBAGE = 'pickled cabbage';
 type StackKind = {
   limit: number;
   names: string[];
@@ -80,6 +88,14 @@ export const STACK_KINDS: Record<string, StackKind> = {
   [BLUEBERRY_MUFFIN]: { limit: 5, names: [BLUEBERRY_MUFFIN, 'blueberry muffins', 'muffin', 'muffins'], ...keeps(7, 2), tradeable: true, contract: FOODS_CONTRACT },
   [PUMPKIN_PIE]: { limit: 5, names: [PUMPKIN_PIE, 'pumpkin pies', 'pie', 'pies'], ...keeps(10, 3), tradeable: true, contract: FOODS_CONTRACT },
   [GUTTED_FISH]: { limit: 5, names: [GUTTED_FISH], ...keeps(6, 6), tradeable: true, contract: SMITHY_CONTRACT },
+  // Dried beans keep as grain does, and cabbage as what else grows.
+  [BEANS]: { limit: 25, names: [BEANS, 'bean'], tradeable: true, contract: NUTRITION_CONTRACT },
+  [CABBAGE]: { limit: 25, names: [CABBAGE, 'cabbages'], tradeable: true, contract: NUTRITION_CONTRACT },
+  [SALT]: { limit: 25, names: [SALT], tradeable: true, contract: NUTRITION_CONTRACT },
+  // It covers everything, so it has to be cooked again and again.
+  [BEAN_HOTPOT]: { limit: 5, names: [BEAN_HOTPOT, 'bean hotpots', 'hotpot', 'hotpots'], ...keeps(3, 2), tradeable: true, contract: NUTRITION_CONTRACT },
+  [SALTED_FISH]: { limit: 5, names: [SALTED_FISH], tradeable: true, contract: NUTRITION_CONTRACT },
+  [PICKLED_CABBAGE]: { limit: 5, names: [PICKLED_CABBAGE, 'pickles', 'pickled cabbages'], tradeable: true, contract: NUTRITION_CONTRACT },
   // Out of the rocks, and what is made of it (epics town-beo and town-r1r). Scrap is what is left of a broken tool.
   'copper ore': { limit: 10, names: ['copper ore'], tradeable: true, contract: SMITHY_CONTRACT },
   copper: { limit: 10, names: ['copper', 'copper bar', 'copper bars'], tradeable: true, contract: SMITHY_CONTRACT },
@@ -180,11 +196,11 @@ export function freshness({ kind, age = 0 }: { kind: string; age?: number }): Fr
 }
 
 /** Goods as a player is told them: never their age or their wear, only the word for it: whether they are fresh, and of a tool or furniture that it is nearly worn out, or worn out. */
-export type Shown = { kind: string; count: number; told?: string; freshness?: Freshness; wear?: WearWord };
+export type Shown = { kind: string; count: number; told?: string; freshness?: Freshness; wear?: WearWord; /** What food carries (nutrients.ts). */ carries?: string };
 export function shown(c: Carrying, contract?: string): Shown {
   const state = freshness(c);
   const wear = knows(contract, TOOLS_CONTRACT) ? wearWord(c.wear) : undefined;
-  return { kind: c.kind, count: c.count, ...toldTo(contract, c), ...(state ? { freshness: state } : {}), ...(wear ? { wear } : {}) };
+  return { kind: c.kind, count: c.count, ...toldTo(contract, c), ...carriesTo(contract, c.kind), ...(state ? { freshness: state } : {}), ...(wear ? { wear } : {}) };
 }
 
 /**

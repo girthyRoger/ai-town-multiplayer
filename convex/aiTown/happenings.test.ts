@@ -48,77 +48,77 @@ board {"asOf":"morning","held":[{"character":"human p:1","coins":7},{"character"
 [p:1] {"kind":"chapter","playerId":"p:1","what":"began","day":1,"days":168}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168,"nutrition":true}}
 # startChapter {}: A chapter is running
-= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168,"nutrition":true}}
 # setClock {"phase":"night"}: done
 [p:1] {"kind":"timeOfDay","phase":"night"}
-= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168,"nutrition":true}}
 # setClock {"phase":"morning"}: done
 [p:1] {"kind":"timeOfDay","phase":"morning"}
 [] {"kind":"dayEnded","day":11,"next":12,"coins":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
 board {"asOf":"morning","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":1000,"firstDay":11,"days":168,"nutrition":true}}
 # setCoins {"playerId":"p:1","coins":12}: done
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":11,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":11,"days":168,"nutrition":true}}
 # writeBoard {}: done
 board {"asOf":"now","held":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":11,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":11,"days":168,"nutrition":true}}
 # setChapterDay {"day":169}: Can't make it day 169
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":11,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":11,"days":168,"nutrition":true}}
 # setChapterDay {"day":166}: done
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true}}
 # startDay {}: done
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true}}
 # a moment
 [p:2] {"kind":"wokeUp","playerId":"p:2","reason":"rested","phase":"morning","half":true}
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true}}
 # startDay {}: done
 [] {"kind":"dayEnded","day":12,"next":13,"coins":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
 board {"asOf":"morning","held":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true}}
 # the last moment of day 168
 [p:1 p:2] {"kind":"timeOfDay","phase":"night"}
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true}}
 # the morning after
 [p:1 p:2] {"kind":"timeOfDay","phase":"morning"}
 [] {"kind":"dayEnded","day":13,"next":14,"coins":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
 [p:1] {"kind":"chapter","playerId":"p:1","what":"lastDay","day":168,"days":168}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"lastDay","day":168,"days":168}
 board {"asOf":"morning","held":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true}}
 # writeBoard {}: done
 board {"asOf":"now","held":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true}}
 # setClock {"phase":"morning"}: done
 [] {"kind":"dayEnded","day":14,"next":15,"coins":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
 [p:1] {"kind":"chapter","playerId":"p:1","what":"ended","coins":12}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"ended","coins":0}
 board {"asOf":"end","held":[{"character":"human p:1","coins":12},{"character":"human p:2","coins":0}]}
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"ended":true}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true,"ended":true}}
 # endChapter {}: No chapter is running
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"ended":true}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true,"ended":true}}
 # setChapterDay {"day":1}: Can't make it day 1
-= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"ended":true}}
+= {"coins":[12,0,null],"chapter":{"id":1000,"firstDay":-153,"days":168,"nutrition":true,"ended":true}}
 # startChapter {}: done
 [p:1] {"kind":"chapter","playerId":"p:1","what":"began","day":1,"days":168}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":3601001,"firstDay":15,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":3601001,"firstDay":15,"days":168,"nutrition":true}}
 # setCoins {"playerId":"p:2","coins":1}: done
-= {"coins":[0,1,null],"chapter":{"id":3601001,"firstDay":15,"days":168}}
+= {"coins":[0,1,null],"chapter":{"id":3601001,"firstDay":15,"days":168,"nutrition":true}}
 # endChapter {}: done
 [p:1] {"kind":"chapter","playerId":"p:1","what":"ended","coins":0}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"ended","coins":1}
 board {"asOf":"end","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":1}]}
-= {"coins":[0,1,null],"chapter":{"id":3601001,"firstDay":15,"days":168,"ended":true}}
+= {"coins":[0,1,null],"chapter":{"id":3601001,"firstDay":15,"days":168,"nutrition":true,"ended":true}}
 # startChapter {}: done
 [p:1] {"kind":"chapter","playerId":"p:1","what":"began","day":1,"days":168}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":3601002,"firstDay":15,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":3601002,"firstDay":15,"days":168,"nutrition":true}}
 # setChapterDay {"day":167}: done
-= {"coins":[0,0,null],"chapter":{"id":3601002,"firstDay":-151,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":3601002,"firstDay":-151,"days":168,"nutrition":true}}
 # three days in one step, over its last
 [p:1] {"kind":"fellAsleep","playerId":"p:1","on":"ground"}
 [p:2] {"kind":"fellAsleep","playerId":"p:2","on":"ground"}
@@ -126,40 +126,40 @@ board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"
 [p:1] {"kind":"chapter","playerId":"p:1","what":"ended","coins":0}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"ended","coins":0}
 board {"asOf":"end","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":3601002,"firstDay":-151,"days":168,"ended":true}}
+= {"coins":[0,0,null],"chapter":{"id":3601002,"firstDay":-151,"days":168,"nutrition":true,"ended":true}}
 # startChapter {}: done
 [p:1] {"kind":"chapter","playerId":"p:1","what":"began","day":1,"days":168}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":14401001,"firstDay":18,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":14401001,"firstDay":18,"days":168,"nutrition":true}}
 # setChapterDay {"day":168}: done
-= {"coins":[0,0,null],"chapter":{"id":14401001,"firstDay":-149,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":14401001,"firstDay":-149,"days":168,"nutrition":true}}
 # setClock {"phase":"morning"}: done
 [] {"kind":"dayEnded","day":18,"next":19,"coins":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
 [p:1] {"kind":"chapter","playerId":"p:1","what":"ended","coins":0}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"ended","coins":0}
 board {"asOf":"end","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":14401001,"firstDay":-149,"days":168,"ended":true}}
+= {"coins":[0,0,null],"chapter":{"id":14401001,"firstDay":-149,"days":168,"nutrition":true,"ended":true}}
 # startChapter {}: done
 [p:1] {"kind":"chapter","playerId":"p:1","what":"began","day":1,"days":168}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":19,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":19,"days":168,"nutrition":true}}
 # setChapterDay {"day":168}: done
-= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":-148,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":-148,"days":168,"nutrition":true}}
 # a moment
-= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":-148,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":-148,"days":168,"nutrition":true}}
 # startDay {}: done
 [] {"kind":"dayEnded","day":19,"next":20,"coins":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
 [p:1] {"kind":"chapter","playerId":"p:1","what":"ended","coins":0}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"ended","coins":0}
 board {"asOf":"end","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":-148,"days":168,"ended":true}}
+= {"coins":[0,0,null],"chapter":{"id":14401002,"firstDay":-148,"days":168,"nutrition":true,"ended":true}}
 # startChapter {}: done
 [p:1] {"kind":"chapter","playerId":"p:1","what":"began","day":1,"days":168}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
-= {"coins":[0,0,null],"chapter":{"id":14401003,"firstDay":20,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":14401003,"firstDay":20,"days":168,"nutrition":true}}
 # startDay {"first":true}: done
 [] {"kind":"dayEnded","day":20,"next":1,"coins":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
 board {"asOf":"morning","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0}]}
@@ -170,42 +170,42 @@ kept {"character":"human p:1","coins":0}
 # startChapter {}: done
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:2","coins":0}]}
-= {"coins":[0,null],"chapter":{"id":14401002,"firstDay":1,"days":168}}
+= {"coins":[0,null],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true}}
 # leave {"playerId":"p:2"}: done
 kept {"character":"human p:2","coins":0,"chapter":{"id":14401002}}
-= {"coins":[null],"chapter":{"id":14401002,"firstDay":1,"days":168}}
+= {"coins":[null],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true}}
 # join {"name":"new","character":"f1","description":"","tokenIdentifier":"human new","isNew":true}: done
 [p:100] {"kind":"chapter","playerId":"p:100","what":"running","day":1,"days":168,"onEntering":true}
-= {"coins":[null,0],"chapter":{"id":14401002,"firstDay":1,"days":168}}
+= {"coins":[null,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true}}
 # join {"name":"same","character":"f1","description":"","tokenIdentifier":"human same","coins":4,"chapter":{"id":14401002}}: done
 [p:101] {"kind":"chapter","playerId":"p:101","what":"running","day":1,"days":168,"onEntering":true}
-= {"coins":[null,0,4],"chapter":{"id":14401002,"firstDay":1,"days":168}}
+= {"coins":[null,0,4],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true}}
 # join {"name":"earlier","character":"f1","description":"","tokenIdentifier":"human earlier","coins":5,"chapter":{"id":1}}: done
 [p:102] {"kind":"chapter","playerId":"p:102","what":"ended","coins":5,"onEntering":true}
 [p:102] {"kind":"chapter","playerId":"p:102","what":"running","day":1,"days":168,"onEntering":true,"beganAway":true}
-= {"coins":[null,0,4,0],"chapter":{"id":14401002,"firstDay":1,"days":168}}
+= {"coins":[null,0,4,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true}}
 # join {"name":"unaware","character":"f1","description":"","tokenIdentifier":"human unaware","coins":6,"unaware":true}: done
-= {"coins":[null,0,4,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168}}
+= {"coins":[null,0,4,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true}}
 # tellChapter {"playerId":"p:103","beganAway":true}: done
 [p:103] {"kind":"chapter","playerId":"p:103","what":"running","day":1,"days":168,"onEntering":true,"beganAway":true}
-= {"coins":[null,0,4,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168}}
+= {"coins":[null,0,4,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true}}
 # endChapter {}: done
 [p:100] {"kind":"chapter","playerId":"p:100","what":"ended","coins":0}
 [p:101] {"kind":"chapter","playerId":"p:101","what":"ended","coins":4}
 [p:102] {"kind":"chapter","playerId":"p:102","what":"ended","coins":0}
 [p:103] {"kind":"chapter","playerId":"p:103","what":"ended","coins":0}
 board {"asOf":"end","held":[{"character":"human new","coins":0},{"character":"human same","coins":4},{"character":"human earlier","coins":0},{"character":"human unaware","coins":0}]}
-= {"coins":[null,0,4,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"ended":true}}
+= {"coins":[null,0,4,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true,"ended":true}}
 # join {"name":"missed it","character":"f1","description":"","tokenIdentifier":"human missed it","coins":7}: done
 [p:104] {"kind":"chapter","playerId":"p:104","what":"ended","coins":0,"onEntering":true,"missed":true}
-= {"coins":[null,0,4,0,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"ended":true}}
+= {"coins":[null,0,4,0,0,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true,"ended":true}}
 # join {"name":"missed its end","character":"f1","description":"","tokenIdentifier":"human missed its end","coins":8,"chapter":{"id":14401002}}: done
 [p:105] {"kind":"chapter","playerId":"p:105","what":"ended","coins":8,"onEntering":true}
-= {"coins":[null,0,4,0,0,0,8],"chapter":{"id":14401002,"firstDay":1,"days":168,"ended":true}}
+= {"coins":[null,0,4,0,0,0,8],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true,"ended":true}}
 # join {"name":"knew","character":"f1","description":"","tokenIdentifier":"human knew","coins":9,"chapter":{"id":14401002,"ended":true}}: done
-= {"coins":[null,0,4,0,0,0,8,9],"chapter":{"id":14401002,"firstDay":1,"days":168,"ended":true}}
+= {"coins":[null,0,4,0,0,0,8,9],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true,"ended":true}}
 # join {"name":"new too","character":"f1","description":"","tokenIdentifier":"human new too","isNew":true}: done
-= {"coins":[null,0,4,0,0,0,8,9,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"ended":true}}
+= {"coins":[null,0,4,0,0,0,8,9,0],"chapter":{"id":14401002,"firstDay":1,"days":168,"nutrition":true,"ended":true}}
 `;
 
 const OFFERS = `
@@ -404,19 +404,19 @@ trade {"id":"o26","from":"p:1","to":"p:3","give":[{"what":"bread","count":1,"whe
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 [p:3] {"kind":"chapter","playerId":"p:3","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:1","coins":0},{"character":"human p:2","coins":0},{"character":"human p:3","coins":0}]}
-= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168},"offers":["o27"]}
+= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168,"nutrition":true},"offers":["o27"]}
 # answerTrade {"playerId":"p:2","offer":"o27","what":"accept","done":true}: done
 [] {"kind":"offerEnded","offer":"o27","playerId":"p:1","other":"p:2","characters":["human p:1","human p:2"],"conversationId":"c:50","give":[<3 bread>],"want":[<10 coins>],"end":{"how":"failed","failure":{"why":"lacks","who":"to","item":<10 coins>}},"day":1}
 [p:1] {"kind":"tradeOver","playerId":"p:1","other":"p:2","mine":true,"give":[<3 bread>],"want":[<10 coins>],"end":{"how":"failed","theirs":"give"}}
 [p:2] {"kind":"tradeOver","playerId":"p:2","other":"p:1","mine":false,"give":[<3 bread>],"want":[<10 coins>],"end":{"how":"failed","failure":{"why":"lacks","who":"to","item":<10 coins>}}}
 trade {"id":"o27","from":"p:1","to":"p:2","give":[<3 bread>],"want":[<10 coins>],"at":27,"conversationId":"c:50","end":{"how":"failed","failure":{"why":"lacks","who":"to","item":<10 coins>}}}
-= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168}}
+= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168,"nutrition":true}}
 # offerTrade {"playerId":"p:1","to":"p:2","offer":"o28","give":[<3 bread>],"want":[],"at":28}: done
 [p:2] {"kind":"tradeOffer","playerId":"p:2","other":"p:1","offer":"o28","give":[<3 bread>],"want":[]}
-= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168},"offers":["o28"]}
+= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168,"nutrition":true},"offers":["o28"]}
 # offerTrade {"playerId":"p:2","to":"p:3","offer":"o29","give":[],"want":[<1 coins>],"at":29}: done
 [p:3] {"kind":"tradeOffer","playerId":"p:3","other":"p:2","offer":"o29","give":[],"want":[<1 coins>]}
-= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168},"offers":["o28","o29"]}
+= {"coins":[0,0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168,"nutrition":true},"offers":["o28","o29"]}
 # leave {"playerId":"p:2"}: done
 [] {"kind":"offerEnded","offer":"o28","playerId":"p:1","other":"p:2","characters":["human p:1","human p:2"],"conversationId":"c:50","give":[<3 bread>],"want":[],"end":{"how":"left","by":"p:2"},"day":1}
 [p:1] {"kind":"tradeOver","playerId":"p:1","other":"p:2","mine":true,"give":[<3 bread>],"want":[],"end":{"how":"left","by":"p:2"}}
@@ -429,7 +429,7 @@ trade {"id":"o27","from":"p:1","to":"p:2","give":[<3 bread>],"want":[<10 coins>]
 trade {"id":"o28","from":"p:1","to":"p:2","give":[<3 bread>],"want":[],"at":28,"conversationId":"c:50","end":{"how":"left","by":"p:2"}}
 trade {"id":"o29","from":"p:2","to":"p:3","give":[],"want":[<1 coins>],"at":29,"end":{"how":"left","by":"p:2"}}
 kept {"character":"human p:2","coins":0,"chapter":{"id":61002}}
-= {"coins":[0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168}}
+= {"coins":[0,0,null],"chapter":{"id":61002,"firstDay":1,"days":168,"nutrition":true}}
 `;
 
 // Of debts (epic town-g8u), written down when they came.
@@ -703,7 +703,7 @@ board {"asOf":"end","held":[{"character":"human p:2","coins":15},{"character":"h
 [p:2] {"kind":"chapter","playerId":"p:2","what":"began","day":1,"days":168}
 [p:100] {"kind":"chapter","playerId":"p:100","what":"began","day":1,"days":168}
 board {"asOf":"start","held":[{"character":"human p:2","coins":0},{"character":"human p:1","coins":0}],"waiting":[{"character":"human p:3","chapter":5,"coins":10}]}
-= {"coins":[0,0],"chapter":{"id":10801001,"firstDay":5,"days":168}}
+= {"coins":[0,0],"chapter":{"id":10801001,"firstDay":5,"days":168,"nutrition":true}}
   kept {"character":"human p:3","items":[],"coins":{"chapter":5,"count":10},"news":[{"news":"paid","number":2,"with":"Bo","what":"coins","count":10,"owed":10,"by":3,"day":2,"through":true},{"news":"unpaid","number":3,"with":"Bo","mine":true,"what":"coins","count":4,"by":1},{"news":"unpaid","number":5,"with":"Rosa","mine":false,"what":"bread","count":2,"by":168},{"news":"unpaid","number":6,"with":"Rosa","mine":true,"what":"wheat","count":3,"by":2}]}
 # join {"name":"Cy","character":"f1","description":"","tokenIdentifier":"human p:3","coins":5,"chapter":{"id":5},"deals":true}: done
 [p:101] {"kind":"debt","playerId":"p:101","news":"paid","number":2,"with":"Bo","what":"coins","count":10,"owed":10,"by":3,"day":2,"through":true}
@@ -712,7 +712,7 @@ board {"asOf":"start","held":[{"character":"human p:2","coins":0},{"character":"
 [p:101] {"kind":"debt","playerId":"p:101","news":"unpaid","number":5,"with":"Rosa","mine":false,"what":"bread","count":2,"by":168}
 [p:101] {"kind":"debt","playerId":"p:101","news":"unpaid","number":6,"with":"Rosa","mine":true,"what":"wheat","count":3,"by":2}
 [p:101] {"kind":"chapter","playerId":"p:101","what":"running","day":1,"days":168,"onEntering":true,"beganAway":true}
-= {"coins":[0,0,0],"chapter":{"id":10801001,"firstDay":5,"days":168}}
+= {"coins":[0,0,0],"chapter":{"id":10801001,"firstDay":5,"days":168,"nutrition":true}}
 `;
 
 test('a chapter starting, its days, and it ending: by a host, by the clock, and over a step of several days', () => {

@@ -10,7 +10,8 @@ import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { BERRIES_FILL } from './foods';
 import { pickRefusal } from './refusals';
-import { BERRIES, Carrying, stackLimit, together } from './stacks';
+import { armsHold } from './body';
+import { BERRIES, Carrying, together } from './stacks';
 import { BERRY_BUSH, ThingDef, ThingState, berriesOf, setBerries } from './things';
 
 type States = Map<string, ThingState>;
@@ -39,7 +40,7 @@ export function planPick(things: ThingDef[], states: States, who: Actor, eaterAt
   }
   const { carrying } = who;
   if (carrying && carrying.kind !== BERRIES) return { ok: false, reason: 'otherKind', holding: carrying };
-  const room = stackLimit(BERRIES) - (carrying?.count ?? 0);
+  const room = armsHold(who, BERRIES) - (carrying?.count ?? 0);
   if (carrying && room <= 0) return { ok: false, reason: 'full', holding: carrying };
   const there = onBush(states, bush.id);
   if (count !== undefined && count > there) return { ok: false, reason: 'tooMany', there: { kind: BERRIES, count: there } };

@@ -13,6 +13,7 @@ import type { Actor } from './actor';
 import { buildingOf } from './areas';
 import { toolFor } from './belt';
 
+import { isCuring } from './curing';
 import { BUILDS, LEAN_TO, Lapsed, STRAW_BED, WORKBENCH } from './builds';
 import { Clock, DAY_MS, timeOfDay } from './clock';
 import { thingsInReach } from './containers';
@@ -139,8 +140,8 @@ const EQUIPMENT = (): Record<string, Repair> => ({
  * of. As the arms hold goods of one kind, each kind is worked in by itself, in any order.
  */
 export function repairOf(kind: string): Repair | undefined {
-  // Straw is laid anew, and what is over it never wears.
-  if (kind === FIRE_PIT || isShelter(kind)) return undefined;
+  // Straw is laid anew, and what is over it never wears; nor does a barrel in which food is put by.
+  if (kind === FIRE_PIT || isShelter(kind) || isCuring(kind)) return undefined;
   // Told in full wherever it is told, so it is in no book (`repairs`).
   if (kind === RUN_DOWN_HOUSE) return { takes: { [WOOD]: HOUSE_WOOD } };
   const built = isFurniture(kind) ? { takes: RECIPES[kind].takes, tool: 'hammer' as const } : BUILDS[kind];
@@ -194,11 +195,13 @@ export function repairPiece(states: States, thing: Worn, who: Actor) {
 // ---------------------------------------------------------------------------
 
 /** Game time that nobody uses something of someone's until it is nobody's, and what it is then. Trial numbers (town-p59.4, town-b4k.8). */
-export const UNUSED: Record<'workbench' | 'building', { ms: number; now: 'anyones' | 'abandoned' }> = {
+export const UNUSED: Record<'workbench' | 'barrel' | 'building', { ms: number; now: 'anyones' | 'abandoned' }> = {
   workbench: { ms: 3 * DAY_MS, now: 'anyones' },
+  // What is put by in one is for later, as for a whole winter.
+  barrel: { ms: 28 * DAY_MS, now: 'anyones' },
   building: { ms: 7 * DAY_MS, now: 'abandoned' },
 };
-export const unusedOf = (kind: string) => (kind === WORKBENCH || kind === STRAW_BED ? UNUSED.workbench : BUILDS[kind]?.classId || kind === LEAN_TO ? UNUSED.building : undefined);
+export const unusedOf = (kind: string) => (kind === WORKBENCH || kind === STRAW_BED ? UNUSED.workbench : isCuring(kind) ? UNUSED.barrel : BUILDS[kind]?.classId || kind === LEAN_TO ? UNUSED.building : undefined);
 /** By kind of what is built: how long it stands unused before anyone may take it down. For the books. */
 export const unusedMs = (): Record<string, number> => Object.fromEntries(Object.keys(BUILDS).flatMap((kind) => (unusedOf(kind) ? [[kind, unusedOf(kind)!.ms]] : [])));
 /** What something that stands, and has an owner, is as nobody has used it for so long; undefined: still theirs. */

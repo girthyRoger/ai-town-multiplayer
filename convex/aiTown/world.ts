@@ -220,7 +220,7 @@ export class World {
     tickPlaced(this.placed, dt, this.things);
     noteVisits(this);
     tickFires(this.things, dt);
-    tickHeld(this.things, dt, isIndoors);
+    tickHeld(this.things, dt, isIndoors, this.putBy);
     const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p) || (isSpent(this, p) && !this.sleeperIn(bedOfStraw(p)))).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt, heldTrees);
     tickRocks(this.things, dt);

@@ -360,7 +360,7 @@ const FOLLOWS: Follows = {
     lookedAfter(game, by, playerId);
   },
   merchantComing: (game) => tellMerchant(game, { what: 'coming' }),
-  merchantSelling: (game, { at }) => tellMerchant(game, { what: 'selling', spot: at }),
+  merchantSelling: (game, { at, also }) => tellMerchant(game, { what: 'selling', spot: at, ...(also ? { also } : {}) }),
   merchantNight: (game, { at }) => tellMerchant(game, { what: 'night', spot: at }),
   merchantPlays: (game, { at }) => {
     for (const viewer of game.world.players.values()) {

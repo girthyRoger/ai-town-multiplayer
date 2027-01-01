@@ -65,8 +65,8 @@ const NEW = NEW_TOWN_CONTRACT;
 
 test('soup and stew are made at the stove, and only fish and potatoes at a fire pit; each takes what is made there, and wood', () => {
   const at = (kind: string) => Object.keys(RECIPES).filter((food) => RECIPES[food].at === kind);
-  expect([at('stove'), at('fire pit')]).toEqual([['pumpkin soup', 'fish stew'], ['cooked fish', 'baked potato']]);
-  expect(CONTAINERS.stove).toEqual({ pumpkin: 25, water: 25, 'cooked fish': 25, potato: 25, wood: 5 });
+  expect([at('stove'), at('fire pit')]).toEqual([['pumpkin soup', 'fish stew', 'bean hotpot'], ['cooked fish', 'baked potato']]);
+  expect(CONTAINERS.stove).toEqual({ pumpkin: 25, water: 25, 'cooked fish': 25, potato: 25, beans: 25, cabbage: 25, salt: 25, wood: 5 });
   expect(CONTAINERS['fire pit']).toEqual({ potato: 25, wood: 5 });
 });
 

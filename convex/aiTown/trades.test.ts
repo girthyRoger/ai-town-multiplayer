@@ -232,7 +232,7 @@ describe('trades (town-3fb.5)', () => {
   });
 
   const GOODS = ['coins', 'wheat', 'flour', 'bread', 'raw fish', 'cooked fish', 'wood', 'potato', 'pumpkin', 'berries', 'baked potato', 'pumpkin soup', 'fish stew', 'fish tacos', 'blueberry muffin', 'pumpkin pie',
-    'gutted fish', 'copper ore', 'copper', 'copper scrap', 'copper blade', 'nails', 'plank', 'iron ore', 'iron', 'iron scrap', ...Object.keys(TOOLS), ...Object.keys(FURNITURE), ...TREAT_KINDS];
+    'gutted fish', 'beans', 'cabbage', 'salt', 'bean hotpot', 'salted fish', 'pickled cabbage', 'copper ore', 'copper', 'copper scrap', 'copper blade', 'nails', 'plank', 'iron ore', 'iron', 'iron scrap', ...Object.keys(TOOLS), ...Object.keys(FURNITURE), ...TREAT_KINDS];
   test('a side is one kind at most, of what can be carried or coins, a whole number of it (criteria 1, 16)', () => {
     expect(readSide([])).toEqual([]);
     expect([readSide([{ what: 'Coin', count: 1 }]), readSide([{ what: 'loaves of bread', count: 1 }]), readSide([{ what: 'breads', count: 2 }])].map((s) => Array.isArray(s))).toContain(true);

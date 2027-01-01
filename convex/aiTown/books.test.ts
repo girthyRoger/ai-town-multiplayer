@@ -16,6 +16,7 @@ import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { BUYERS } from './buyers';
 import { CHOP_MS } from './chopping';
 import { DAY_MS } from './clock';
+import { CURES, CURES_IN } from './curing';
 import { coinsTown } from './coinsTown.forTests';
 import { BARREL, CONTAINERS, HOLDS_IN_ALL } from './containers';
 import { MILL_MS } from './crafting';
@@ -103,6 +104,7 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
       // That the town buys it, and not for how much (town-p59.23).
       ...Object.values(BUYERS).flatMap(({ buys }) => (buys[kind] ? [[BUYS, severalOf(kind)]] : [])),
     ]),
+  cures: () => mapOf(CURES, ([makes, { of, at }]) => [[makes, told({ kind: of, count: 1 }), told({ kind: 'salt', count: 1 }), timeText(CURES_IN), at]]),
   // One of somebody's own has no limit (stores.ts).
   stores: () => mapOf(STORES, ([store]) => [[store, `${storeHolds(store, WOOD) / stackLimit(WOOD)} armfuls`]]),
   rocks: () => mapOf({ [COPPER_ROCK]: 0, [IRON_ROCK]: 0 }, ([kind]) => [[kind]]),
@@ -191,7 +193,7 @@ test('what a thing is made of is in one book alone, but for the workplaces of a 
 test('no book names a building or a thing that the town has none of and nobody can build (town-b4k.9)', () => {
   const gone = goneKinds();
   expect(gone).toEqual(expect.arrayContaining(['windmill', 'barrel', 'east house']));
-  for (const book of ALL) expect({ book, names: gone.filter((name) => has(wholeText(book), name)) }).toEqual({ book, names: [] });
+  for (const book of ALL) expect({ book, names: gone.filter((name) => has(wholeText(book).replace(/(salting|pickling) barrel/g, ''), name)) }).toEqual({ book, names: [] });
   // What is somebody's to build is told with what it is part of.
   const madeAt = [['baking', 'oven'], ['baking', 'millstone'], ['smithing', 'furnace'], ['woodcutting', 'saw bench']];
   for (const [book, fitting] of madeAt) expect(wholeText(book)).toMatch(new RegExp(`a ${homeOf(fitting)}'s (lit )?${fitting}`));
@@ -283,13 +285,13 @@ test('every book has one layout, and the work in things comes of the game\'s num
 
 test('the farming book says how many cells feed a person, by what the crops give now', () => {
   const said = () => wholeText('farming');
-  expect(said()).toContain('To feed one person all the time takes about 5 cells of wheat, 4 of potatoes or 4 of pumpkins,');
-  expect(said()).toContain('through a hard winter of 14 town days takes about 10 cells of wheat, 11 of potatoes or 5 of pumpkins,');
+  expect(said()).toContain('To feed one person all the time takes about 5 cells of wheat, 4 of potatoes, 4 of pumpkins or 5 of cabbages,');
+  expect(said()).toContain('through a hard winter of 14 town days takes about 10 cells of wheat, 11 of potatoes, 5 of pumpkins or 11 of cabbages,');
   const { yields } = CROPS.pumpkin;
   try {
     CROPS.pumpkin.yields = () => 1;
-    expect(said()).toMatch(/all the time takes about .* or 16 of pumpkins,/);
-    expect(said()).toMatch(/hard winter of .* or 22 of pumpkins,/);
+    expect(said()).toMatch(/all the time takes about .* 16 of pumpkins or/);
+    expect(said()).toMatch(/hard winter of .* 22 of pumpkins or/);
   } finally {
     CROPS.pumpkin.yields = yields;
   }

@@ -24,7 +24,7 @@ const TOWN_CHEST = { id: 'chest:1', kind: 'chest', cells: [[10, 14]] };
 test('the owner puts in, looks and takes out, answered at once and done by the engine alike, however much there is', async () => {
   const t = await homesTown({ ...chest, bram: atChest(wheat(25)), stored: [{ store: CHEST, who: 'Bram', items: [wheat(4000)] }] });
   expect(await t.thing('Bram', CHEST)).toMatchObject({ kind: 'chest', text: 'Your chest.', actions: ['store', 'deposit', 'withdraw'] });
-  expect(await t.as('Bram', store)).toEqual({ kind: 'chest', items: [{ kind: 'wheat', count: 4000, told: '4000 wheat' }] });
+  expect(await t.as('Bram', store)).toEqual({ kind: 'chest', items: [{ kind: 'wheat', count: 4000, told: '4000 wheat', carries: 'carbs and fibre' }] });
   expect(await t.as('Bram', deposit)).toMatchObject({ kind: 'wheat', deposited: 25, into: 'chest', store: { kind: 'wheat', count: 4025 }, holding: null });
   // Asked again before the engine has taken it in.
   const queued = await t.as('Bram', store);

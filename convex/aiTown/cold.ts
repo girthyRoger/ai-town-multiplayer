@@ -98,11 +98,11 @@ export const REGAINS = 10;
 /** As warm as one gets in the public house: no longer freezing, and cold still. */
 export const REFUGE = 45;
 
-/** `dt` of game time passes in a hard winter for someone at such a place. */
-export function stepWarmth(warmth: Meter, shelter: Shelter, clock: Clock | undefined, dt: number) {
+/** `dt` of game time passes in a hard winter for someone at such a place. `coolsBy`: how many times as fast as usual they get cold (body.ts). */
+export function stepWarmth(warmth: Meter, shelter: Shelter, clock: Clock | undefined, dt: number, coolsBy = 1) {
   const minutes = dt / MINUTE;
   const degrees = degreesAt(shelter, clock, true);
-  const loss = Math.max(0, COMES_BACK_ABOVE - degrees) * LOSES * minutes;
+  const loss = Math.max(0, COMES_BACK_ABOVE - degrees) * LOSES * minutes * coolsBy;
   if (shelter === 'publicHouse') {
     if (warmth.value < REFUGE) fill(warmth, Math.min(REFUGE - warmth.value, REGAINS * minutes));
     else spend(warmth, Math.min(warmth.value - REFUGE, loss));
@@ -151,5 +151,5 @@ export function warmthText(state: WarmthState, was: WarmthState): string {
 }
 
 /** What someone died of. */
-export type Cause = 'cold' | 'hunger' | 'both';
-export const OF: Record<Cause, string> = { cold: 'of the cold', hunger: 'of hunger', both: 'of cold and hunger' };
+export type Cause = 'cold' | 'hunger' | 'both' | 'wasting' | 'scurvy';
+export const OF: Record<Cause, string> = { cold: 'of the cold', hunger: 'of hunger', both: 'of cold and hunger', wasting: 'of wasting, from eating no protein', scurvy: 'of scurvy, from eating no vitamins' };

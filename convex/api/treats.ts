@@ -6,8 +6,9 @@ import { merchantCommands, applyBuyTreat, planGive } from '../aiTown/merchantCom
 import { MERCHANT_NAME } from '../aiTown/merchantPlace';
 import { boughtTreatText, gaveText, pouredText } from '../aiTown/merchantWords';
 import { playerName } from '../aiTown/names';
+import { carriesTo } from '../aiTown/nutrients';
 import { told } from '../aiTown/stacks';
-import { POT_OF_TEA, WRAPPED_GIFT } from '../aiTown/treats';
+import { POT_OF_TEA, WRAPPED_GIFT, isStaple } from '../aiTown/treats';
 import { planBuyWare } from '../aiTown/counterCommands';
 import { MERCHANT_CONTRACT, knows } from '../contract';
 import { CarryState, WorldPlayer, answered as answeredOf, carryState, loadPlayer, loadPlayerInfo, meAfter, playerNamed, refuseIfFainted, sendInput, withHands } from '../playerApi';
@@ -17,20 +18,21 @@ import { Dealing, beltNow, holdingNow } from './trade';
 /** One from the merchant; undefined: they sell me none, and somebody's counter within reach does. */
 export async function buyTreat(ctx: MutationCtx, on: Dealing, { kind, count = 1, price: known }: { kind: string; count?: number; price?: number }) {
   const { worldStatus, carry: { town }, mine } = on;
-  const input = { playerId: mine.id, kind, price: known ?? Infinity };
+  // `price`: of one.
+  const input = { playerId: mine.id, kind, price: known ?? Infinity, ...(isStaple(kind) ? { count } : {}) };
   const plan = withHands(merchantCommands.buyTreat.plan(town, input));
   if (!plan.ok) {
     const atCounter = planBuyWare(town, mine, kind, count, known);
     if (atCounter.ok || atCounter.reason !== 'noCounter') return undefined;
     throw new ConvexError(merchantCommands.buyTreat.refusal(input, plan, town));
   }
-  if (count > 1) throw new ConvexError(`${MERCHANT_NAME} sells nobody more than one of each on a visit.`);
+  if (count > 1 && !isStaple(kind)) throw new ConvexError(`${MERCHANT_NAME} sells nobody more than one of each on a visit.`);
   const { price } = plan;
   await keepWorldAlive(ctx, worldStatus);
-  await sendInput(ctx, worldStatus, 'buyTreat', { ...input, price, answered: answeredOf(mine, kind, 1) });
+  await sendInput(ctx, worldStatus, 'buyTreat', { ...input, price, answered: answeredOf(mine, kind, plan.count) });
   applyBuyTreat(town, mine, plan);
-  const goods = { kind, count: 1 };
-  return { did: 'bought' as const, ...goods, told: told(goods), from: MERCHANT_NAME, price, paid: price, left: plan.left, coins: mine.coins ?? 0, holding: holdingNow(on), ...beltNow(plan.onto, mine), text: boughtTreatText(plan) };
+  const goods = { kind, count: plan.count };
+  return { did: 'bought' as const, ...goods, told: told(goods), ...carriesTo(on.contract, kind), from: MERCHANT_NAME, price, paid: price * plan.count, left: plan.left, coins: mine.coins ?? 0, holding: holdingNow(on), ...beltNow(plan.onto, mine), text: boughtTreatText(plan) };
 }
 
 const pourArgs = { token: v.string(), contract: v.optional(v.string()) };

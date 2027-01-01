@@ -9,7 +9,8 @@ import { toolFor } from './belt';
 import type { Farming } from './farming';
 import { Field, Soil, isOwn, nearestTo, soilInReach, yieldOf } from './fields';
 import { Cell, Owner, Plot, Who, cropOf, isBare, plotId, reap, sow, thirst, water } from './soil';
-import { Carrying, WATER, stackLimit } from './stacks';
+import { armsHold } from './body';
+import { Carrying, WATER } from './stacks';
 import type { MayWork } from './permissions';
 import { BUCKET_WATERS, TOOLS, Job as ToolJob } from './tools';
 import { timed } from './workSpeed';
@@ -83,8 +84,8 @@ export const FIELD_WORK: Record<FieldDoing, FieldWork> = {
   },
 };
 
-const roomFor = ({ carrying }: Actor, kind: string, count: number) =>
-  !carrying || (carrying.kind === kind && carrying.count + count <= stackLimit(kind));
+const roomFor = ({ carrying, ...who }: Actor, kind: string, count: number) =>
+  !carrying || (carrying.kind === kind && carrying.count + count <= armsHold(who, kind));
 
 /** Work on a field as it begins, in the engine and in the player API's replay, at the cell `at`. */
 export const beginField = (doing: FieldDoing, { x, y }: { x: number; y: number }, how: Parameters<typeof timed>[1], crop?: string): Farming => ({
@@ -186,7 +187,7 @@ export function planReap(soil: Soil, who: Actor, may = ownOnly(who)): ReapPlan {
   const first = holding ? firstCell(soil, who, { doing: 'harvesting', crop: holding.kind }, may) : any;
   if (!first) return { ok: false, reason: 'otherKind', holding: holding! };
   const crop = cropOf(first.plot.cell)!;
-  if (holding && holding.count >= stackLimit(crop)) return { ok: false, reason: 'full', holding };
+  if (holding && holding.count >= armsHold(who, crop)) return { ok: false, reason: 'full', holding };
   if (holding && !roomFor(who, crop, yieldOf(soil, first.plot))) return { ok: false, reason: 'noRoom', holding };
   return { ok: true, ...first, crop };
 }
