@@ -145,7 +145,7 @@ describe('who is cold', () => {
     ]);
     expect([t.p('p:1').sleep, t.p('p:1').mood!.feelings.map((f) => f.kind), fast / handSpeed(t.p('p:1'), 'chopping')]).toEqual([undefined, ['cold'], 1.25]);
     expect(t.until(() => t.p('p:1').warmth!.level === 2, 20)).toBe(7);
-    expect([t.p('p:1').mood!.feelings.map((f) => f.kind), fast / handSpeed(t.p('p:1'), 'chopping')]).toEqual([['freezing'], 1.5]);
+    expect([t.p('p:1').mood!.feelings.map((f) => f.kind), fast / handSpeed(t.p('p:1'), 'chopping')]).toEqual([['freezing', 'ill'], 1.5]);
     expect(tellsAll(t.events('warmth'))).toEqual(['You are freezing: work takes you half as long again, and your mood is a lot lower.']);
   });
 

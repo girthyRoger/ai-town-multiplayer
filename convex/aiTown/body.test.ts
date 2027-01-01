@@ -146,7 +146,7 @@ describe('collapsing', () => {
     const t = coinsTown([down('p:1', { carrying: { kind: 'wood', count: 2 } }), { id: 'p:2' }, { id: 'p:3', position: { x: 9, y: 19 } }]);
     t.pass(1);
     expect([!!t.p('p:1').collapsed, t.p('p:1').carrying]).toEqual([true, { kind: 'wood', count: 2 }]);
-    expect(text(of(t, 'p:1', 'collapsed')[0] ?? { kind: 'collapsed', playerId: 'p:1' }, 'p:1')).toBe('You have collapsed: you are too weak to stand. You can look, listen and speak, and nothing else.');
+    expect(text(of(t, 'p:1', 'collapsed')[0] ?? { kind: 'collapsed', playerId: 'p:1' }, 'p:1')).toBe('You have collapsed from the cold: you are too weak to stand. You can look, listen and speak, and nothing else.');
     const again = coinsTown([down('p:1'), { id: 'p:2' }, { id: 'p:3', position: { x: 9, y: 19 } }]);
     again.pass(1);
     const seen = again.events('collapseSeen');

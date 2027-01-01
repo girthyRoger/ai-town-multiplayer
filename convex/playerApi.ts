@@ -45,7 +45,7 @@ import { isAtWrongSide, withinReach } from './aiTown/reach';
 import { sittersAt } from './aiTown/seating';
 import { playingText } from './aiTown/draughts';
 import { COLLAPSED_TEXT, LAME_TEXT, TooWeak, isTooWeak } from './aiTown/body';
-import { HANDS, canGetUp, helpless, isHands, maySleep, outCold, spotIn } from './aiTown/rest';
+import { HANDS, bedOf, canGetUp, helpless, isHands, maySleep, outCold, spotIn } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
@@ -330,7 +330,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       const { bed } = bedFor(town, here, args.at);
       if (args.at !== undefined && !bed) continue;
       const on = spotIn(bed);
-      if (!who.energy || !maySleep(who.energy, on) || inTalk(world, who)) continue;
+      if (!who.energy || !maySleep(who.energy, on, who.body) || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
       who.sleep = { on, ...(bed ? { thingId: bed.id } : {}), since: input._creationTime, ...spiritsOf(who, town.world.chapterNow) };
@@ -453,7 +453,7 @@ export function thingsFrom(
     nameOf,
     canSeePlayer: (id) => visible.has(id),
     inside: me.inside,
-    sleeperOf: (id) => world.players.find((p) => p.sleep?.thingId === id)?.id,
+    sleeperOf: (id) => world.players.find((p) => bedOf(carry?.carrierOf(p.id) ?? p) === id)?.id,
     sittersOf: (thing) => sittersAt(world.players, thing).map((p) => p?.id),
     playingAt: (id) => {
       const game = world.draughts?.find((t) => t.id === id)?.game;

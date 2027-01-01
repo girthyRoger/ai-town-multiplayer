@@ -93,6 +93,6 @@ describe('what a night leaves', () => {
     setLogs(t.game.world.things, PIT, 5);
     t.pass(5000);
     expect(t.p('p:1').sleep).toMatchObject({ collapsed: true, byFire: true });
-    expect(night(5, { hunger: { value: 25.1, level: 1 } }).feels).toEqual(['Malnourished: lowers your mood a lot, while you are starving.']);
+    expect(night(5, { hunger: { value: 25.1, level: 1 } }).feels).toEqual(['Starving: lowers your mood a lot, while you are starving.']);
   });
 });

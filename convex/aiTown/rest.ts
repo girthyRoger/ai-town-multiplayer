@@ -14,6 +14,7 @@ import { Infer, v } from 'convex/values';
 import { Meter, storedLevel } from './needs';
 import { point } from '../util/types';
 import { Clock, timeOfDay } from './clock';
+import { Body, isIll } from './body';
 import { isBed } from './furniture';
 import { inSpirits } from './workSpeed';
 import { SHELTER_CONTRACT, knows } from '../contract';
@@ -55,9 +56,13 @@ export const sleepsOn = (spot: SleepSpotId, clock: Clock | undefined) =>
 
 /**
  * Whether someone awake may go to sleep: when tired, and next to a free bed, of straw or not, also when no better
- * rested than the ground leaves a sleeper (town-4rn.17), so a poor rest can be put right at once.
+ * rested than the ground leaves a sleeper (town-4rn.17), so a poor rest can be put right at once. In a bed, whoever is ill may too, tired or
+ * not (`liesIn`).
  */
-export const maySleep = (energy: Meter, on: SleepSpotId) =>
+export const maySleep = (energy: Meter, on: SleepSpotId, body: Body | undefined) => isTiredFor(energy, on) || (on !== 'ground' && isIll(body));
+/** Whether they lie in a bed for being ill alone: then, by day, they stay until they are better, or get up. */
+export const liesIn = (energy: Meter, on: SleepSpotId) => !isTiredFor(energy, on);
+const isTiredFor = (energy: Meter, on: SleepSpotId) =>
   storedLevel(energy) >= 1 || (on !== 'ground' && energy.value <= SLEEP_SPOTS.ground.fillTo + 1e-6);
 
 /** A player who fell asleep from exhaustion can't get up until their energy is back to this: 7.5 minutes on the ground, in a neutral mood. */
@@ -68,6 +73,7 @@ export const COLLAPSE_WAKE_AT = 11;
 // from, where they stand again on waking; `byFire`: a fire burned near them as they fell asleep (fires.ts, town-b4k.12);
 // `home`: the word for the home that the bed is in, as they fell asleep (comfort.ts, town-eno.27);
 // `toldToLook`: a morning of a chapter came while they slept, so they are pointed to the board as they wake (town-eno.38);
+// `liesIn`: they went to bed by day for being ill alone (`liesIn`); it ends as night falls, from when on it is a sleep as any;
 // `spirits`: the mood they fell asleep in, which says how fast energy fills (workSpeed.ts).
 export const sleepValidator = v.object({
   on: v.union(v.literal('ground'), v.literal('bed'), v.literal('straw bed'), v.literal('lean-to')),
@@ -76,11 +82,20 @@ export const sleepValidator = v.object({
   since: v.number(),
   collapsed: v.optional(v.boolean()),
   byFire: v.optional(v.boolean()),
+  liesIn: v.optional(v.literal(true)),
   toldToLook: v.optional(v.literal(true)),
   home: v.optional(v.union(v.literal('bare'), v.literal('plain'), v.literal('comfortable'), v.literal('fine'))),
   ...inSpirits,
 });
 export type Sleep = Infer<typeof sleepValidator>;
+
+// Collapsed (body.ts), since when, by the wall clock. `bed`: someone laid them in one (lifting.ts): which, of what kind, and the cell beside it,
+// where they stand once they come round.
+export const collapsedValidator = v.object({ since: v.number(), bed: v.optional(v.object({ thingId: v.string(), on: v.union(v.literal('bed'), v.literal('straw bed'), v.literal('lean-to')), from: point })) });
+export type Collapsed = Infer<typeof collapsedValidator>;
+
+/** The bed that someone lies in, asleep or collapsed: nobody else can have it. */
+export const bedOf = (p: { sleep?: { thingId?: string }; collapsed?: { bed?: { thingId: string } } }): string | undefined => p.sleep?.thingId ?? p.collapsed?.bed?.thingId;
 
 /** Where someone sleeps who lies down in a bed of a kind, or in none. */
 export const spotIn = (bed: { kind: string } | undefined) => (!bed ? 'ground' : isBed(bed.kind) ? 'bed' : bed.kind) as SleepSpotId;

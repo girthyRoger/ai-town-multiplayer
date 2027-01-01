@@ -9,6 +9,7 @@
 // start a conversation or leave. A bare bush regrows all its berries REGROW_MS after it went bare.
 // One player eats at a bush at a time.
 
+import { bedOf } from './rest';
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Actor } from './actor';
@@ -73,7 +74,7 @@ export const BERRY_BUSH = 'berry bush';
 // player through it, into a building's room or back out to its doorstep.
 export const BED = 'bed';
 /** All that is slept in, the most restful first (rest.ts). */
-const BEDS = [...Object.keys(FURNITURE).filter(isBed), LEAN_TO, STRAW_BED];
+export const BEDS = [...Object.keys(FURNITURE).filter(isBed), LEAN_TO, STRAW_BED];
 export const DOOR = 'door';
 // Between the two floors of a building (town-1cf.1): beside them, `stairs` takes the player up or down.
 export const STAIRS = 'stairs';
@@ -239,7 +240,7 @@ type Sleepers = Pick<Town, 'world' | 'players'> & { readonly things: ThingDef[] 
  */
 export function bedFor({ things, world, players }: Sleepers, who: Actor & { id: string }, at?: string): { bed?: ThingDef; why?: 'none' | 'taken' } {
   const beds = at === undefined ? things : things.filter((t) => t.id === at);
-  const sleptIn = new Set([...players()].flatMap((p) => (p.id !== who.id && p.sleep?.thingId) || []));
+  const sleptIn = new Set([...players()].flatMap((p) => (p.id !== who.id && bedOf(p)) || []));
   for (const kind of BEDS) {
     const bed = thingWithinReach(beds, kind, who, (t) => sleptIn.has(t.id) || !canBeSleptIn(world.placed, t) || !maySleepIn(world, t, who));
     if (bed) return { bed };

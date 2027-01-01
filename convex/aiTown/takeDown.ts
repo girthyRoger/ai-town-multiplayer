@@ -28,6 +28,7 @@ import { isPutAway, putAway } from './putAway';
 import { Share, layDown, takeUp } from './putBy';
 import { goodsOn, setAside, shelvesOf } from './shelves';
 import { Carrying, spills } from './stacks';
+import { bedOf } from './rest';
 import { giveBack } from './refunds';
 import { wearCarried } from './upkeep';
 import { SALVAGE } from './wear';
@@ -62,11 +63,12 @@ function putOut(town: Town, id: string, front: { x: number; y: number }): PutOut
   const parts = new Set([id, ...fittingsOf(town.world.placed, id).map((p) => p.id)]);
   for (const who of town.players()) {
     // Out in the town nobody is inside a lean-to, but for whoever sleeps in it.
-    if (buildingOf(who.inside) !== id && !(who.sleep?.thingId && parts.has(who.sleep.thingId))) continue;
+    if (buildingOf(who.inside) !== id && !parts.has(bedOf(who) ?? '')) continue;
     standStill(who);
     const eating = putDownFood(who);
     const was = { ...(eating ? { eating } : {}), ...putDownWork(who, { stacks: town.world.stacks, canLie: town.canLie }) };
     delete who.sleep;
+    if (who.collapsed) who.collapsed = { since: who.collapsed.since };
     delete who.seat;
     delete who.commitment;
     const others = [...town.players()].filter((p) => p !== who).map((p) => p.position);
@@ -84,7 +86,7 @@ export function isInUse(town: Town, id: string, playerId: string): boolean {
   if (placed.get(id)?.site) return false;
   const all = new Set([id, ...fittingsOf(placed, id).map((p) => p.id)]);
   const isAtIt = ({ inside, sleep, crafting, ...at }: Actor) => (buildingOf(inside) === id && (!!sleep || !!workOf({ crafting, ...at }))) || (!!crafting && 'thingId' in crafting && crafting.thingId !== undefined && all.has(crafting.thingId));
-  return [...town.players()].some((p) => p.id !== playerId && (isAtIt(p) || (!!p.sleep?.thingId && all.has(p.sleep.thingId))));
+  return [...town.players()].some((p) => p.id !== playerId && (isAtIt(p) || all.has(bedOf(p) ?? '')));
 }
 
 /** Something that is still in a building: goods of these kinds in, on or at a fitting, or on the floor of either storey; coins set aside at its counter; or a bed that somebody has for the night; or other furniture that is placed there. */

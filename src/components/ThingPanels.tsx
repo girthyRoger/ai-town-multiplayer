@@ -1,3 +1,4 @@
+import { bedOf } from '../../convex/aiTown/rest.ts';
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
@@ -150,13 +151,14 @@ function Fee({ thing: { id, kind }, game }: Props) {
   );
 }
 
-/** Who sleeps in a bed (town-mzt.2): of its owner, who is named above, only that they do (town-p59.17). */
+/** Who lies in a bed, asleep or collapsed (town-mzt.2): of its owner, who is named above, only that they do (town-p59.17). */
 function Sleeper({ thing: { id }, game }: Props) {
-  const sleeper = [...game.world.players.values()].find((p) => p.sleep?.thingId === id);
+  const sleeper = [...game.world.players.values()].find((p) => bedOf(p) === id);
   if (!sleeper) return null;
-  if (sleeper.human && sleeper.human === ownerOf(game.world.placed, id)?.character) return <Inset>Asleep in it</Inset>;
+  const how = sleeper.sleep ? 'Asleep in it' : 'Collapsed, lying in it';
+  if (sleeper.human && sleeper.human === ownerOf(game.world.placed, id)?.character) return <Inset>{how}</Inset>;
   return (
-    <Inset label="Asleep in it">
+    <Inset label={how}>
       <Whose name={nameOf(game, sleeper.id)} look={game.playerDescriptions.get(sleeper.id)?.character} />
     </Inset>
   );

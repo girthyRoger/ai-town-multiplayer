@@ -10,7 +10,8 @@
 // function, or what to do about it. The spectator page shows the functions. A condition may be somewhere on the body
 // (`where`). A new one, as an illness or a wound, is a row of CONDITIONS and a line in `stepBody`.
 //
-// Someone collapsed can look, listen and speak, and do nothing else (`helpless`, rest.ts); others can carry them (lifting.ts).
+// Someone collapsed can look, listen and speak, and do nothing else (`helpless`, rest.ts); others can carry them, lay
+// them in a bed (lifting.ts) and feed them (feeding.ts). Frostbite heals sooner in a bed (`restOf`), asleep or collapsed.
 //
 // At the end of a deadly condition, or with no consciousness left, they die (`die`, the one place that does it). Outside a
 // hard winter it is no leaving: they are in the town as the same player, at where an arrival is put, with the needs, body
@@ -73,12 +74,12 @@ const CONDITIONS: Record<ConditionKind, ConditionDef> = {
         ? ['Your toes are sore.', 'You walk more slowly.', 'You limp, at about half your speed.', 'You can hardly walk, and no farther than the nearest building.']
         : ['Your fingers are sore.', 'Your hands are weaker.', 'Your hands are much weaker.', 'Your hands are too weak to fell, mine or build.'],
   },
-  // Nobody can feed anyone yet, so at its worst it leaves them on their feet, able to eat, unless something else weighs on them too.
+  // At its worst they collapse, and can't eat by themselves: from then on someone has to feed them.
   starvation: {
     from: 'hunger',
     deadly: true,
-    takes: () => [{}, { consciousness: 10, strength: 25 }, { consciousness: 20, strength: 55 }, { consciousness: 60, strength: 75 }],
-    does: () => ['Your stomach is empty.', 'You are weak.', 'You are too weak to fell, mine or build.', 'You can hardly stand, and are too weak to fell, mine or build. People die of this.'],
+    takes: () => [{}, { consciousness: 10, strength: 25 }, { consciousness: 20, strength: 55 }, { consciousness: 75, strength: 75 }],
+    does: () => ['Your stomach is empty.', 'You are weak.', 'You are too weak to fell, mine or build. Worse than this, people collapse.', 'Your body is giving up. People die of this.'],
   },
 };
 export const CONDITION_KINDS = Object.keys(CONDITIONS) as ConditionKind[];
@@ -151,10 +152,10 @@ function after(severity: number, minutes: number, rates: Rates, way: 1 | -1): nu
 }
 
 /** What someone's body goes by. `chill`: what the place where they are does to someone as warm as they are (cold.ts). */
-type Causes = { hunger: Pick<Hunger, 'value'>; chill?: Chill };
+type Causes = { hunger: Pick<Hunger, 'value'>; chill?: Chill; /** How many times as fast frostbite heals where they lie (`restOf`). */ rest?: number };
 
 /** `dt` of game time passes for a body. `region`: where frostbite sets in, if it does now. */
-export function stepBody(body: Body, { hunger, chill }: Causes, dt: number, region: () => 'hands' | 'feet') {
+export function stepBody(body: Body, { hunger, chill, rest = 1 }: Causes, dt: number, region: () => 'hands' | 'feet') {
   const minutes = dt / MINUTE;
   const wasCold = find(body, 'hypothermia')?.stage ?? 0;
   const healing = functionsOf({ body }).healing / 100;
@@ -181,7 +182,7 @@ export function stepBody(body: Body, { hunger, chill }: Causes, dt: number, regi
       const last = bitten[bitten.length - 1];
       setSeverity(last, after(last.severity, minutes, FROSTBITE_RISES, 1));
     }
-  } else for (const c of bitten) setSeverity(c, after(c.severity, minutes * healing, FROSTBITE_HEALS, -1));
+  } else for (const c of bitten) setSeverity(c, after(c.severity, minutes * healing * rest, FROSTBITE_HEALS, -1));
   body.conditions = body.conditions.filter((c) => c.severity > 1e-6);
 }
 
@@ -204,6 +205,15 @@ export const bodyOf = (p: Saved): Body | undefined => p.body ?? (p.health && bod
 const TIRED_TAKES = { exhausted: 35, spent: 75 };
 /** The energy at which someone who had none is no longer spent: after 7.5 minutes on the ground. */
 export const SPENT_UNTIL = 11;
+
+/** How many times as fast frostbite heals for who lies in a bed: of straw, with a lean-to over it or none, or a house's; and in a house's in a room with a fire lit. */
+const REST_HEALS = { straw: 1.25, bed: 1.5, heated: 2 };
+export const restOf = (bed: string | undefined, heated: boolean): number => (bed === undefined ? 1 : bed !== 'bed' ? REST_HEALS.straw : heated ? REST_HEALS.heated : REST_HEALS.bed);
+
+/** The stage of the worst that someone has; undefined: nothing. */
+export const worstStage = (body: { conditions: Array<{ stage: number }> } | undefined): number | undefined => (body?.conditions.length ? Math.max(...body.conditions.map((c) => c.stage)) : undefined);
+/** Whether they have something at moderate or worse: then they may lie in a bed by day (rest.ts). */
+export const isIll = (body: Body | undefined) => (worstStage(body) ?? 0) >= 1;
 
 type Bodily = { body?: Body; energy?: Meter; collapsed?: unknown; sleep?: unknown };
 
@@ -247,6 +257,14 @@ export function causeOf(body: Body): Cause {
   return cold.stage >= 2 && hunger.stage >= 2 ? 'both' : cold.severity > hunger.severity ? 'cold' : 'hunger';
 }
 
+/** What has someone collapse: what takes the most of their consciousness. */
+export type CollapseCause = 'hunger' | 'cold' | 'tiredness';
+export function collapseCause(who: Bodily): CollapseCause {
+  const takes = (kind: ConditionKind) => (who.body?.conditions ?? []).filter((c) => c.kind === kind).reduce((sum, { stage, where }) => sum + (CONDITIONS[kind].takes(where)[stage].consciousness ?? 0), 0);
+  const [hunger, cold, tired] = [takes('starvation'), takes('hypothermia'), tiredTakes(who)];
+  return tired > Math.max(hunger, cold) ? 'tiredness' : cold > hunger ? 'cold' : 'hunger';
+}
+
 /** What of them became better or worse; `stage` or `was` undefined: they have it no more, or had it not. */
 export type Changed = { condition: ConditionKind; where?: Region; stage?: number; was?: number };
 export function changedSince(before: Condition[], { conditions }: Body): Changed[] {
@@ -266,13 +284,14 @@ const upper = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** What someone has, each in words, the worst first. */
 export type ConditionTold = { name: string; stage: Stage; from: string; text: string };
-export function conditionsTold({ conditions }: Body): ConditionTold[] {
+/** `inBed`: they lie in one, which helps what the healing of a body takes time over. */
+export function conditionsTold({ conditions }: Body, inBed = false): ConditionTold[] {
   return [...conditions]
     .sort((a, b) => b.stage - a.stage)
     .map(({ kind, stage, where }) => {
       const { from, does } = CONDITIONS[kind];
       const name = nameOf(kind, where);
-      return { name, stage: STAGES[stage], from, text: `${upper(name)}, ${STAGES[stage]}, from ${from}. ${does(where)[stage]}` };
+      return { name, stage: STAGES[stage], from, text: `${upper(name)}, ${STAGES[stage]}, from ${from}. ${does(where)[stage]}${inBed && kind === 'frostbite' ? ' Resting in a bed is helping it heal.' : ''}` };
     });
 }
 
@@ -295,6 +314,9 @@ export type TooWeak = { ok: false; reason: 'tooWeak'; why: string };
 export const tooWeakFor = (who: Bodily): TooWeak | undefined => (isTooWeak(who) ? { ok: false, reason: 'tooWeak', why: tooWeakText(who) } : undefined);
 export const LAME_TEXT = "You can hardly walk, and can't get farther than the nearest building.";
 export const COLLAPSED_TEXT = 'You have collapsed: you are too weak to stand. You can look, listen and speak, and nothing else.';
+const FROM: Record<CollapseCause, string> = { hunger: 'from hunger', cold: 'from the cold', tiredness: 'from exhaustion' };
+/** The same as it happens, with what it comes from; absent: of one from before that was kept. */
+export const collapsedText = (of?: CollapseCause) => (of ? COLLAPSED_TEXT.replace('collapsed', `collapsed ${FROM[of]}`) : COLLAPSED_TEXT);
 export const CAME_ROUND_TEXT = 'You have come round, and can stand again.';
 
 /** That their health is told in another word now, to a CLI that is told no conditions. */

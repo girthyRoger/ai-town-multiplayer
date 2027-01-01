@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.48.0';
+export const SERVER_VERSION = '0.49.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -181,7 +181,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // on look's `me`, and `collapsed` and `carriedBy` on people in view; `lift` (a collapsed person, `carry` among their `actions`) and `layDown`; and the event kinds
 // `condition`, `collapsed`, `cameRound`, `collapseSeen` and `lifted`, all with `text`, told from 0.4.15 on. `health` stays as it was, in the same three words;
 // the event kind `health` is for a CLI older than this, as `condition` says it. No energy left means collapsing, for a character that has a body.
-export const SERVED_CONTRACTS = ['0.4.36', '0.3.0', '0.2.1'];
+// 0.4.37 adds looking after who has collapsed: `feed` (a collapsed person, `feed` among their `actions`), `bed` of `layDown`, and `bed` in its answer; `liesIn` on look's `me`; `bed`
+// and `where` on the event `lifted`, `of` on `collapsed`, and the event kind `fed`, with `text`, told from 0.4.15 on. `sleep` in a bed is for the ill too, tired or not.
+export const SERVED_CONTRACTS = ['0.4.37', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -268,6 +270,8 @@ export const PLANS_CONTRACT = '0.4.34';
 export const SWAP_CONTRACT = '0.4.35';
 /** The contract that adds the body: conditions, collapsing, and carrying who has collapsed. */
 export const BODY_CONTRACT = '0.4.36';
+/** The contract that adds feeding who has collapsed, and laying them in a bed. */
+export const CARE_CONTRACT = '0.4.37';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

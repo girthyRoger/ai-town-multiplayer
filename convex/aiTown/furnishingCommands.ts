@@ -1,5 +1,6 @@
 // The commands for furniture, declared as command.ts says (town-eno.24): `place` sets what someone carries in its place in their
 // building, or in one whose owner lets them, and `takeUp` takes a placed piece into their arms, or has it kept for whose it is. The rules are in furnishing.ts. Neither takes any time.
+import { bedOf } from './rest';
 import { v } from 'convex/values';
 import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { PlacePlan, placeRefusal, planPlace, planTakeUp, takeUpRefusal } from './furnishing';
@@ -18,7 +19,7 @@ export const aroundPieces = ({ things, world: { placed, stores, clock, allowed, 
   clock,
   allowed,
   jobs,
-  sleeperIn: (bed: string) => [...players()].some((p) => p.sleep?.thingId === bed),
+  sleeperIn: (bed: string) => [...players()].some((p) => bedOf(p) === bed),
   sitters: [...players()],
 });
 

@@ -55,15 +55,15 @@ export const MILD: Record<Shelter, { day: number; dark: number }> = {
   heated: { day: 26, dark: 24 },
 };
 
-type Who = { position: Point; inside?: string; sleep?: { on: string } };
+type Who = { position: Point; inside?: string; sleep?: { on: string }; collapsed?: { bed?: { on: string } } };
 /** Those of the things in the town whose fire is lit: all that `shelterOf` needs of them. */
 export const litFires = (things: ThingDef[], states: Map<string, ThingState>) => things.filter((t) => hasFire(t.kind) && isLit(states, t));
 
-/** What is at the place where someone is. A lean-to is over whoever sleeps in it. */
+/** What is at the place where someone is. A lean-to is over whoever lies in it. */
 export function shelterOf(who: Who, things: ThingDef[], states: Map<string, ThingState>): Shelter {
   if (who.inside !== undefined) return shelterIn(who.inside, things, states);
   const byFire = litFireNear(things, states, who);
-  if (who.sleep?.on === 'lean-to') return byFire ? 'leanToByFire' : 'leanTo';
+  if ((who.sleep ?? who.collapsed?.bed)?.on === 'lean-to') return byFire ? 'leanToByFire' : 'leanTo';
   return byFire ? 'fire' : 'open';
 }
 /** What is in a building, by one of its rooms: a fire on either floor warms both. */

@@ -23,6 +23,7 @@ import { DAY_MS } from './clock';
 import { FoodWear, Worn, foodWearValidator, rest, shareLeft, wear, wearOf } from './foodWear';
 import { SOMEONE, listNames } from './names';
 import { storedLevel } from './needs';
+import { worstStage } from './body';
 
 /** From the lowest up. */
 export const MOOD_WORDS = ['miserable', 'low', 'neutral', 'content', 'happy'] as const;
@@ -60,14 +61,17 @@ export const USED_OVER_BY = 2;
 export type UsedTo = (typeof USED_TO)[number]['word'];
 
 type NeedMeter = { value: number; level?: number };
-export type Needs = { hunger?: NeedMeter; social?: NeedMeter; warmth?: NeedMeter };
-/** What a feeling can be held under, from the bands of the needs (needs.ts): level 1 or 2 of each. */
+export type Needs = { hunger?: NeedMeter; social?: NeedMeter; warmth?: NeedMeter; body?: { conditions: Array<{ stage: number }> } };
+/** What a feeling can be held under, from the bands of the needs (needs.ts), level 1 or 2 of each, and from the worst that their body suffers from (body.ts). */
 const CONDITIONS = {
   starving: (n: Needs) => !!n.hunger && storedLevel(n.hunger) === 2,
   lonely: (n: Needs) => !!n.social && storedLevel(n.social) === 1,
   'very lonely': (n: Needs) => !!n.social && storedLevel(n.social) === 2,
   cold: (n: Needs) => !!n.warmth && storedLevel(n.warmth) === 1,
   freezing: (n: Needs) => !!n.warmth && storedLevel(n.warmth) === 2,
+  ill: (n: Needs) => worstStage(n.body) === 1,
+  'very ill': (n: Needs) => worstStage(n.body) === 2,
+  'gravely ill': (n: Needs) => worstStage(n.body) === 3,
 };
 export type Condition = keyof typeof CONDITIONS;
 
@@ -91,10 +95,20 @@ export type FeelingDef = {
 /** Every kind of feeling. INTERIM strengths and times: the real table is town-eno.4. */
 export const FEELINGS = {
   sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', strength: -20, living: true, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
-  malnourished: { cause: 'malnourished', starts: 'You are malnourished', strength: -25, living: true, while: 'starving' },
+  // Its kind keeps the name it was first saved by; it is told as starving.
+  malnourished: { cause: 'starving', starts: 'You are starving', strength: -55, living: true, while: 'starving' },
   // In a hard winter (cold.ts).
-  freezing: { cause: 'freezing', starts: 'You are freezing', strength: -25, living: true, while: 'freezing' },
+  freezing: { cause: 'freezing', starts: 'You are freezing', strength: -55, living: true, while: 'freezing' },
   cold: { cause: 'cold', starts: 'You are cold', strength: -15, living: true, while: 'cold' },
+  // By the worst that their body suffers from, and nobody gets used to it. A trial number each.
+  ill: { cause: 'ill', starts: 'You are ill', strength: -35, while: 'ill' },
+  veryIll: { cause: 'very ill', starts: 'You are very ill', strength: -55, while: 'very ill' },
+  gravelyIll: { cause: 'gravely ill', starts: 'You are gravely ill', strength: -80, while: 'gravely ill' },
+  // From when they come round.
+  collapsed: { cause: 'collapsed', starts: 'You had collapsed', strength: -30, lastsMs: DAY_MS },
+  // Laid in a bed or brought indoors, or fed, while they could do nothing (lifting.ts, feeding.ts); and the one who did it, once a day.
+  rescued: { cause: 'looked after by {with}', starts: '{with} looked after you', strength: 10, lastsMs: DAY_MS },
+  helped: { cause: 'helped {with}', starts: 'You helped {with}', strength: 10, lastsMs: DAY_MS },
   veryLonely: { cause: 'very lonely', starts: 'You are very lonely', strength: -25, while: 'very lonely' },
   lonely: { cause: 'lonely', starts: 'You are lonely', strength: -15, while: 'lonely' },
   goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', strength: 5, lastsMs: DAY_MS / 4 },
@@ -334,6 +348,10 @@ export function feelingText(kind: string, who?: string, shared?: string[], share
 
 /** "It lifts your mood somewhat.": of one whose cause has been told. */
 export const effectOfText = (kind: FeelingKind) => `It ${effectText(feelingDef(kind))}.`;
+
+const ILL = ['ill', 'veryIll', 'gravelyIll'] as const;
+/** The feeling of being as ill as this body is; undefined: of nothing worse than minor. */
+export const illFeeling = (body: Needs['body']) => ILL[(worstStage(body) ?? 0) - 1];
 
 /** The kinds held now. */
 export const kindsHeld = (mood: Mood | undefined): FeelingKind[] => mood?.feelings.map((f) => f.kind) ?? [];

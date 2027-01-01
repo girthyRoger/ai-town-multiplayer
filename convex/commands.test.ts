@@ -818,7 +818,15 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   ],
   layDown: [
     ['whom they carry', { players: { 'p:1': { lifting: 'p:2' }, 'p:2': { ...DOWN, liftedBy: 'p:1' } } }, ['layDown', { playerId: 'p:1' }], 'done'],
+    ['in a bed, with none there', { players: { 'p:1': { lifting: 'p:2' }, 'p:2': { ...DOWN, liftedBy: 'p:1' } } }, ['layDown', { playerId: 'p:1', bed: 'any' }], "Can't layDown: noBed"],
     ['nobody', {}, ['layDown', { playerId: 'p:1' }], "Can't layDown: nobody"],
+  ],
+  feed: [
+    ['of what they hold', { players: { 'p:1': { carrying: bread(2) }, 'p:2': DOWN } }, ['feed', { playerId: 'p:1', other: 'p:2' }], 'done'],
+    ['of what the other carries', { players: { 'p:1': { carrying: bread(2) }, 'p:2': { ...DOWN, carrying: bread(1) } } }, ['feed', { playerId: 'p:1', other: 'p:2', own: true }], 'done'],
+    ['one on their feet', { players: { 'p:1': { carrying: bread(2) } } }, ['feed', { playerId: 'p:1', other: 'p:2' }], "Can't feed: standing"],
+    ['with no food', { players: { 'p:1': {}, 'p:2': DOWN } }, ['feed', { playerId: 'p:1', other: 'p:2' }], "Can't feed: noFood"],
+    ['one far off', { players: { 'p:1': { carrying: bread(2) }, 'p:2': { ...DOWN, position: { x: 18, y: 15 } } } }, ['feed', { playerId: 'p:1', other: 'p:2' }], "Can't feed: apart"],
   ],
   giveGift: [
     ['to one beside them', { players: { 'p:1': GIFT } }, ['giveGift', { playerId: 'p:1', to: 'p:2' }], 'done'],
@@ -988,7 +996,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       // Now and then one has collapsed, beside one with empty arms.
       const down = random(15) ? undefined : 'p:3';
       if (down) {
-        players[down] = { ...players[down], ...DOWN } as (typeof players)[string];
+        players[down] = { ...players[down], ...DOWN, ...(random(2) ? { carrying: some('bread', 2) } : {}) } as (typeof players)[string];
         delete (players[down] as { position?: object }).position;
         players['p:1'] = { coins: 1 };
         // Of those, some are being carried by them.
@@ -1083,6 +1091,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           giveGift: () => ({ to: pick(CLI) }),
           lift: () => ({ other: down ?? pick(CLI) }),
           layDown: () => ({}),
+          feed: () => ({ other: down ?? pick(CLI) }),
           startChapter: () => ({}),
           endChapter: () => ({}),
         };
@@ -1090,7 +1099,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const hosts = ['startChapter', 'endChapter'] as const;
         const { position } = players[playerId] as { position?: Point };
         // One by a rock, in a smithy, by the grove, or with a treat to share, does mostly what is done there.
-        const there = down && playerId === 'p:1' ? ['lift' as const, 'layDown' as const] : position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : position === BY_GROVE ? ['placeSite' as const] : playerId === holder ? ['giveGift' as const, 'pourTea' as const] : [];
+        const there = down && playerId === 'p:1' ? ['lift' as const, 'layDown' as const, 'feed' as const] : position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : position === BY_GROVE ? ['placeSite' as const] : playerId === holder ? ['giveGift' as const, 'pourTea' as const] : [];
         if (there.length && random(2)) {
           const name = pick(there);
           return [name, { playerId, ...make[name]() }];

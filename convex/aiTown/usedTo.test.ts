@@ -99,7 +99,7 @@ describe('how it goes, day by day (criterion 21)', () => {
 describe('what moves it (criteria 1 to 7)', () => {
   test('food, sleep and home count towards it; company, a shared meal, draughts and treats move mood alone', () => {
     const alone = (Object.keys(FEELINGS) as FeelingKind[]).filter((kind) => !('living' in FEELINGS[kind]));
-    expect(alone).toEqual(['veryLonely', 'lonely', 'goodTalk', 'wonAtDraughts', 'lostAtDraughts', 'sharedMeal', 'ateRockCandy', 'ateLollipop', 'ateChocolate', 'ateCandyCane', 'sharedTea', 'gaveGift', 'gotGift']);
+    expect(alone).toEqual(['ill', 'veryIll', 'gravelyIll', 'collapsed', 'rescued', 'helped', 'veryLonely', 'lonely', 'goodTalk', 'wonAtDraughts', 'lostAtDraughts', 'sharedMeal', 'ateRockCandy', 'ateLollipop', 'ateChocolate', 'ateCandyCane', 'sharedTea', 'gaveGift', 'gotGift']);
     const mood = freshMood();
     live(mood, 20, ['goodTalk', 'wonAtDraughts', 'ateBread']);
     expect([moodWord(mood), mood.height > 15, mood.standard > 1, mood.standard < 10]).toEqual(['content', true, true, true]);

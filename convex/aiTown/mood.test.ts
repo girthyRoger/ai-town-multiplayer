@@ -145,9 +145,16 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
     expect(rows).toEqual([
       // -25 before a fire could make up for some of it (town-b4k.12).
       ['sleptOnGround', 'slept on the ground', -20, 1],
-      ['malnourished', 'malnourished', -25, 'starving'],
-      ['freezing', 'freezing', -25, 'freezing'],
+      ['malnourished', 'starving', -55, 'starving'],
+      ['freezing', 'freezing', -55, 'freezing'],
       ['cold', 'cold', -15, 'cold'],
+      // town-0jt.6.
+      ['ill', 'ill', -35, 'ill'],
+      ['veryIll', 'very ill', -55, 'very ill'],
+      ['gravelyIll', 'gravely ill', -80, 'gravely ill'],
+      ['collapsed', 'collapsed', -30, 1],
+      ['rescued', 'looked after by {with}', 10, 1],
+      ['helped', 'helped {with}', 10, 1],
       ['veryLonely', 'very lonely', -25, 'very lonely'],
       ['lonely', 'lonely', -15, 'lonely'],
       ['goodTalk', 'had a good talk', 5, 0.25],
@@ -199,13 +206,13 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
     ['the ground', ['sleptOnGround'], -20, 'low'],
     ['the ground by a fire', ['sleptOnGround', 'sleptByFire'], -10, 'neutral'],
     ['a bed by a fire', ['sleptInBed', 'sleptByFire'], 20, 'content'],
-    ['starving', ['malnourished'], -25, 'low'],
+    ['starving', ['malnourished'], -55, 'miserable'],
     ['the ground and bread', ['sleptOnGround', 'ateBread'], -10, 'neutral'],
     ['the ground and a talk', ['sleptOnGround', 'goodTalk'], -15, 'low'],
     ['the ground, bread and a talk', ['sleptOnGround', 'ateBread', 'goodTalk'], -5, 'neutral'],
     ['the ground and lonely', ['sleptOnGround', 'lonely'], -35, 'miserable'],
-    ['the ground and starving', ['sleptOnGround', 'malnourished'], -45, 'miserable'],
-    ['the ground, starving and very lonely', ['sleptOnGround', 'malnourished', 'veryLonely'], -70, 'miserable'],
+    ['the ground and starving', ['sleptOnGround', 'malnourished'], -75, 'miserable'],
+    ['the ground, starving and very lonely', ['sleptOnGround', 'malnourished', 'veryLonely'], -100, 'miserable'],
   ];
   test.each(forecast)('%s: %j is %i, %s (criterion 5)', (_name, kinds, value, word) => {
     const mood = moodOf(...kinds);
@@ -333,7 +340,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     // Woken because they are starving: that they feel, but not the sleep.
     await t.settle();
     expect(kindsOf(t.p('p:1').mood)).toEqual(['malnourished']);
-    expect(await t.texts('p:1')).toEqual(['Hunger wakes you: you are starving. It is morning.', 'You feel low.']);
+    expect(await t.texts('p:1')).toEqual(['Hunger wakes you: you are starving. It is morning.', 'You feel miserable.']);
   });
 
   test('the feeling holds until it ends, and the word follows in its time, told once (criteria 2, 6; town-eno.20, criterion 7)', async () => {
@@ -357,7 +364,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     t.p('p:1').hunger = { value: 26, level: 1 };
     await t.pass(MIN, true);
     await t.settle();
-    expect([kindsOf(t.p('p:1').mood), t.word('p:1')]).toEqual([['malnourished'], 'low']);
+    expect([kindsOf(t.p('p:1').mood), t.word('p:1')]).toEqual([['malnourished'], 'miserable']);
     t.p('p:1').hunger!.value = 33;
     await t.pass(1, true);
     expect(kindsOf(t.p('p:1').mood)).toEqual(['malnourished']);
@@ -365,7 +372,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     await t.pass(10_000, true);
     expect(kindsOf(t.p('p:1').mood)).toEqual([]);
     await t.settle();
-    expect(await t.told('p:1', ['mood'])).toMatchObject([{ text: 'You feel low.' }, { text: 'You feel neutral.' }]);
+    expect(await t.told('p:1', ['mood'])).toMatchObject([{ text: 'You feel miserable.' }, { text: 'You feel neutral.' }]);
   });
 
   test('time stands still while the town is stopped (criterion 9)', async () => {
@@ -625,7 +632,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
   test('its contract is still served, on the line of the newest (criterion 16; town-eno.5 criterion 17)', () => {
     expect(verdictFor(MOOD_CONTRACT)).toEqual({ compatible: true });
     expect(MOOD_CONTRACT).toBe('0.4.6');
-    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.36', '0.3.0', '0.2.1'], '0.4.7', '0.48.0']);
+    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.37', '0.3.0', '0.2.1'], '0.4.7', '0.49.0']);
   });
 });
 
@@ -710,9 +717,15 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     const worded = KINDS.filter((kind) => !['ateBakedPotato', 'atePumpkinSoup', 'ateFishTacos', 'ateFishStew', 'ateBlueberryMuffin', 'atePumpkinPie', 'ateRockCandy', 'ateLollipop', 'ateChocolate', 'ateCandyCane', 'sharedTea', 'gaveGift', 'gotGift'].includes(kind));
     expect(worded.map((kind) => feelingView({ kind, who: { key: 'c:2', name: 'Sorrel' }, with: ['Clover', 'Rowan'] }))).toEqual([
       { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood somewhat', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood somewhat, for about a day.' },
-      { id: 'malnourished', cause: 'malnourished', effect: 'lowers your mood a lot', lasts: 'while you are starving', text: 'Malnourished: lowers your mood a lot, while you are starving.' },
+      { id: 'malnourished', cause: 'starving', effect: 'lowers your mood a lot', lasts: 'while you are starving', text: 'Starving: lowers your mood a lot, while you are starving.' },
       { id: 'freezing', cause: 'freezing', effect: 'lowers your mood a lot', lasts: 'while you are freezing', text: 'Freezing: lowers your mood a lot, while you are freezing.' },
       { id: 'cold', cause: 'cold', effect: 'lowers your mood somewhat', lasts: 'while you are cold', text: 'Cold: lowers your mood somewhat, while you are cold.' },
+      { id: 'ill', cause: 'ill', effect: 'lowers your mood a lot', lasts: 'while you are ill', text: 'Ill: lowers your mood a lot, while you are ill.' },
+      { id: 'veryIll', cause: 'very ill', effect: 'lowers your mood a lot', lasts: 'while you are very ill', text: 'Very ill: lowers your mood a lot, while you are very ill.' },
+      { id: 'gravelyIll', cause: 'gravely ill', effect: 'lowers your mood a lot', lasts: 'while you are gravely ill', text: 'Gravely ill: lowers your mood a lot, while you are gravely ill.' },
+      { id: 'collapsed', cause: 'collapsed', effect: 'lowers your mood a lot', lasts: 'for about a day', text: 'Collapsed: lowers your mood a lot, for about a day.' },
+      { id: 'rescued', cause: 'looked after by Clover and Rowan', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Looked after by Clover and Rowan: lifts your mood somewhat, for about a day.' },
+      { id: 'helped', cause: 'helped Clover and Rowan', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Helped Clover and Rowan: lifts your mood somewhat, for about a day.' },
       { id: 'veryLonely', cause: 'very lonely', effect: 'lowers your mood a lot', lasts: 'while you are very lonely', text: 'Very lonely: lowers your mood a lot, while you are very lonely.' },
       { id: 'lonely', cause: 'lonely', effect: 'lowers your mood somewhat', lasts: 'while you are lonely', text: 'Lonely: lowers your mood somewhat, while you are lonely.' },
       { id: 'goodTalk', cause: 'had a good talk', effect: 'lifts your mood a little', lasts: 'for a few hours', text: 'Had a good talk: lifts your mood a little, for a few hours.' },
@@ -745,9 +758,15 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   test('the sentence for each starting (criterion 7)', () => {
     expect(KINDS.map((k) => feelingText(k, 'Sorrel', ['Clover', 'Rowan']))).toEqual([
       'You slept on the ground: it lowers your mood somewhat.',
-      'You are malnourished: it lowers your mood a lot.',
+      'You are starving: it lowers your mood a lot.',
       'You are freezing: it lowers your mood a lot.',
       'You are cold: it lowers your mood somewhat.',
+      'You are ill: it lowers your mood a lot.',
+      'You are very ill: it lowers your mood a lot.',
+      'You are gravely ill: it lowers your mood a lot.',
+      'You had collapsed: it lowers your mood a lot.',
+      'Clover and Rowan looked after you: it lifts your mood somewhat.',
+      'You helped Clover and Rowan: it lifts your mood somewhat.',
       'You are very lonely: it lowers your mood a lot.',
       'You are lonely: it lowers your mood somewhat.',
       'You had a good talk: it lifts your mood a little.',
@@ -826,8 +845,8 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     await t.pass(MIN, true);
     await t.settle();
     expect(await news(t, 'p:1')).toEqual([
-      ['hunger', 'You are malnourished: it lowers your mood a lot.', undefined],
-      ['mood', undefined, 'You feel low.'],
+      ['hunger', 'You are starving: it lowers your mood a lot.', undefined],
+      ['mood', undefined, 'You feel miserable.'],
     ]);
     t.p('p:2').social = { value: 51, level: 0 };
     await t.pass(MIN, true);
@@ -914,7 +933,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   test('only a drop starting or the word going down wakes a waiting player, once for one cause (criterion 10)', async () => {
     const base = (d: EventData) => baseScore(d, { id: 'p:1', position: { x: 0, y: 0 } }, () => 0, () => undefined).base;
     const wakes = KINDS.filter((feeling) => base({ kind: 'feeling', playerId: 'p:1', feeling }) > SHIELDS.waiting);
-    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'freezing', 'cold', 'veryLonely', 'lonely', 'lostAtDraughts']);
+    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'freezing', 'cold', 'ill', 'veryIll', 'gravelyIll', 'collapsed', 'veryLonely', 'lonely', 'lostAtDraughts']);
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely', noWorse: true })).toBe(0);
     // As much as a need getting worse, no more.
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely' })).toBe(base({ kind: 'social', playerId: 'p:1', state: 'lonely' }));

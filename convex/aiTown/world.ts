@@ -1,3 +1,4 @@
+import { bedOf } from './rest';
 import { ObjectType, v } from 'convex/values';
 import { Conversation, serializedConversation } from './conversation';
 import { Player, serializedPlayer } from './player';
@@ -179,7 +180,7 @@ export class World {
 
   /** Who is asleep in a bed (town-4rn.4): one sleeper to a bed. */
   sleeperIn(thingId: string): Player | undefined {
-    for (const p of this.players.values()) if (p.sleep?.thingId === thingId) return p;
+    for (const p of this.players.values()) if (bedOf(p) === thingId) return p;
     return undefined;
   }
 

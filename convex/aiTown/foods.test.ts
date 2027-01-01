@@ -75,7 +75,7 @@ test('criterion 5: berries carried are half of half a meal each, and leave no fe
   t.pass(5_000);
   expect([t.p('p:1').hunger?.value, t.p('p:1').carrying?.count, t.p('p:1').mood?.feelings]).toEqual([expect.closeTo(45, 0), 2, []]);
   expect(t.events('ateFood', 'foodEaten').map((e) => e.data)).toMatchObject([
-    { kind: 'ateFood', food: 'berries', reason: 'full', state: 'hungry' },
     { kind: 'foodEaten', what: 'berries', count: 1 },
+    { kind: 'ateFood', food: 'berries', reason: 'full', state: 'hungry' },
   ]);
 });

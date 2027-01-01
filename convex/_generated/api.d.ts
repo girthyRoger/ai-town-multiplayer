@@ -72,6 +72,7 @@ import type * as aiTown_equip from "../aiTown/equip.js";
 import type * as aiTown_eventLog from "../aiTown/eventLog.js";
 import type * as aiTown_farming from "../aiTown/farming.js";
 import type * as aiTown_farmingCommands from "../aiTown/farmingCommands.js";
+import type * as aiTown_feeding from "../aiTown/feeding.js";
 import type * as aiTown_fieldWork from "../aiTown/fieldWork.js";
 import type * as aiTown_fields from "../aiTown/fields.js";
 import type * as aiTown_fires from "../aiTown/fires.js";
@@ -341,6 +342,7 @@ declare const fullApi: ApiFromModules<{
   "aiTown/eventLog": typeof aiTown_eventLog;
   "aiTown/farming": typeof aiTown_farming;
   "aiTown/farmingCommands": typeof aiTown_farmingCommands;
+  "aiTown/feeding": typeof aiTown_feeding;
   "aiTown/fieldWork": typeof aiTown_fieldWork;
   "aiTown/fields": typeof aiTown_fields;
   "aiTown/fires": typeof aiTown_fires;

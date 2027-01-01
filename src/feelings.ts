@@ -12,9 +12,15 @@ export function feelingAboutThem({ cause, effect, lasts }: FeelingView): string 
 /** A feeling on the sheet, in a word or two (the user's choice of 24 Dec 2026); a new kind needs its own here. */
 export const FEELING_LABELS: Record<FeelingKind, string> = {
   sleptOnGround: 'Slept on ground',
-  malnourished: 'Malnourished',
+  malnourished: 'Starving',
   freezing: 'Freezing',
   cold: 'Cold',
+  ill: 'Ill',
+  veryIll: 'Very ill',
+  gravelyIll: 'Gravely ill',
+  collapsed: 'Collapsed',
+  rescued: 'Looked after',
+  helped: 'Helped someone',
   veryLonely: 'Very lonely',
   lonely: 'Lonely',
   goodTalk: 'Good talk',

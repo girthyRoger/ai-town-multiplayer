@@ -192,7 +192,7 @@ import { foodNear, foodText, tableFood } from './aiTown/tableFood';
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf } from './aiTown/draughts';
 import { closeEnough, planMeeting } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
-import { SLEEP_SPOTS, canGetUp, helpless, maySleep, outCold, outColdText, sleptOut, spotFor, spotIn } from './aiTown/rest';
+import { SLEEP_SPOTS, bedOf, canGetUp, helpless, maySleep, outCold, outColdText, sleptOut, spotFor, spotIn } from './aiTown/rest';
 import { dayGone, timeView } from './aiTown/clock';
 import {
   CHEST,
@@ -1830,6 +1830,8 @@ export const give = mutation(treatsApi.give);
 // Someone who has collapsed is picked up, and put down (api/lifting.ts).
 export const lift = mutation(liftingApi.lift);
 export const layDown = mutation(liftingApi.layDown);
+// And fed.
+export const feed = mutation(liftingApi.feed);
 
 // The debt to pay: the number given, or the only one owed to who is named.
 function debtMeant(debts: Debt[], me: string, { debt, name }: { debt?: number; name?: string }, today = 0): number {
@@ -1939,7 +1941,7 @@ export const read = mutation({
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
     const counters = await countersNow(ctx.db, world);
     await noteBoardRead(ctx.db, world, tokenDoc._id, counters);
-    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)), world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters, plans: await plansNow(ctx.db, world._id, tokenDoc._id) }, args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)), world.clock, (bed) => world.players.some((p) => bedOf(p) === bed)), counters, plans: await plansNow(ctx.db, world._id, tokenDoc._id) }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2312,7 +2314,7 @@ export const rent = mutation({
     const map = await mapAfter(ctx.db, world, carry);
     // By the kind they are told it is: a lean-to is a bed to an older CLI.
     const isWanted = ({ kind }: { kind: string }) => wanted === undefined || kindFor(args.contract, kind) === wanted;
-    const on = [(map?.things ?? []).filter(isWanted), lettingTo(carry.town.world, mine.human), mine, (id: string) => world.players.some((p) => carry.carrierOf(p.id)?.sleep?.thingId === id)] as const;
+    const on = [(map?.things ?? []).filter(isWanted), lettingTo(carry.town.world, mine.human), mine, (id: string) => world.players.some((p) => bedOf(carry.carrierOf(p.id) ?? {}) === id)] as const;
     // A CLI from before homes can't say which, and pays for the nearest.
     const kinds = knows(args.contract, HOMES_CONTRACT) ? kindsToRent(...on) : [];
     if (kinds.length > 1) throw new ConvexError(`More than one thing to rent is within reach. Say which: ${kinds.map((k) => `town rent ${kindName(args.contract, k)}`).join(', ')}.`);
@@ -2430,7 +2432,7 @@ export const sleep = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const { bed } = bedFor(carry.town, { ...me, position: positionAt(me, Date.now()) });
     const on = spotIn(bed);
-    if (!maySleep(me.energy, on)) {
+    if (!maySleep(me.energy, on, me.body)) {
       throw new ConvexError("You're not tired.");
     }
     await keepWorldAlive(ctx, worldStatus);
@@ -3231,8 +3233,9 @@ export const moveTo = mutation({
           kind: found.kind,
           name: found.name,
           cells:
+            // Of one laid in a bed, the cell beside it that they were laid from.
             found.kind === 'player'
-              ? [{ x: Math.round(found.position.x), y: Math.round(found.position.y) }]
+              ? [world.players.find((p) => p.id === found.id)?.collapsed?.bed?.from ?? { x: Math.round(found.position.x), y: Math.round(found.position.y) }]
               : found.place.cells.map(([x, y]) => ({ x, y })),
         };
       }

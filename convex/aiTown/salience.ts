@@ -56,6 +56,7 @@ const ALWAYS = new Set([
   'collapsed',
   'cameRound',
   'lifted',
+  'fed',
   // Groups (town-a4x.8): the newcomer is in (their own joinEnded is below).
   'admitted',
 ]);
@@ -239,6 +240,7 @@ const OWN = new Set([
   'collapsed',
   'cameRound',
   'lifted',
+  'fed',
   'warmth',
   'winterNews',
   'died',
@@ -498,7 +500,7 @@ export function guaranteed(data: EventData) {
 
 /** The player's own activity ending, as opposed to a break-through. */
 export function endsActivity(data: EventData) {
-  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'died' && data.kind !== 'collapsed' && data.kind !== 'cameRound' && data.kind !== 'lifted' && data.kind !== 'removed') || ownJoinEnded(data) || (data.kind === 'draughts' && (data.what === 'over' || data.what === 'paused'));
+  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'died' && data.kind !== 'collapsed' && data.kind !== 'cameRound' && data.kind !== 'lifted' && data.kind !== 'fed' && data.kind !== 'removed') || ownJoinEnded(data) || (data.kind === 'draughts' && (data.what === 'over' || data.what === 'paused'));
 }
 
 // ---------------------------------------------------------------------------
