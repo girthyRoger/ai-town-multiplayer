@@ -18,7 +18,8 @@ import { nextNumber } from './jobs';
 import { tellNews } from './happenings';
 import { atBoard, keepCoins, keepGoods } from './kept';
 import { helpless } from './rest';
-import { Carrying, freshness, stackLimit, together } from './stacks';
+import { armsHold } from './body';
+import { Carrying, freshness, together } from './stacks';
 import { countOf, leastWorn } from './tally';
 import type { Takings, TookIn } from './takings';
 import { isTool } from './tools';
@@ -137,7 +138,7 @@ export const owing = (debts: Debt[], character: string | undefined, to?: string)
 
 /** Whether someone's arms can take so many of a kind more; or, of tools, their belt and their arms. */
 const canTake = (who: Actor, kind: string, count: number) =>
-  isTool(kind) ? count <= placesFor(who) : (!who.carrying || who.carrying.kind === kind) && (who.carrying?.count ?? 0) + count <= stackLimit(kind);
+  isTool(kind) ? count <= placesFor(who) : (!who.carrying || who.carrying.kind === kind) && (who.carrying?.count ?? 0) + count <= armsHold(who, kind);
 
 /** What someone has at hand of what they owe: in their arms, and, of tools, on their belt, the least worn first. */
 const atHand = ({ carrying, belt = [] }: Actor, kind: string): Carrying[] => leastWorn([...(carrying ? [carrying] : []), ...(isTool(kind) ? belt : [])].filter((g) => g.kind === kind));

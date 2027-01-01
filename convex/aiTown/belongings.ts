@@ -7,15 +7,14 @@
 // The rules here work on plain data and change nothing: a plan holds what is left where, and `applySwap` sets it.
 import type { Actor } from './actor';
 import { roomFor, setBelt, takeTool } from './belt';
-import { Stores, allStored, countStored, setAllStored, storeHolds, storesOf } from './stores';
-import type { Placed } from './placed';
+import { type Housed, Stores, allStored, countStored, setAllStored, storeRoom, storesOf } from './stores';
 import { Carrying, isOneThing, together } from './stacks';
 import { addTo, countOf, takeFrom } from './tally';
 import { isTool } from './tools';
 
-type Party = Pick<Actor, 'carrying' | 'belt' | 'human'>;
+type Party = Pick<Actor, 'carrying' | 'belt' | 'human' | 'body'>;
 /** Where everyone's goods are: what is in the stores, and which are whose. */
-export type Keeping = { stores: Stores; placed: ReadonlyMap<string, Placed> };
+export type Keeping = Housed & { stores: Stores };
 const inArms = ({ carrying }: Party) => (carrying ? [carrying] : []);
 
 /** How many of a kind they have. */
@@ -53,15 +52,16 @@ export function planSwap(keeping: Keeping, who: Party, gives: Carrying | undefin
     let left = part.count;
     if (isTool(kind)) left = takeTool(after, part) ? 0 : 1;
     else {
-      const arms = roomFor(after, kind);
+      const arms = roomFor({ ...after, body: who.body }, kind);
       const inArms = arms.ok ? Math.min(left, arms.room) : 0;
       if (inArms) after.carrying = together(kind, after.carrying, { ...part, count: inArms });
       left -= inArms;
     }
     stored += left;
     for (const store of storesOf(placed, who)) {
-      const items = after.stored.find((s) => s.store === store)?.items ?? allStored(stores, store, who.human);
-      const put = Math.min(left, Math.max(0, storeHolds(store, kind) - countOf(items, kind)));
+      const itemsOf = (one: string) => after.stored.find((s) => s.store === one)?.items ?? allStored(stores, one, who.human);
+      const items = itemsOf(store);
+      const put = Math.min(left, storeRoom(keeping, store, who.human, kind, itemsOf));
       if (!put) continue;
       left -= put;
       after.stored = [...after.stored.filter((s) => s.store !== store), { store, items: addTo(items, { ...part, count: put }) }];

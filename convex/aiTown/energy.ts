@@ -31,11 +31,11 @@ export const ENERGY_PACE = {
   tired: 25 / 30,
 };
 
-/** Runs energy down by `dt` of game time awake; returns as `drain` does. */
-export function drainEnergy(energy: Meter, clock: Clock | undefined, dt: number): Level | undefined {
+/** Runs energy down by `dt` of game time awake; returns as `drain` does. `tiresBy`: how many times as fast as usual (body.ts). */
+export function drainEnergy(energy: Meter, clock: Clock | undefined, dt: number, tiresBy = 1): Level | undefined {
   const pace =
     storedLevel(energy) >= 1 ? ENERGY_PACE.tired : timeOfDay(clock).dark ? ENERGY_PACE.night : ENERGY_PACE.day;
-  return drain(energy, NEEDS.energy, dt * pace);
+  return drain(energy, NEEDS.energy, dt * pace * tiresBy);
 }
 
 /**

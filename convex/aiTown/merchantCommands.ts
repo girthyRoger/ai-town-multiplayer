@@ -13,12 +13,12 @@ import { withinReach } from './reach';
 import { helpless } from './rest';
 import type { Carrying } from './stacks';
 import { handsReach } from './trades';
-import { POT_OF_TEA, TEA_FOR, WRAPPED_GIFT } from './treats';
+import { POT_OF_TEA, TEA_FOR, WRAPPED_GIFT, isStaple } from './treats';
 
 type OutCold = { ok: false; reason: NoHands };
 
 export type BuyTreatPlan =
-  | ({ ok: true; kind: string; price: number; left: number } & Taking)
+  | ({ ok: true; kind: string; /** Of one. */ price: number; count: number; left: number } & Taking)
   // Why not: the merchant is not in the town, or walks, or stands out of reach; there is none left; they have had theirs; it costs more
   // than they were told, or than they have; or there is no room in their arms.
   | { ok: false; reason: 'notHere'; next?: number }
@@ -27,7 +27,8 @@ export type BuyTreatPlan =
   | { ok: false; reason: 'soldOut'; kind: string; next?: number }
   | { ok: false; reason: 'had'; kind: string }
   | { ok: false; reason: 'dearer'; kind: string; price: number }
-  | { ok: false; reason: 'coins'; kind: string; price: number; coins: number }
+  | { ok: false; reason: 'coins'; kind: string; price: number; coins: number; count: number }
+  | { ok: false; reason: 'tooMany'; kind: string; count: number; there: number; holds: boolean }
   | NoRoom
   | OutCold;
 
@@ -35,7 +36,7 @@ export type BuyTreatPlan =
 export const besideMerchant = (at: Point | undefined, who: Pick<Actor, 'position' | 'inside'>) => !!at && !who.inside && withinReach(who.position, { kind: MERCHANT, cells: standOn(at).slice(0, 1).map((c) => [...c]) });
 
 /** What buying one of a kind would do. `told`: the price that they know of, which is the most that they pay. */
-export function planBuyTreat({ world }: Pick<Town, 'world'>, who: Actor, kind: string, told = Infinity): BuyTreatPlan {
+export function planBuyTreat({ world }: Pick<Town, 'world'>, who: Actor, kind: string, told = Infinity, count = 1): BuyTreatPlan {
   const { visit } = world.merchant ?? {};
   const nextTime = nextVisit(world);
   const next = nextTime === undefined ? {} : { next: nextTime };
@@ -44,15 +45,17 @@ export function planBuyTreat({ world }: Pick<Town, 'world'>, who: Actor, kind: s
   if (!at) return { ok: false, reason: 'walking', leaving: visit.state === 'leaving', ...next };
   if (!besideMerchant(at, who)) return { ok: false, reason: 'notNear', at };
   const ware = visit.wares.find((w) => w.kind === kind);
-  if (ware && ware.buyers.includes(who.human!)) return { ok: false, reason: 'had', kind };
+  if (ware && !isStaple(kind) && ware.buyers.includes(who.human!)) return { ok: false, reason: 'had', kind };
   if (!ware?.left) return { ok: false, reason: 'soldOut', kind, ...next };
   const { price } = ware;
   if (price > told) return { ok: false, reason: 'dearer', kind, price };
   const { coins = 0 } = who;
-  if (price > coins) return { ok: false, reason: 'coins', kind, price, coins };
+  if (price * count > coins) return { ok: false, reason: 'coins', kind, price, coins, count };
   const room = roomFor(who, kind);
   if (!room.ok) return room;
-  return { ok: true, kind, price, left: ware.left - 1, ...taking(who, { kind, count: 1 }, room.onto) };
+  const most = Math.min(ware.left, room.room);
+  if (count > most) return { ok: false, reason: 'tooMany', kind, count, there: most, holds: most < ware.left };
+  return { ok: true, kind, price, count, left: ware.left - count, ...taking(who, { kind, count }, room.onto) };
 }
 /** Does it: the coins leave the town. */
 export function applyBuyTreat({ world }: Pick<Town, 'world'>, who: Actor, plan: BuyTreatPlan & { ok: true }) {
@@ -61,7 +64,7 @@ export function applyBuyTreat({ world }: Pick<Town, 'world'>, who: Actor, plan: 
   const sold = (w: TreatWare): TreatWare => (w.kind === plan.kind ? { ...w, left: plan.left, buyers: [...w.buyers, who.human!] } : w);
   // Not changed in place: in the player API's replay it is the saved world's.
   world.merchant = { ...merchant, visit: { ...visit, wares: visit.wares.map(sold) } };
-  who.coins = (who.coins ?? 0) - plan.price;
+  who.coins = (who.coins ?? 0) - plan.price * plan.count;
   take(who, plan);
 }
 
@@ -108,13 +111,13 @@ export type TreatHappened = { what: 'teaPoured'; by: string; with: string[] } | 
 export const merchantCommands = {
   // One of a kind from the merchant; `price`: what they were told it costs.
   buyTreat: answeredAtOnce({
-    args: { playerId: v.string(), kind: v.string(), price: v.number() },
-    plan: (town, { playerId, kind, price }): BuyTreatPlan => {
+    args: { playerId: v.string(), kind: v.string(), price: v.number(), count: v.optional(v.number()) },
+    plan: (town, { playerId, kind, price, count }): BuyTreatPlan => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planBuyTreat(town, hands.who, kind, price) : hands;
+      return hands.ok ? planBuyTreat(town, hands.who, kind, price, count) : hands;
     },
     apply: (town, { playerId }, plan) => applyBuyTreat(town, town.playerOf(playerId)!, plan),
-    applied: (game, { playerId }, { kind, price }) => game.log({ kind: 'treatBought', ...doer(game, playerId), what: kind, coins: price }),
+    applied: (game, { playerId }, { kind, price, count }) => game.log({ kind: 'treatBought', ...doer(game, playerId), what: kind, coins: price * count, ...(count === 1 ? {} : { count }) }),
     refusal: (_, plan) => buyTreatRefusal(plan),
   }),
   // The tea they carry, among those they talk with.

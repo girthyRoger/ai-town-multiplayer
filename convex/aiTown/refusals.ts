@@ -92,7 +92,7 @@ export function depositRefusal(plan: No<DepositPlan>, known: (kind: string) => b
       return only(plan.holding);
     case 'full': {
       const { kind } = plan.holding;
-      return `Your store is full of ${some(kind)}: ${storeHolds(plan.store, kind)} is as much as it holds.`;
+      return plan.house ? `Your house is full of ${some(kind)}: it keeps ${plan.holds} at most, in all its chests.` : `Your store is full of ${some(kind)}: ${plan.holds} is as much as it holds.`;
     }
   }
 }
@@ -791,7 +791,7 @@ function whyBefore(command: string, reason: string, contract: string, saved: str
   return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ reason, kind: rented[0], price: rented[1].price }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
-const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', buyTreat: 'buy', pourTea: 'pour', giveGift: 'give', lift: 'pick anyone up', layDown: 'put anyone down', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
+const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', buyTreat: 'buy', pourTea: 'pour', giveGift: 'give', lift: 'pick anyone up', layDown: 'put anyone down', feed: 'feed anyone', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract, saved) ?? inWordsOf(contract, isSentToBooks(contract) ? saved : withoutBooks(saved));

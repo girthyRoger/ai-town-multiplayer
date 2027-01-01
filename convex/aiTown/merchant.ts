@@ -15,7 +15,7 @@ import { Chapter, Running, byGoodDays, dayOf } from './chapter';
 import type { Town } from './command';
 import { HORSE_BEHIND, HORSE_ID, MERCHANT, MERCHANT_HORSE, MERCHANT_ID, Step, alongWay } from './merchantPlace';
 import type { ThingDef } from './things';
-import { TREATS } from './treats';
+import { STAPLES, TREATS, isStaple } from './treats';
 import type { SerializedWorldMap } from './worldMap';
 
 /** They come on every one of these days of the chapter: the 7th, the 14th, and so on. */
@@ -59,7 +59,7 @@ const visitValidator = v.object({
   night: v.optional(v.boolean()),
 });
 /** One of a kind as it is offered to someone; `left`: how many there are; `bought`: they have had theirs. */
-export type TreatOffer = { kind: string; price: number; left: number; bought?: true };
+export type TreatOffer = { kind: string; price: number; left: number; /** What is no treat, and sold by the number. */ each?: true; bought?: true };
 export type Visit = Infer<typeof visitValidator>;
 
 export const merchantValidator = v.object({
@@ -75,7 +75,7 @@ export type Merchant = Infer<typeof merchantValidator>;
 
 export type MerchantHappened =
   | { what: 'merchantComing' }
-  | { what: 'merchantSelling'; at: Point }
+  | { what: 'merchantSelling'; at: Point; /** What they have that is no treat. */ also?: string[] }
   | { what: 'merchantNight'; at: Point }
   | { what: 'merchantPlays'; at: Point }
   | { what: 'merchantLeaves'; wares: TreatWare[] };
@@ -125,16 +125,19 @@ export const merchantShown = (merchant: Merchant): Merchant => ({
 // Stock and prices
 // ---------------------------------------------------------------------------
 
-/** What they bring for so many who have been in the town since they were last there. */
-export function waresFor(characters: number, prices: Merchant['prices']): TreatWare[] {
-  return Object.entries(TREATS).map(([kind, { price, oneFor }]) => {
+/** What they bring for so many who have been in the town since they were last there. `nutrition`: whether what people eat counts (chapter.ts): then salt too. */
+export function waresFor(characters: number, prices: Merchant['prices'], nutrition = false): TreatWare[] {
+  const staples = nutrition ? Object.entries(STAPLES).map(([kind, { price, each }]): TreatWare => ({ kind, price, brought: each * Math.max(1, characters), left: each * Math.max(1, characters), buyers: [] })) : [];
+  const treats = Object.entries(TREATS).map(([kind, { price, oneFor }]) => {
     const brought = Math.max(1, Math.ceil(characters / oneFor));
     return { kind, price: prices.find((p) => p.kind === kind)?.price ?? price, brought, left: brought, buyers: [] };
   });
+  return [...treats, ...staples];
 }
 
 /** What a ware costs on the next visit. */
 export function priceAfter({ kind, price, brought, left }: TreatWare): number {
+  if (isStaple(kind)) return price;
   if (left === 0) return Math.round(price * SOLD_OUT);
   return left > brought / 2 ? Math.max(Math.round(TREATS[kind].price * LEAST), Math.round(price * MOST_LEFT)) : price;
 }

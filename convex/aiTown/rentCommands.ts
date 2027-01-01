@@ -1,5 +1,6 @@
 // What is let by the day (town-0jt.3, town-r1r.4), declared as command.ts says: `rent` pays for a thing's use until morning, and
 // `price` is what its owner asks others for it. The rules are in rents.ts.
+import { bedOf } from './rest';
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, answeredAtOnce, doer, handsOf } from './command';
@@ -26,7 +27,7 @@ export const rentCommands = {
     args: { playerId: v.string(), thing: v.string(), price: v.optional(v.number()) },
     plan: (town, { playerId, thing, price }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planRent(town.things.filter((t) => feePaidFor(t, town.world.placed) === thing), lettingTo(town.world, hands.who.human), hands.who, (id) => [...town.players()].some((p) => p.sleep?.thingId === id), price) : hands;
+      return hands.ok ? planRent(town.things.filter((t) => feePaidFor(t, town.world.placed) === thing), lettingTo(town.world, hands.who.human), hands.who, (id) => [...town.players()].some((p) => bedOf(p) === id), price) : hands;
     },
     apply: (town, { playerId }, plan) => applyRent(town, town.playerOf(playerId)!, plan),
     applied: (game, { playerId }, { kind, price, owner }) => game.log({ kind: 'rented', ...doer(game, playerId), thing: kind, coins: price, ...(owner ? { to: owner.character } : {}) }),

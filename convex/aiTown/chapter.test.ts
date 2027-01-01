@@ -166,7 +166,7 @@ describe("the chapter's state is one value (town-gko.4)", () => {
       const t = coinsTown([{ id: 'p:1', coins: 12 }], { world: { clock: { time: NOON }, chapter } });
       expect(t.attempt('endChapter')).toBe('No chapter is running');
       t.input('startChapter');
-      expect([t.game.world.serialize().chapter, t.p('p:1').coins]).toEqual([{ id: 1000, firstDay: 10, days: 168 }, 0]);
+      expect([t.game.world.serialize().chapter, t.p('p:1').coins]).toEqual([{ id: 1000, firstDay: 10, days: 168, nutrition: true }, 0]);
     }
   });
 

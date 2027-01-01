@@ -1,6 +1,7 @@
 import { Container } from '@pixi/react';
 import { LEAN_TO } from '../../convex/aiTown/builds.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
+import { bedOf } from '../../convex/aiTown/rest.ts';
 import type { ThingDef } from '../../convex/aiTown/things.ts';
 import type { Point } from '../../convex/util/types.ts';
 import { THING_PICTURES } from '../pictures.ts';
@@ -8,9 +9,9 @@ import { Zs } from './Character.tsx';
 import { isBehind } from './Market.tsx';
 import { SmallThing } from './Placed.tsx';
 
-type Sleeping = { position: Point; sleep?: { thingId?: string } };
-/** Whether someone is asleep in a lean-to: they are drawn before its roof, and everyone else after it. */
-export const isUnderLeanTo = ({ sleep }: Sleeping, placed: ReadonlyMap<string, Placed>) => sleep?.thingId !== undefined && placed.get(sleep.thingId)?.kind === LEAN_TO;
+type Sleeping = { position: Point } & Parameters<typeof bedOf>[0];
+/** Whether someone lies in a lean-to: they are drawn before its roof, and everyone else after it. */
+export const isUnderLeanTo = (who: Sleeping, placed: ReadonlyMap<string, Placed>) => placed.get(bedOf(who) ?? '')?.kind === LEAN_TO;
 
 // Where the z's of someone asleep in one rise from, px from its first cell: over the roof, or nobody would see them.
 const ZS_AT = { x: 26, y: 0 };

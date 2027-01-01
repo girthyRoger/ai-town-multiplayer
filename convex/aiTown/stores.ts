@@ -17,7 +17,9 @@ import type { Actor } from './actor';
 import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
+import { Chapter, hasNutrition } from './chapter';
 import { isChest } from './furniture';
+import { isNourishing } from './nutrients';
 import { mayUse, ownerOf, storeCalled } from './homes';
 import type { Placed } from './placed';
 import { depositRefusal, withdrawRefusal } from './refusals';
@@ -52,6 +54,22 @@ export const storeKind = (store: string) => store.split(':')[0].replaceAll('-', 
 export const holdsOf = (store: string): Record<string, number> => (Object.hasOwn(STORES, store) ? STORES[store].holds : isChest(storeKind(store)) ? OWNED_CHEST_HOLDS : {});
 /** How many of a kind of stack a store holds for one character; 0: it doesn't take it. */
 export const storeHolds = (store: string, kind: string) => (Object.hasOwn(holdsOf(store), kind) ? holdsOf(store)[kind] : 0);
+
+/** What stands where, and what chapter it is: what a house has room for goes by both. */
+export type Housed = { placed: ReadonlyMap<string, Placed>; chapterNow?: Chapter };
+/** The chests of the house that a chest is in, itself among them; undefined: it is in none. What is kept over a shop, or in the town's chest, is in no house. */
+function houseOf(placed: Housed['placed'], store: string): string[] | undefined {
+  const area = placed.get(store)?.area;
+  return area !== undefined && placed.get(area)?.kind === 'house' ? [...placed.values()].filter((p) => p.area === area && isStore(p.kind) && !p.site).map((p) => p.id) : undefined;
+}
+/** A store, and those that share its room for food: what is in them is to be read with it. */
+export const withHouse = (placed: Housed['placed'], store: string): string[] => houseOf(placed, store) ?? [store];
+/** How many of a kind a store holds where it stands: of food, and what it is made of, a house holds one stack of each in all its chests (town-0jt.7), from the first chapter in which what people eat counts. */
+export const holdsThere = ({ placed, chapterNow }: Housed, store: string, kind: string) =>
+  isNourishing(kind) && chapterNow && hasNutrition(chapterNow) && houseOf(placed, store) ? Math.min(storeHolds(store, kind), stackLimit(kind)) : storeHolds(store, kind);
+/** How many more of a kind a character can put into a store; `itemsOf`: what they have in one, where that is not as it is saved. */
+export const storeRoom = (at: Housed & { stores: Stores }, store: string, character: string | undefined, kind: string, itemsOf = (s: string) => allStored(at.stores, s, character)) =>
+  Math.max(0, holdsThere(at, store, kind) - (holdsThere(at, store, kind) === storeHolds(store, kind) ? [store] : withHouse(at.placed, store)).reduce((sum, s) => sum + countOf(itemsOf(s), kind), 0));
 
 // What one character (`characters` id, a player's `human`) has in one store. `spoiled`: what has
 // gone since they were last told, at the store.
@@ -112,23 +130,23 @@ export const STORED_KINDS = Object.keys(STACK_KINDS).filter((kind) => Object.key
 export type StoredView = Shown & { holds?: number };
 /** What a CLI from before houses, which says "3 of 75", is told that a store without limit holds. */
 const AS_GOOD_AS_ALL = 1_000_000;
-function holdsTold(store: string, kind: string, contract: string | undefined): { holds?: number } {
-  const holds = storeHolds(store, kind);
+function holdsTold(store: string, kind: string, contract: string | undefined, at?: Housed): { holds?: number } {
+  const holds = at ? holdsThere(at, store, kind) : storeHolds(store, kind);
   return Number.isFinite(holds) ? { holds } : knows(contract, HOMES_CONTRACT) ? {} : { holds: AS_GOOD_AS_ALL };
 }
-export function storedView(stores: Stores, store: string, character: string | undefined, kind: string, contract: string | undefined): StoredView {
+export function storedView(stores: Stores, store: string, character: string | undefined, kind: string, contract: string | undefined, at?: Housed): StoredView {
   const item = storedIn(stores, store, character, kind);
   const { freshness: looks, ...goods } = shown(item ?? { kind, count: 0 }, contract);
   if (item && isOneThing(kind)) {
     // `wear` is of the one that comes out first; how many of them are worn is in the words.
     const each = allStored(stores, store, character).filter((i) => i.kind === kind);
-    return { ...goods, count: countOf(each, kind), ...(goods.told ? { told: eachTold(each) } : {}), ...holdsTold(store, kind, contract) };
+    return { ...goods, count: countOf(each, kind), ...(goods.told ? { told: eachTold(each) } : {}), ...holdsTold(store, kind, contract, at) };
   }
-  return { ...goods, ...holdsTold(store, kind, contract), ...(item && looks ? { freshness: looks } : {}) };
+  return { ...goods, ...holdsTold(store, kind, contract, at), ...(item && looks ? { freshness: looks } : {}) };
 }
 /** Of every kind it holds, those there are none of too; of one without limit, only what is there, but to a CLI from before houses. */
-export const storeView = (stores: Stores, store: string, character: string | undefined, contract: string | undefined) =>
-  Object.keys(holdsOf(store)).map((kind) => storedView(stores, store, character, kind, contract)).filter(({ count, holds }) => count > 0 || holds !== undefined);
+export const storeView = (stores: Stores, store: string, character: string | undefined, contract: string | undefined, at?: Housed) =>
+  Object.keys(holdsOf(store)).map((kind) => storedView(stores, store, character, kind, contract, at)).filter(({ kind, count }) => count > 0 || holdsTold(store, kind, contract).holds !== undefined);
 
 /** Game time passes in every store as in a room; what has spoiled is gone, and noted for its character. */
 export function tickStores(stores: Stores, dt: number) {
@@ -176,13 +194,15 @@ export type DepositPlan =
   // carried; it is full of that.
   | { ok: false; reason: 'noStore' | 'empty' }
   | { ok: false; reason: 'tooMany'; holding: Carrying }
-  | { ok: false; reason: 'wrongKind' | 'full'; holding: Carrying; store: string };
+  | { ok: false; reason: 'wrongKind'; holding: Carrying; store: string }
+  // `holds`: as much as it holds; `house`: all the chests of its house together.
+  | { ok: false; reason: 'full'; holding: Carrying; store: string; holds: number; house?: true };
 
 /**
  * What putting all that is carried, or `count` of it, into a character's own store would do. `inReach`: the
- * stores within their reach, nearest first; the first with room for it is meant.
+ * stores within their reach, nearest first; the first with room for it is meant. `at`: where they stand.
  */
-export function planDeposit(inReach: string[], stores: Stores, who: Actor, count?: number): DepositPlan {
+export function planDeposit(inReach: string[], stores: Stores, who: Actor, count?: number, at: Housed = { placed: new Map() }): DepositPlan {
   if (!who.human || !inReach.length) return { ok: false, reason: 'noStore' };
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
@@ -190,9 +210,9 @@ export function planDeposit(inReach: string[], stores: Stores, who: Actor, count
   const takes = inReach.filter((s) => storeHolds(s, kind) > 0);
   if (!takes.length) return { ok: false, reason: 'wrongKind', holding, store: inReach[0] };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
-  const room = (s: string) => storeHolds(s, kind) - countStored(stores, s, who.human, kind);
+  const room = (s: string) => storeRoom({ ...at, stores }, s, who.human, kind);
   const store = takes.find((s) => room(s) > 0);
-  if (!store) return { ok: false, reason: 'full', holding, store: takes[0] };
+  if (!store) return { ok: false, reason: 'full', holding, store: takes[0], holds: holdsThere(at, takes[0], kind), ...(holdsThere(at, takes[0], kind) < storeHolds(takes[0], kind) ? { house: true as const } : {}) };
   const offered = count ?? holding.count;
   const put = Math.min(offered, room(store));
   const kept = holding.count - put;
@@ -242,12 +262,12 @@ export function applyWithdraw(stores: Stores, who: Actor, plan: WithdrawPlan & {
 export const storeCommands = {
   deposit: answeredAtOnce({
     args: { playerId: v.string(), store: v.string(), count: v.optional(v.number()) },
-    stores: (_, { store }) => [store],
+    stores: ({ world }, { store }) => withHouse(world.placed, store),
     plan: (town, { playerId, store, count }) => {
       const hands = handsOf(town, playerId);
       if (!hands.ok) return hands;
       const near = storesInReach(town.things, town.world.placed, hands.who).filter((s) => s === store);
-      return planDeposit(near, town.world.stores, hands.who, count);
+      return planDeposit(near, town.world.stores, hands.who, count, town.world);
     },
     apply: ({ world, playerOf }, { playerId }, plan) => {
       applyDeposit(world.stores, playerOf(playerId)!, plan);

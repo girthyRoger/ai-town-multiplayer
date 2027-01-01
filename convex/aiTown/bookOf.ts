@@ -5,6 +5,7 @@
 import { SMITHY_CONTRACT, knows } from '../contract';
 import { TITLES, hasBought } from './books';
 import { BUILDS, WORKBENCH, isBuild } from './builds';
+import { CURES, PICKLING_BARREL, SALTING_BARREL } from './curing';
 import { OVEN, burnsLogs, worksAs } from './fires';
 import { isFurniture } from './furniture';
 import { aThing, capital, listNames } from './names';
@@ -12,7 +13,7 @@ import { TABLE } from './furniture';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
-import { BERRIES, RAW_FISH, WATER, WOOD, isOneThing, some, told } from './stacks';
+import { BERRIES, PICKLED_CABBAGE, RAW_FISH, SALT, SALTED_FISH, WATER, WOOD, isOneThing, some, told } from './stacks';
 import { isShelter } from './shelter';
 import { TOOLS } from './tools';
 import type { WorkKind } from './works';
@@ -29,7 +30,7 @@ const WORK: Record<WorkKind, BookId> = {
 };
 /** The goods that are neither made by a recipe, nor a crop, nor left of a tool. */
 const otherGoods = (): Record<string, BookId> => ({
-  flour: 'baking', [WATER]: 'farming', [RAW_FISH]: 'fishing', [BERRIES]: 'cooking', [WOOD]: 'woodcutting', 'copper ore': 'mining', 'iron ore': 'mining',
+  flour: 'baking', [WATER]: 'farming', [RAW_FISH]: 'fishing', [BERRIES]: 'cooking', [SALT]: 'cooking', [SALTED_FISH]: 'fishing', [PICKLED_CABBAGE]: 'cooking', [WOOD]: 'woodcutting', 'copper ore': 'mining', 'iron ore': 'mining',
 });
 const isScrap = (kind: string) => Object.values(TOOLS).some(({ scrap }) => scrap?.kind === kind);
 
@@ -44,9 +45,11 @@ export const BOOK_OF = {
   works: (work: string): BookId | undefined => WORK[work as WorkKind],
   crops: (): BookId => 'farming',
   foods: (food: string): BookId => RECIPES[food]?.book ?? 'cooking',
+  // What salt keeps is told by whoever brings it in: fish by the fisher's book.
+  cures: (makes: string): BookId => (CURES[makes].at === SALTING_BARREL ? 'fishing' : 'cooking'),
   fires: (fire: string): BookId => (fire === OVEN ? 'baking' : burnsLogs(fire) ? 'cooking' : 'smithing'),
   // What a thing holds is told with what is made there, or eaten there.
-  containers: (container: string): BookId | undefined => container === TABLE ? 'cooking' : Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
+  containers: (container: string): BookId | undefined => container === TABLE || container === PICKLING_BARREL ? 'cooking' : container === SALTING_BARREL ? 'fishing' : Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
   // How many of them the arms carry, how long they keep, and what the town's stand pays.
   goods: (kind: string): BookId | undefined => RECIPES[kind]?.book ?? (Object.hasOwn(CROPS, kind) ? 'farming' : isScrap(kind) ? 'smithing' : otherGoods()[kind]),
   stores: (): BookId => 'building',

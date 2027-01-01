@@ -13,6 +13,7 @@
 // The planning functions are pure (plain data in, plain data out) so they can be
 // unit tested without Convex.
 
+import { bedOf } from './rest';
 import { v } from 'convex/values';
 import { Point } from '../util/types';
 import { Path } from '../util/types';
@@ -339,7 +340,7 @@ export function clearBlocked(game: Game, now: number): RefreshPlan {
   const map = game.worldMap;
   // A sleeper in a bed lies on the bed's cell, which is blocked like any furniture: they stay. So
   // does someone on a chair.
-  const players = [...game.world.players.values()].filter((p) => !p.sleep?.thingId && !p.seat);
+  const players = [...game.world.players.values()].filter((p) => !bedOf(p) && !p.seat);
   const plan = planMapRefresh(map, players, now);
   for (const { playerId, to } of plan.relocations) {
     const player = game.world.players.get(playerId as any)!;

@@ -9,6 +9,7 @@
 // start a conversation or leave. A bare bush regrows all its berries REGROW_MS after it went bare.
 // One player eats at a bush at a time.
 
+import { bedOf } from './rest';
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Actor } from './actor';
@@ -17,6 +18,7 @@ import type { Town } from './command';
 import type { Merchant, TreatOffer } from './merchant';
 import { MERCHANT, MERCHANT_HORSE } from './merchantPlace';
 import { aThing, capital } from './names';
+import { carriesTo } from './nutrients';
 import { RUN_DOWN_HOUSE } from './publicHouse';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, SWAP_CONTRACT, knows } from '../contract';
@@ -73,7 +75,7 @@ export const BERRY_BUSH = 'berry bush';
 // player through it, into a building's room or back out to its doorstep.
 export const BED = 'bed';
 /** All that is slept in, the most restful first (rest.ts). */
-const BEDS = [...Object.keys(FURNITURE).filter(isBed), LEAN_TO, STRAW_BED];
+export const BEDS = [...Object.keys(FURNITURE).filter(isBed), LEAN_TO, STRAW_BED];
 export const DOOR = 'door';
 // Between the two floors of a building (town-1cf.1): beside them, `stairs` takes the player up or down.
 export const STAIRS = 'stairs';
@@ -182,6 +184,8 @@ export const thingState = v.object({
   flour: v.optional(v.number()),
   // Goods of any other kind in an oven or a fire pit (town-eno.9); `age`: as on a stack (stacks.ts).
   holds: v.optional(v.array(v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()) }))),
+  // What is in salt there (curing.ts), what went in first first.
+  curing: v.optional(v.array(v.object({ makes: v.string(), count: v.number(), left: v.number() }))),
   // A fire (fires.ts): the game time for which all the wood in it lasts; absent: it is out.
   burnsFor: v.optional(v.number()),
   // Game time left until a felled tree is a tree again (trees.ts); absent: it stands.
@@ -239,7 +243,7 @@ type Sleepers = Pick<Town, 'world' | 'players'> & { readonly things: ThingDef[] 
  */
 export function bedFor({ things, world, players }: Sleepers, who: Actor & { id: string }, at?: string): { bed?: ThingDef; why?: 'none' | 'taken' } {
   const beds = at === undefined ? things : things.filter((t) => t.id === at);
-  const sleptIn = new Set([...players()].flatMap((p) => (p.id !== who.id && p.sleep?.thingId) || []));
+  const sleptIn = new Set([...players()].flatMap((p) => (p.id !== who.id && bedOf(p)) || []));
   for (const kind of BEDS) {
     const bed = thingWithinReach(beds, kind, who, (t) => sleptIn.has(t.id) || !canBeSleptIn(world.placed, t) || !maySleepIn(world, t, who));
     if (bed) return { bed };
@@ -505,6 +509,7 @@ export function thingsInView(opts: {
         state: 'on the ground',
         count: stack.count,
         ...toldTo(opts.contract, stack),
+        ...carriesTo(opts.contract, stack.kind),
         ...(looks ? { freshness: looks } : {}),
         ...(isTool(stack.kind) ? { text: toolDoes(stack.kind) } : {}),
         actions: [...(canGrab ? ['grab'] : []), ...(canSwap ? waysToEquip(viewer, stack.kind, { arms: false, near: [], stores: new Map(), stacks: [stack] }) : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
@@ -542,7 +547,7 @@ export function thingsInView(opts: {
       own = { actions: [] };
     } else if (isBuyer(thing.kind)) {
       own = {
-        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)).map((b) => ({ ...b, ...toldTo(opts.contract, { kind: b.kind, count: b.wants }) })) } : {}),
+        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)).map((b) => ({ ...b, ...toldTo(opts.contract, { kind: b.kind, count: b.wants }), ...carriesTo(opts.contract, b.kind) })) } : {}),
         actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
       };
     } else if (isStore(thing.kind)) {

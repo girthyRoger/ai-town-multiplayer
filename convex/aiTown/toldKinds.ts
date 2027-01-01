@@ -1,11 +1,12 @@
 // From which contract a kind of thing is told, for those that did not come with things themselves. What an older CLI has no
 // word for it is told nothing of, or, where it knows something that does the same for it, that it is one of those. What
 // is sat at, buys, stores or can be read has its contract in the table of its own, and goods in theirs (stacks.ts).
-import { FIRE_CONTRACT, FISHING_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, SHELTER_CONTRACT, STAIRS_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows, BETTER_FURNITURE_CONTRACT } from '../contract';
+import { FIRE_CONTRACT, FISHING_CONTRACT, FURNITURE_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, NUTRITION_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, SHELTER_CONTRACT, STAIRS_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows, BETTER_FURNITURE_CONTRACT } from '../contract';
 import { READABLES, isReadable } from './board';
 import { BUILDING_SITE, LEAN_TO, STRAW_BED, WORKBENCH } from './builds';
 import { BUYERS, isBuyer } from './buyers';
 import { WINDMILL } from './crafting';
+import { PICKLING_BARREL, SALTING_BARREL } from './curing';
 import { FIRE_PIT, STOVE } from './fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import { isFurniture, newPieces, isBed, isBetter, isChest } from './furniture';
@@ -31,6 +32,8 @@ export const TOLD: Record<string, { since: string; before?: string }> = {
   [STUMP]: { since: WOOD_CONTRACT },
   [FIRE_PIT]: { since: FIRE_CONTRACT },
   [WORKBENCH]: { since: TOOLS_CONTRACT },
+  [SALTING_BARREL]: { since: NUTRITION_CONTRACT },
+  [PICKLING_BARREL]: { since: NUTRITION_CONTRACT },
   [BUILDING_SITE]: { since: TOOLS_CONTRACT },
   [STOVE]: { since: NEW_TOWN_CONTRACT, before: FIRE_PIT },
   [TOWN_MAP]: { since: NEW_TOWN_CONTRACT },

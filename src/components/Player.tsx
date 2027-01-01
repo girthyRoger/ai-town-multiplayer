@@ -118,13 +118,16 @@ export const Player = ({
   const { x, y } = player.position;
   const arrived = historicalLocation.speed === 0 && Math.hypot(historicalLocation.x - x, historicalLocation.y - y) < 0.5;
   const sleep = arrived ? player.sleep : undefined;
+  // Laid in a bed after they collapsed (convex/aiTown/lifting.ts): they lie in it as a sleeper does, with no z's.
+  const laidIn = player.collapsed?.bed;
+  const liesIn = sleep?.thingId ?? laidIn?.thingId;
   const seat = arrived ? player.seat : undefined;
   const asleep = !!sleep;
   const showCloud = !asleep && !player.collapsed && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
   // Asleep in a bed (town-4rn.4): the pack's sleep pose, placed from the bed's top cell (its
   // pillow end), whatever cell of the bed the server keeps the sleeper on.
-  const bed = sleep?.thingId ? game.worldMap.things.find((t) => t.id === sleep.thingId) : undefined;
+  const bed = liesIn ? game.worldMap.things.find((t) => t.id === liesIn) : undefined;
   // On straw, in a lean-to or none (town-4rn.19): lying across it, over both of its cells.
   const straw = bed && isShelter(bed.kind) ? bed.cells[0] : undefined;
   const bedAt = bed
@@ -150,11 +153,11 @@ export const Player = ({
         isThinking={isThinking && !showCloud && !asleep}
         isSpeaking={isSpeaking && !showCloud && !asleep}
         hunger={showCloud ? cloud : undefined}
-        lies={hunger === 'fainted' || !!player.collapsed}
+        lies={hunger === 'fainted' || (!!player.collapsed && !(bed && !straw))}
         carried={!!carrier}
         lifting={player.lifting !== undefined}
-        asleep={asleep ? (bed && !straw ? 'bed' : 'ground') : undefined}
-        hidesZs={bed?.kind === LEAN_TO}
+        asleep={bed && !straw ? 'bed' : asleep ? 'ground' : undefined}
+        hidesZs={bed?.kind === LEAN_TO || !!laidIn}
         tapOn={bed?.kind === LEAN_TO ? IN_LEAN_TO : undefined}
         carrying={player.carrying}
         working={working}

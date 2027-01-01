@@ -18,8 +18,8 @@ function table(carrying: object, more: object = {}) {
 
 test('every food made is eaten, and a food is goods', () => {
   const made = Object.keys(FOODS).filter((food) => !isTreat(food));
-  expect(made.sort()).toEqual([...Object.keys(RECIPES).filter((made) => ['cooking', 'baking'].includes(RECIPES[made].book)), 'berries'].sort());
-  expect(made.every((food) => STACK_KINDS[food].keepsMs)).toBe(true);
+  expect(made.sort()).toEqual([...Object.keys(RECIPES).filter((made) => ['cooking', 'baking'].includes(RECIPES[made].book)), 'berries', 'pickled cabbage'].sort());
+  expect(made.filter((food) => !STACK_KINDS[food].keepsMs)).toEqual(['pickled cabbage']);
 });
 
 test('the visiting merchant\'s candies fill nothing and never spoil: one is eaten by who is full, too (town-3fb.20)', () => {
@@ -45,9 +45,11 @@ test.each([
   ['baked potato', 5],
   ['pumpkin soup', 10],
   ['fish tacos', 10],
-  ['fish stew', 15],
-  ['blueberry muffin', 15],
-  ['pumpkin pie', 20],
+  ['fish stew', 10],
+  ['blueberry muffin', 10],
+  ['pumpkin pie', 10],
+  ['bean hotpot', 10],
+  ['pickled cabbage', 5],
 ])('town-eno.9, criterion 9: %s is a whole meal, and its feeling lasts one town day', (food, strength) => {
   const t = table({ kind: food, count: 2 });
   expect(t.eat(food)).toBe('done');
@@ -66,7 +68,7 @@ test('criterion 9: the feelings of different foods add up', () => {
     t.eat(kind);
     t.pass(5_000);
   }
-  expect(moodValue(t.p('p:1').mood!)).toBe(35);
+  expect(moodValue(t.p('p:1').mood!)).toBe(20);
 });
 
 test('criterion 5: berries carried are half of half a meal each, and leave no feeling', () => {
@@ -75,7 +77,7 @@ test('criterion 5: berries carried are half of half a meal each, and leave no fe
   t.pass(5_000);
   expect([t.p('p:1').hunger?.value, t.p('p:1').carrying?.count, t.p('p:1').mood?.feelings]).toEqual([expect.closeTo(45, 0), 2, []]);
   expect(t.events('ateFood', 'foodEaten').map((e) => e.data)).toMatchObject([
-    { kind: 'ateFood', food: 'berries', reason: 'full', state: 'hungry' },
     { kind: 'foodEaten', what: 'berries', count: 1 },
+    { kind: 'ateFood', food: 'berries', reason: 'full', state: 'hungry' },
   ]);
 });

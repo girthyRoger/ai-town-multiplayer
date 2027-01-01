@@ -15,6 +15,7 @@ import type { Debt, DebtNews } from './debt';
 import type { EventData } from './eventLog';
 import type { Game } from './game';
 import type { DeathHappened } from './dying';
+import type { FeedHappened } from './feeding';
 import type { LiftHappened } from './lifting';
 import { parseGameId } from './ids';
 import { playerName } from './names';
@@ -22,6 +23,8 @@ import { FLUTE_HEARD, MerchantHappened } from './merchant';
 import type { TreatHappened } from './merchantCommands';
 import type { MerchantTold } from './merchantWords';
 import { POT_OF_TEA, WRAPPED_GIFT } from './treats';
+import { areaName } from './areas';
+import { usePlaced } from './upkeep';
 import type { NotDone } from './refusals';
 import type { Refunded } from './refunds';
 import { SEATING_KINDS } from './seating';
@@ -44,7 +47,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = MerchantHappened | TreatHappened | JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | DeathHappened | LiftHappened | WitheredHappened | NotDoneHappened | PutAway;
+export type Happened = MerchantHappened | TreatHappened | JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | DeathHappened | LiftHappened | FeedHappened | WitheredHappened | NotDoneHappened | PutAway;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -159,6 +162,13 @@ function tellMerchant(game: Game, told: MerchantTold) {
   if (all.length) game.recordEvent({ kind: 'merchant', ...told }, all);
 }
 const calledIn = (game: Game, ids: string[]) => ids.map((id) => playerName(game.playerDescriptions, id));
+
+/** Someone did something for one who had collapsed: both are lifted by it. */
+function lookedAfter(game: Game, by: string, playerId: string) {
+  const nameOf = (id: string) => playerName(game.playerDescriptions, id);
+  playerOf(game, playerId)?.lookedAfterBy(nameOf(by));
+  playerOf(game, by)?.lookedAfter(nameOf(playerId));
+}
 
 // The type checker asks for a row here for every kind.
 const FOLLOWS: Follows = {
@@ -334,11 +344,23 @@ const FOLLOWS: Follows = {
     playerOf(game, playerId)?.endTalks(game, now, by);
     game.recordEvent({ kind: 'lifted', playerId, by, what: 'lifted' }, [playerId]);
   },
-  laidDown: (game, { by, playerId }) => {
-    game.recordEvent({ kind: 'lifted', playerId, by, what: 'laidDown' }, [playerId]);
+  // Laid in a bed, or brought indoors, they were helped: that lifts both.
+  laidDown: (game, { by, playerId, bed }) => {
+    const them = playerOf(game, playerId);
+    const where = them?.inside === undefined ? undefined : areaName(game.worldMap.areas, them.inside);
+    game.recordEvent({ kind: 'lifted', playerId, by, what: 'laidDown', ...(bed ? { bed: bed.kind } : {}), ...(where ? { where } : {}) }, [playerId]);
+    if (bed) usePlaced(game.world, bed.id);
+    if (bed || where) lookedAfter(game, by, playerId);
+  },
+  // Who is fed is told, and nobody else: who fed them was answered.
+  fed: (game, { by, playerId, food, own }) => {
+    const them = playerOf(game, playerId);
+    if (!them) return;
+    game.recordEvent({ kind: 'fed', playerId, by, food, ...(own ? { own } : {}), ...them.mealDone(game, food) }, [playerId]);
+    lookedAfter(game, by, playerId);
   },
   merchantComing: (game) => tellMerchant(game, { what: 'coming' }),
-  merchantSelling: (game, { at }) => tellMerchant(game, { what: 'selling', spot: at }),
+  merchantSelling: (game, { at, also }) => tellMerchant(game, { what: 'selling', spot: at, ...(also ? { also } : {}) }),
   merchantNight: (game, { at }) => tellMerchant(game, { what: 'night', spot: at }),
   merchantPlays: (game, { at }) => {
     for (const viewer of game.world.players.values()) {

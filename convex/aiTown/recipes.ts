@@ -23,7 +23,8 @@ import type { CraftEndReason, Crafting, Making, Raw } from './crafting';
 import { burnsLogs, isLit, stoke, worksAs } from './fires';
 import { lying } from './putBy';
 import { FIRST_MADE, RECIPES, Recipe, outOfArms } from './recipeTable';
-import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } from './stacks';
+import { armsHold } from './body';
+import { Carrying, Stack, WATER, settle, stackKindOf, together } from './stacks';
 import { handSpeed } from './practice';
 import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { ThingDef, ThingState } from './things';
@@ -68,8 +69,8 @@ const speedAt = ({ doing, needs }: Recipe, who: Actor) => handSpeed(who, doing, 
 const isOut = (states: States, thing: Pick<ThingDef, 'id' | 'kind'>) => burnsLogs(thing.kind) && !isLit(states, thing);
 
 /** Why the arms can't take another. A tool that finds no place on the belt or in them goes on the ground (town-p59.8). */
-const noRoom = (makes: string, carrying: Carrying | undefined) =>
-  !carrying || isTool(makes) ? undefined : carrying.kind !== makes ? ('otherKind' as const) : carrying.count + (RECIPES[makes].gives ?? 1) > stackLimit(makes) ? ('full' as const) : undefined;
+const noRoom = (makes: string, { carrying, ...who }: Pick<Actor, 'carrying' | 'body'>) =>
+  !carrying || isTool(makes) ? undefined : carrying.kind !== makes ? ('otherKind' as const) : carrying.count + (RECIPES[makes].gives ?? 1) > armsHold(who, makes) ? ('full' as const) : undefined;
 
 /** What is in reach in its place: the kind of thing at which other foods are made, of the same work, and whether they hold what would be made of. */
 type Other = { kind: string; holds: boolean };
@@ -130,7 +131,7 @@ export function planMake(makes: string, things: ThingDef[], states: States, who:
     const used = isTool(makes) ? each * Math.min(count, Math.floor(carrying.count / each)) : carrying.count;
     return { ok: true, makes, thing, raw: { ...(kind === what ? {} : { kind }), count: used, ...(age === undefined ? {} : { age }) } };
   }
-  const problem = noRoom(makes, carrying);
+  const problem = noRoom(makes, who);
   return problem ? { ok: false, reason: problem, holding: carrying! } : { ok: true, makes, thing };
 }
 
@@ -199,7 +200,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
   const { gives = 1 } = recipe;
   for (let time = dt; ; ) {
     if ((fromArms && (work.raw?.count ?? 0) < each) || (work.count !== undefined && work.done >= work.count)) return 'done';
-    const problem = noRoom(makes, who.carrying);
+    const problem = noRoom(makes, who);
     if (problem) return problem === 'full' ? 'armsFull' : problem;
     if (thing && wornOutAt(states, thing)) return 'wornOut';
     if (thing && isOut(states, thing)) return 'fireOut';
@@ -243,7 +244,7 @@ export function offTheFire({ stacks, canLie }: Ground, who: Actor, work: Actor['
   if (!isMaking(work) || !work.raw) return undefined;
   const { kind = outOfArms(RECIPES[madeBy(work)])[0], ...raw } = work.raw;
   const { carrying } = who;
-  const free = carrying && carrying.kind !== kind ? 0 : stackLimit(kind) - (carrying?.count ?? 0);
+  const free = carrying && carrying.kind !== kind ? 0 : armsHold(who, kind) - (carrying?.count ?? 0);
   const held = Math.min(raw.count, free);
   if (held > 0) who.carrying = together(kind, carrying, { ...raw, count: held });
   const before = lying(stacks.values(), kind);

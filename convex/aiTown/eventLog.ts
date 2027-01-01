@@ -27,8 +27,10 @@ import { fadingCount, hasMemoriesOf, hasOpenCommitmentOf, readTownClock } from '
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { CAME_ROUND_TEXT, COLLAPSED_TEXT, Changed, HealthState, conditionText, healthText, isWorse } from './body';
+import { CAME_ROUND_TEXT, Changed, CollapseCause, collapsedText, HealthState, conditionText, healthText, isWorse } from './body';
 import { diedText } from './dying';
+import { wasFedText } from './feeding';
+import { layText } from './lifting';
 import { BODY_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT, PLANS_CONTRACT } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
@@ -127,7 +129,7 @@ export type LogData =
   // A thing's fee paid for the day (town-0jt.3); `thing`: its kind; `to`: the character whose it is, if not the town's (town-r1r.4).
   | (Doer & { kind: 'rented'; thing: string; coins: number; to?: string })
   // One of the visiting merchant's treats bought (town-3fb.18); one shared, and with which characters; and what was left of each as they set off.
-  | (Doer & { kind: 'treatBought'; what: string; coins: number })
+  | (Doer & { kind: 'treatBought'; what: string; coins: number; /** Absent: one. */ count?: number })
   | (Doer & { kind: 'treatShared'; what: string; with: string[] })
   | { kind: 'merchantLeft'; wares: Array<{ what: string; price: number; brought: number; left: number }> }
   // A book bought, and one read (town-0jt.2).
@@ -270,10 +272,13 @@ export type EventData =
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
   // What their body suffers from began, is at another stage, or is gone; they collapsed, and came round (body.ts); someone in view did; and someone
   // picked them up, or put them down (lifting.ts).
-  | ({ kind: 'condition'; playerId: string } & Changed)
-  | { kind: 'collapsed' | 'cameRound'; playerId: string }
+  | ({ kind: 'condition'; playerId: string; mood?: FeelingKind } & Changed)
+  | { kind: 'collapsed'; playerId: string; /** Absent: from before it was kept. */ of?: CollapseCause }
+  | { kind: 'cameRound'; playerId: string; mood?: FeelingKind }
   | { kind: 'collapseSeen'; viewer: string; other: string; what: 'collapsed' | 'cameRound'; direction: string | null; cells: number; spot?: Point }
-  | { kind: 'lifted'; playerId: string; by: string; what: 'lifted' | 'laidDown' }
+  | { kind: 'lifted'; playerId: string; by: string; what: 'lifted' | 'laidDown'; /** Laid in one of this kind. */ bed?: string; /** In this building. */ where?: string }
+  // Someone fed them while they had collapsed (feeding.ts); `own`: of what they carry themselves.
+  | { kind: 'fed'; playerId: string; by: string; food: string; own?: true; state: string; mood?: FeelingKind; worn?: Worn; under?: true }
   // `belt`: the tools that were on their belt, by kind, which lie there too (town-p59.6).
   | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean; /** What they are used to still (town-eno.20). */ used?: UsedTo; /** What of; absent: hunger. */ of?: Cause; /** They are out of the town until the next chapter. */ gone?: true }
   | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number; spot?: Point }
@@ -766,7 +771,7 @@ const SINCE_HIRING = ['allowed', 'job', 'putAway'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown', 'warmth', 'winterNews', 'condition', 'collapsed', 'cameRound', 'collapseSeen', 'lifted'];
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown', 'warmth', 'winterNews', 'condition', 'collapsed', 'cameRound', 'collapseSeen', 'lifted', 'fed'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -1181,13 +1186,13 @@ export function tellEvent(
         text: data.state === 'exhausted' ? `You are exhausted: sleep soon (town sleep), or you will ${knows(tell.contract, HEALTH_CONTRACT) ? 'collapse' : 'fall asleep'} where you stand.` : 'You are tired. Sleeping restores you: town sleep.',
       };
     case 'condition': {
-      const { kind: _, playerId: __, ...change } = data;
-      return { ...base, ...change, text: conditionText(data) };
+      const { kind: _, playerId: __, mood, ...change } = data;
+      return { ...base, ...change, ...withMood(conditionText(data), mood) };
     }
     case 'collapsed':
-      return { ...base, text: COLLAPSED_TEXT };
+      return { ...base, ...(data.of ? { of: data.of } : {}), text: collapsedText(data.of) };
     case 'cameRound':
-      return { ...base, text: CAME_ROUND_TEXT };
+      return { ...base, ...withMood(CAME_ROUND_TEXT, data.mood) };
     case 'collapseSeen': {
       const who = named(data.other);
       const where = placed(data) ? `at ${cellText(data.spot)}` : whereIs(awayFrom(data));
@@ -1195,7 +1200,13 @@ export function tellEvent(
     }
     case 'lifted': {
       const by = named(data.by);
-      return { ...base, by, what: data.what, text: data.what === 'lifted' ? `${by.name} picked you up, and is carrying you.` : `${by.name} put you down.` };
+      return { ...base, by, what: data.what, ...(data.bed ? { bed: data.bed } : {}), ...(data.where ? { where: data.where } : {}), text: data.what === 'lifted' ? `${by.name} picked you up, and is carrying you.` : layText(by.name, data) };
+    }
+    case 'fed': {
+      const [by, { food, own, state, mood, worn, under }] = [named(data.by), data];
+      const text = wasFedText(by.name, food, state, own);
+      const more = [worn && wornText(food, worn), under && UNDER_TEXT].filter(Boolean);
+      return { ...base, by, food, state, ...(more.length ? { text: [text, ...more].join(' ') } : withMood(text, mood)) };
     }
     case 'health':
       return { ...base, state: data.state, was: data.was, text: healthText(data.state, data.was) };

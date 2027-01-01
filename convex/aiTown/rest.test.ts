@@ -221,7 +221,7 @@ describe('tiredness goes with the day (town-4rn.15, town-4rn.16)', () => {
   });
 
   test('who may go to sleep: the tired anywhere, the half rested only in a bed, the well rested not at all (town-4rn.17)', () => {
-    const may = (value: number, level: 0 | 1 = 0) => [maySleep({ value, level }, 'ground'), maySleep({ value, level }, 'bed')];
+    const may = (value: number, level: 0 | 1 = 0) => [maySleep({ value, level }, 'ground', undefined), maySleep({ value, level }, 'bed', undefined)];
     expect(may(55, 1)).toEqual([true, true]);
     expect(may(SLEEP_SPOTS.ground.fillTo)).toEqual([false, true]);
     expect(may(61)).toEqual([false, false]);

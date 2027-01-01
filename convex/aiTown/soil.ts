@@ -45,6 +45,8 @@ export type CropDef = {
   /** How many a cell gives, by how many cells of its field touch it side by side (0 to 4). */
   yields: (touching: number) => number;
 };
+/** The more of its field is round a cell, the more it gives: 1 to 3. */
+const besideEachOther = (touching: number) => (touching >= 4 ? 3 : touching >= 2 ? 2 : 1);
 // Every crop. A new crop is a row here; it is reaped as a stack of the same kind, so what fits in
 // the arms is its row in STACK_KINDS.
 export const CROPS: Record<string, CropDef> = {
@@ -61,7 +63,7 @@ export const CROPS: Record<string, CropDef> = {
       { word: 'turning gold', from: 0.85 },
       { word: 'ripe', from: 1 },
     ],
-    yields: (touching) => (touching >= 4 ? 3 : touching >= 2 ? 2 : 1),
+    yields: besideEachOther,
   },
   // Quick, and in little need of water (town-eno.9).
   potato: {
@@ -93,6 +95,36 @@ export const CROPS: Record<string, CropDef> = {
       { word: 'ripe', from: 1 },
     ],
     yields: () => 5,
+  },
+  // As wheat in all that it takes and gives (town-0jt.7). A trial number each.
+  beans: {
+    names: ['beans', 'bean'],
+    ripensMs: 7 * DAY_MS,
+    waterLastsMs: 2 * DAY_MS,
+    withersMs: 7 * DAY_MS,
+    stages: [
+      { word: 'sown', from: 0 },
+      { word: 'sprouting', from: 0.1 },
+      { word: 'growing', from: 0.35 },
+      { word: 'bushy', from: 0.6 },
+      { word: 'in flower', from: 0.85 },
+      { word: 'ripe', from: 1 },
+    ],
+    yields: besideEachOther,
+  },
+  cabbage: {
+    names: ['cabbage', 'cabbages'],
+    ripensMs: 6 * DAY_MS,
+    waterLastsMs: 2 * DAY_MS,
+    withersMs: 7 * DAY_MS,
+    stages: [
+      { word: 'sown', from: 0 },
+      { word: 'sprouting', from: 0.1 },
+      { word: 'growing', from: 0.35 },
+      { word: 'bushy', from: 0.7 },
+      { word: 'ripe', from: 1 },
+    ],
+    yields: () => 2,
   },
 };
 

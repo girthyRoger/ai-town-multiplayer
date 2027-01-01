@@ -53,7 +53,7 @@ test('it goes up in stages, by quarters', () => {
 test('every kind is known by each of its names; only buildings are confirmed', () => {
   for (const [kind, { names }] of Object.entries(BUILDS)) for (const name of names) expect(buildCalled(` The ${name.toUpperCase()}`)).toBe(kind);
   expect(buildCalled('castle')).toBeUndefined();
-  expect(Object.keys(BUILDS).filter((kind) => !isConfirmed(kind))).toEqual(['fire pit', 'workbench', 'straw bed', 'lean-to']);
+  expect(Object.keys(BUILDS).filter((kind) => !isConfirmed(kind))).toEqual(['fire pit', 'workbench', 'straw bed', 'lean-to', 'salting barrel', 'pickling barrel']);
 });
 
 test('what lapses here: any site, and a campfire; not a building or a workbench that stands', () => {

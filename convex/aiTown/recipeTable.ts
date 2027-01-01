@@ -4,7 +4,7 @@
 import { FIRE_PIT, OVEN, STOVE, worksAs } from './fires';
 import { WORKBENCH } from './builds';
 import { ANVIL, FURNACE, SAW_BENCH } from './fittings';
-import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, GUTTED_FISH, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, WATER, WOOD } from './stacks';
+import { BAKED_POTATO, BEANS, BEAN_HOTPOT, CABBAGE, SALT, SALTED_FISH, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, GUTTED_FISH, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, WATER, WOOD } from './stacks';
 import { Job, TOOLS, Tier } from './tools';
 import type { Make } from './works';
 
@@ -66,11 +66,13 @@ export const RECIPES: Record<string, Recipe> = {
   [FISH_TACOS]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, [COOKED_FISH]: 1 }, from: 'thing', ms: MINUTE, book: 'baking' },
   [BLUEBERRY_MUFFIN]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, [BERRIES]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'baking' },
   [PUMPKIN_PIE]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, pumpkin: 1 }, from: 'thing', ms: 5 * MINUTE, book: 'baking' },
-  [COOKED_FISH]: { doing: 'cooking', at: FIRE_PIT, takes: { [RAW_FISH]: 1 }, accepts: { [RAW_FISH]: [GUTTED_FISH] }, from: 'arms', ms: COOK_MS, book: 'cooking' },
+  [COOKED_FISH]: { doing: 'cooking', at: FIRE_PIT, takes: { [RAW_FISH]: 1 }, accepts: { [RAW_FISH]: [GUTTED_FISH, SALTED_FISH] }, from: 'arms', ms: COOK_MS, book: 'cooking' },
   [BAKED_POTATO]: { doing: 'cooking', at: FIRE_PIT, takes: { potato: 1 }, from: 'thing', ms: 30 * SECOND, book: 'cooking' },
   // What is held over a flame is roasted at a fire on the ground, and what wants a pot is made at the stove (town-b4k.10).
   [PUMPKIN_SOUP]: { doing: 'cooking', at: STOVE, takes: { pumpkin: 1, [WATER]: 1 }, from: 'thing', ms: MINUTE, book: 'cooking' },
   [FISH_STEW]: { doing: 'cooking', at: STOVE, takes: { [COOKED_FISH]: 1, potato: 1, [WATER]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'cooking' },
+  // All four nutrients in one pot (nutrients.ts), and so more goes into it than into any other.
+  [BEAN_HOTPOT]: { doing: 'cooking', at: STOVE, takes: { [BEANS]: 1, potato: 1, [CABBAGE]: 1, [SALT]: 1, [WATER]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'cooking' },
   [GUTTED_FISH]: { doing: 'gutting', takes: { [RAW_FISH]: 1 }, from: 'arms', needs: 'gutting', ms: 20 * SECOND, book: 'fishing' },
   plank: { doing: 'sawing', at: SAW_BENCH, takes: { [WOOD]: 1 }, from: 'arms', ms: 20 * SECOND, book: 'woodcutting' },
   copper: smelted('copper'),

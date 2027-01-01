@@ -3,7 +3,8 @@
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API decide in the same way.
 import { leastWorn } from './tally';
-import { Carrying, stackLimit, told, together } from './stacks';
+import { Body, armsHold } from './body';
+import { Carrying, told, together } from './stacks';
 import { Job, TIERS, TOOLS, isTool } from './tools';
 import { NEARLY_WORN_OUT, WORN_OUT, wearWord } from './wear';
 
@@ -11,7 +12,7 @@ import { NEARLY_WORN_OUT, WORN_OUT, wearWord } from './wear';
 export const BELT = 2;
 
 type Belted = { belt?: Carrying[] };
-type Hands = Belted & { carrying?: Carrying };
+type Hands = Belted & { carrying?: Carrying; body?: Body };
 /** Sets what is on it; with nothing there is none. */
 export const setBelt = (who: Belted, belt: Carrying[]) => void (belt.length ? (who.belt = belt) : delete who.belt);
 
@@ -40,7 +41,7 @@ export function roomFor(who: Hands, kind: string): { ok: true; room: number; ont
     return onto ? { ok: true, room: 1, onto } : { ok: false, reason: 'beltFull', holding: holding! };
   }
   if (holding && holding.kind !== kind) return { ok: false, reason: 'otherKind', holding };
-  const room = stackLimit(kind) - (holding?.count ?? 0);
+  const room = armsHold(who, kind) - (holding?.count ?? 0);
   return holding && room <= 0 ? { ok: false, reason: 'full', holding } : { ok: true, room, onto: 'arms' };
 }
 

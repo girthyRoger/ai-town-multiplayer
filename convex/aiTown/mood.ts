@@ -23,6 +23,8 @@ import { DAY_MS } from './clock';
 import { FoodWear, Worn, foodWearValidator, rest, shareLeft, wear, wearOf } from './foodWear';
 import { SOMEONE, listNames } from './names';
 import { storedLevel } from './needs';
+import { Covered, wellFed } from './nutrients';
+import { worstStage } from './body';
 
 /** From the lowest up. */
 export const MOOD_WORDS = ['miserable', 'low', 'neutral', 'content', 'happy'] as const;
@@ -60,14 +62,18 @@ export const USED_OVER_BY = 2;
 export type UsedTo = (typeof USED_TO)[number]['word'];
 
 type NeedMeter = { value: number; level?: number };
-export type Needs = { hunger?: NeedMeter; social?: NeedMeter; warmth?: NeedMeter };
-/** What a feeling can be held under, from the bands of the needs (needs.ts): level 1 or 2 of each. */
+export type Needs = { hunger?: NeedMeter; social?: NeedMeter; warmth?: NeedMeter; body?: { conditions: Array<{ stage: number }>; covered?: Covered } };
+/** What a feeling can be held under, from the bands of the needs (needs.ts), level 1 or 2 of each, and from the worst that their body suffers from (body.ts). */
 const CONDITIONS = {
   starving: (n: Needs) => !!n.hunger && storedLevel(n.hunger) === 2,
   lonely: (n: Needs) => !!n.social && storedLevel(n.social) === 1,
   'very lonely': (n: Needs) => !!n.social && storedLevel(n.social) === 2,
   cold: (n: Needs) => !!n.warmth && storedLevel(n.warmth) === 1,
   freezing: (n: Needs) => !!n.warmth && storedLevel(n.warmth) === 2,
+  ill: (n: Needs) => worstStage(n.body) === 1,
+  'very ill': (n: Needs) => worstStage(n.body) === 2,
+  'well fed': (n: Needs) => wellFed(n.body?.covered),
+  'gravely ill': (n: Needs) => worstStage(n.body) === 3,
 };
 export type Condition = keyof typeof CONDITIONS;
 
@@ -91,10 +97,20 @@ export type FeelingDef = {
 /** Every kind of feeling. INTERIM strengths and times: the real table is town-eno.4. */
 export const FEELINGS = {
   sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', strength: -20, living: true, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
-  malnourished: { cause: 'malnourished', starts: 'You are malnourished', strength: -25, living: true, while: 'starving' },
+  // Its kind keeps the name it was first saved by; it is told as starving.
+  malnourished: { cause: 'starving', starts: 'You are starving', strength: -55, living: true, while: 'starving' },
   // In a hard winter (cold.ts).
-  freezing: { cause: 'freezing', starts: 'You are freezing', strength: -25, living: true, while: 'freezing' },
+  freezing: { cause: 'freezing', starts: 'You are freezing', strength: -55, living: true, while: 'freezing' },
   cold: { cause: 'cold', starts: 'You are cold', strength: -15, living: true, while: 'cold' },
+  // By the worst that their body suffers from, and nobody gets used to it. A trial number each.
+  ill: { cause: 'ill', starts: 'You are ill', strength: -35, while: 'ill' },
+  veryIll: { cause: 'very ill', starts: 'You are very ill', strength: -55, while: 'very ill' },
+  gravelyIll: { cause: 'gravely ill', starts: 'You are gravely ill', strength: -80, while: 'gravely ill' },
+  // From when they come round.
+  collapsed: { cause: 'collapsed', starts: 'You had collapsed', strength: -30, lastsMs: DAY_MS },
+  // Laid in a bed or brought indoors, or fed, while they could do nothing (lifting.ts, feeding.ts); and the one who did it, once a day.
+  rescued: { cause: 'looked after by {with}', starts: '{with} looked after you', strength: 10, lastsMs: DAY_MS },
+  helped: { cause: 'helped {with}', starts: 'You helped {with}', strength: 10, lastsMs: DAY_MS },
   veryLonely: { cause: 'very lonely', starts: 'You are very lonely', strength: -25, while: 'very lonely' },
   lonely: { cause: 'lonely', starts: 'You are lonely', strength: -15, while: 'lonely' },
   goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', strength: 5, lastsMs: DAY_MS / 4 },
@@ -107,13 +123,18 @@ export const FEELINGS = {
   fineHome: { cause: 'woke in a fine home', starts: 'You woke in a fine home', strength: 15, living: true, oneOf: 'home', lastsMs: DAY_MS },
   ateBread: { cause: 'ate a bread', starts: 'You ate a bread', strength: 10, living: true, lastsMs: DAY_MS, told: 'The bread lifted your spirits.' },
   ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', strength: 5, living: true, lastsMs: DAY_MS },
-  // The foods of more than one thing, or of what is grown (town-eno.9). Those of different foods add up.
+  // The foods of more than one thing, or of what is grown (town-eno.9). Those of different foods add up. None lifts more than 10: what a
+  // food is for, is what it carries, and nobody eats their way out of an illness (town-0jt.7).
   ateBakedPotato: { cause: 'ate a baked potato', starts: 'You ate a baked potato', strength: 5, living: true, lastsMs: DAY_MS },
   atePumpkinSoup: { cause: 'ate a pumpkin soup', starts: 'You ate a pumpkin soup', strength: 10, living: true, lastsMs: DAY_MS },
   ateFishTacos: { cause: 'ate some fish tacos', starts: 'You ate some fish tacos', strength: 10, living: true, lastsMs: DAY_MS },
-  ateFishStew: { cause: 'ate a fish stew', starts: 'You ate a fish stew', strength: 15, living: true, lastsMs: DAY_MS },
-  ateBlueberryMuffin: { cause: 'ate a blueberry muffin', starts: 'You ate a blueberry muffin', strength: 15, living: true, lastsMs: DAY_MS },
-  atePumpkinPie: { cause: 'ate a pumpkin pie', starts: 'You ate a pumpkin pie', strength: 20, living: true, lastsMs: DAY_MS },
+  ateFishStew: { cause: 'ate a fish stew', starts: 'You ate a fish stew', strength: 10, living: true, lastsMs: DAY_MS },
+  ateBlueberryMuffin: { cause: 'ate a blueberry muffin', starts: 'You ate a blueberry muffin', strength: 10, living: true, lastsMs: DAY_MS },
+  atePumpkinPie: { cause: 'ate a pumpkin pie', starts: 'You ate a pumpkin pie', strength: 10, living: true, lastsMs: DAY_MS },
+  ateBeanHotpot: { cause: 'ate a bean hotpot', starts: 'You ate a bean hotpot', strength: 10, living: true, lastsMs: DAY_MS },
+  atePickledCabbage: { cause: 'ate some pickled cabbage', starts: 'You ate some pickled cabbage', strength: 5, living: true, lastsMs: DAY_MS },
+  // For as long as they have had some of each nutrient lately (nutrients.ts).
+  wellFed: { cause: 'well fed', starts: 'You are well fed', strength: 10, living: true, while: 'well fed' },
   wonAtDraughts: { cause: 'beat {who} at draughts', starts: 'You beat {who} at draughts', strength: 5, lastsMs: DAY_MS },
   lostAtDraughts: { cause: 'lost to {who} at draughts', starts: 'You lost to {who} at draughts', strength: -5, lastsMs: DAY_MS },
   // Two or more ate in one conversation (Conversation.mealEaten, town-eno.25), or at one table, which gives those who sit there
@@ -334,6 +355,10 @@ export function feelingText(kind: string, who?: string, shared?: string[], share
 
 /** "It lifts your mood somewhat.": of one whose cause has been told. */
 export const effectOfText = (kind: FeelingKind) => `It ${effectText(feelingDef(kind))}.`;
+
+const ILL = ['ill', 'veryIll', 'gravelyIll'] as const;
+/** The feeling of being as ill as this body is; undefined: of nothing worse than minor. */
+export const illFeeling = (body: Needs['body']) => ILL[(worstStage(body) ?? 0) - 1];
 
 /** The kinds held now. */
 export const kindsHeld = (mood: Mood | undefined): FeelingKind[] => mood?.feelings.map((f) => f.kind) ?? [];

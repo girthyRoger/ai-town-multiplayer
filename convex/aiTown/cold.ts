@@ -55,15 +55,15 @@ export const MILD: Record<Shelter, { day: number; dark: number }> = {
   heated: { day: 26, dark: 24 },
 };
 
-type Who = { position: Point; inside?: string; sleep?: { on: string } };
+type Who = { position: Point; inside?: string; sleep?: { on: string }; collapsed?: { bed?: { on: string } } };
 /** Those of the things in the town whose fire is lit: all that `shelterOf` needs of them. */
 export const litFires = (things: ThingDef[], states: Map<string, ThingState>) => things.filter((t) => hasFire(t.kind) && isLit(states, t));
 
-/** What is at the place where someone is. A lean-to is over whoever sleeps in it. */
+/** What is at the place where someone is. A lean-to is over whoever lies in it. */
 export function shelterOf(who: Who, things: ThingDef[], states: Map<string, ThingState>): Shelter {
   if (who.inside !== undefined) return shelterIn(who.inside, things, states);
   const byFire = litFireNear(things, states, who);
-  if (who.sleep?.on === 'lean-to') return byFire ? 'leanToByFire' : 'leanTo';
+  if ((who.sleep ?? who.collapsed?.bed)?.on === 'lean-to') return byFire ? 'leanToByFire' : 'leanTo';
   return byFire ? 'fire' : 'open';
 }
 /** What is in a building, by one of its rooms: a fire on either floor warms both. */
@@ -98,11 +98,11 @@ export const REGAINS = 10;
 /** As warm as one gets in the public house: no longer freezing, and cold still. */
 export const REFUGE = 45;
 
-/** `dt` of game time passes in a hard winter for someone at such a place. */
-export function stepWarmth(warmth: Meter, shelter: Shelter, clock: Clock | undefined, dt: number) {
+/** `dt` of game time passes in a hard winter for someone at such a place. `coolsBy`: how many times as fast as usual they get cold (body.ts). */
+export function stepWarmth(warmth: Meter, shelter: Shelter, clock: Clock | undefined, dt: number, coolsBy = 1) {
   const minutes = dt / MINUTE;
   const degrees = degreesAt(shelter, clock, true);
-  const loss = Math.max(0, COMES_BACK_ABOVE - degrees) * LOSES * minutes;
+  const loss = Math.max(0, COMES_BACK_ABOVE - degrees) * LOSES * minutes * coolsBy;
   if (shelter === 'publicHouse') {
     if (warmth.value < REFUGE) fill(warmth, Math.min(REFUGE - warmth.value, REGAINS * minutes));
     else spend(warmth, Math.min(warmth.value - REFUGE, loss));
@@ -151,5 +151,5 @@ export function warmthText(state: WarmthState, was: WarmthState): string {
 }
 
 /** What someone died of. */
-export type Cause = 'cold' | 'hunger' | 'both';
-export const OF: Record<Cause, string> = { cold: 'of the cold', hunger: 'of hunger', both: 'of cold and hunger' };
+export type Cause = 'cold' | 'hunger' | 'both' | 'wasting' | 'scurvy';
+export const OF: Record<Cause, string> = { cold: 'of the cold', hunger: 'of hunger', both: 'of cold and hunger', wasting: 'of wasting, from eating no protein', scurvy: 'of scurvy, from eating no vitamins' };

@@ -49,6 +49,7 @@ import { arrivalSpot } from './entrance';
 import {
   Carrying,
   BREAD,
+  BERRIES,
   COOKED_FISH,
   RAW_FISH,
   aged,
@@ -128,19 +129,21 @@ import {
 } from './hunger';
 import { Level, Meter, NEEDS, drain, fill, meterAt, meterValidator, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
-import { Chill, chillOf, shelterOf, stepWarmth, warmthState, isCold, Cause } from './cold';
+import { Chill, chillOf, shelterIn, shelterOf, stepWarmth, warmthState, isCold, Cause } from './cold';
 import { goneInWinter, tellDying } from './winterWork';
-import { Body, HealthState, bodyOf, bodyValidator, cantStand, causeOf, changedSince, CONDITION_KINDS, freshBody, healthState, isDead, isDying, isTooWeak, isWorse, paceOf, setCondition, stepBody } from './body';
+import { Body, CollapseCause, HealthState, bodyOf, bodyValidator, cantStand, causeOf, changedSince, CONDITION_KINDS, collapseCause, freshBody, Changed, healthState, isIll, restOf, isDead, isDying, isTooWeak, isWorse, paceOf, setCondition, stepBody, coolsBy, tiresBy, digests, nourished, wellNourished, isOfFood, goWithout } from './body';
+import { takeMeal } from './nutrition';
+import { carriedBy } from './nutrients';
 import { die } from './dying';
 import { isTooFar } from './lame';
 import { settleLifting } from './lifting';
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, seatValidator, sittersAt } from './seating';
 import { wearStraw } from './shelter';
-import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, helpless, maySleep, outCold, sleepValidator, sleepsOn, sleptOut, spotIn } from './rest';
+import { Collapsed, SLEEP_SPOTS, SLEPT, Sleep, collapsedValidator, liesIn, SleepSpotId, WokeUpReason, canGetUp, helpless, maySleep, outCold, sleepValidator, sleepsOn, sleptOut, spotIn } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf, byGoodDays, practiceAway } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf, byGoodDays, hasNutrition, practiceAway, wasIn } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { notePurse } from './jobPosts';
@@ -163,6 +166,7 @@ import {
   feelingKey,
   freshMood,
   heading,
+  illFeeling,
   holdFeelings,
   loadMood,
   moodValidator,
@@ -258,7 +262,7 @@ export const serializedPlayer = {
   body: v.optional(bodyValidator),
   health: v.optional(meterValidator),
   // They have collapsed, since when, by the wall clock.
-  collapsed: v.optional(v.object({ since: v.number() })),
+  collapsed: v.optional(collapsedValidator),
   // Whom they carry, and who carries them (lifting.ts).
   lifting: v.optional(v.string()),
   liftedBy: v.optional(v.string()),
@@ -333,7 +337,7 @@ export class Player {
   energy?: Energy;
   sleep?: Sleep;
   body?: Body;
-  collapsed?: { since: number };
+  collapsed?: Collapsed;
   lifting?: string;
   liftedBy?: string;
   /** What the place they are in does to their hypothermia, as last worked out (winterWork.ts). Not saved. */
@@ -504,17 +508,19 @@ export class Player {
       if (short > 0) fill(energy, Math.min(short, (dt * 100) / workTime(spot.fillMs, this.sleep)));
       if (sleptOut(this.sleep.on, energy)) {
         if (short > 0) fill(energy, spot.fillTo - energy.value);
-        if (!sleepsOn(this.sleep.on, game.world.clock)) this.wakeUp(game, 'rested');
+        if (!sleepsOn(this.sleep.on, game.world.clock) && !(this.sleep.liesIn && isIll(this.body))) this.wakeUp(game, 'rested');
       }
+      // From nightfall on it is a night as any, which ends in the morning.
+      if (this.sleep?.liesIn && timeOfDay(game.world.clock).dark) delete this.sleep.liesIn;
       return;
     }
-    // Lying where they fell, they rest as on the ground.
+    // Lying where they fell, they rest as on the ground, and in a bed as in a bed.
     if (this.collapsed) {
-      const { fillMs, fillTo } = SLEEP_SPOTS.ground;
+      const { fillMs, fillTo } = SLEEP_SPOTS[this.collapsed.bed?.on ?? 'ground'];
       if (energy.value < fillTo) fill(energy, Math.min(fillTo - energy.value, (dt * 100) / fillMs));
       return;
     }
-    const worse = drainEnergy(energy, game.world.clock, dt);
+    const worse = drainEnergy(energy, game.world.clock, dt, tiresBy(this));
     if (energy.value === 0 && !this.body) {
       this.fallAsleep(game, now, { on: 'ground', collapsed: true });
     } else {
@@ -529,7 +535,7 @@ export class Player {
     if (!warmth) return;
     const was = warmthState(warmth);
     const shelter = shelterOf(this, lit, game.world.things);
-    stepWarmth(warmth, shelter, game.world.clock, dt);
+    stepWarmth(warmth, shelter, game.world.clock, dt, coolsBy(this));
     this.chill = chillOf(warmth, shelter, game.world.clock);
     const state = warmthState(warmth);
     if (state === was) return;
@@ -545,8 +551,8 @@ export class Player {
   tickBody(game: Game, now: number, dt: number) {
     const { body, hunger } = this;
     if (!body || !hunger || dt <= 0) return;
-    const [before, was, pace, wasDying] = [structuredClone(body.conditions), healthState({ body, collapsed: this.collapsed }), paceOf(this), isDying(body)];
-    stepBody(body, { hunger, chill: this.chill }, dt, () => (Math.random() < 0.5 ? 'hands' : 'feet'));
+    const [lies, before, was, pace, wasDying] = [this.sleep, structuredClone(body.conditions), healthState({ body, collapsed: this.collapsed }), paceOf(this), isDying(body)];
+    stepBody(body, { hunger, chill: this.chill, rest: this.restNow(game), nutrition: hasNutrition(game.world.chapterNow) }, dt, () => (Math.random() < 0.5 ? 'hands' : 'feet'));
     if (was !== 'healthy') this.unwellFor = (this.unwellFor ?? 0) + dt;
     if (isDead(body)) {
       this.logUnwell(game, was);
@@ -558,10 +564,16 @@ export class Player {
       return;
     }
     const changes = changedSince(before, body);
-    for (const change of changes) game.recordEvent({ kind: 'condition', playerId: this.id, ...change }, [this.id]);
     const worse = changes.filter(isWorse);
-    if (worse.length) this.wakeUp(game, worse.some((c) => c.condition === 'starvation') ? 'hungry' : 'cold');
-    if (!this.collapsed && cantStand(this)) this.collapse(game, now);
+    // Being as ill as that is told with what made them so; being less ill, by the condition alone.
+    const feels = illFeeling(body);
+    const felt = feels && feels !== illFeeling({ conditions: before }) ? this.tellsOf(feels) : {};
+    const worst = worse.reduce<Changed | undefined>((most, c) => (most && most.stage! >= c.stage! ? most : c), undefined);
+    for (const change of changes) game.recordEvent({ kind: 'condition', playerId: this.id, ...change, ...(change === worst ? felt : {}) }, [this.id]);
+    // What comes of what they have not been eating can wait until the morning.
+    const waking = worse.filter((c) => !isOfFood(c.condition));
+    if (waking.length) this.wakeUp(game, waking.some((c) => c.condition === 'starvation') ? 'hungry' : 'cold');
+    if (!this.collapsed && cantStand(this)) this.collapse(game, now, lies);
     else if (this.collapsed && !cantStand(this)) this.comeRound(game, now);
     if (this.crafting && HEAVY_WORK.has(this.crafting.doing) && isTooWeak(this)) this.stopWork(game, 'tooWeak');
     // Slower on their feet now, or quicker: the way is timed again.
@@ -573,8 +585,18 @@ export class Player {
     game.recordEvent({ kind: 'health', playerId: this.id, state, was }, [this.id]);
   }
 
+  /** How much faster frostbite heals where they lie (body.ts). */
+  private restNow(game: Game): number {
+    const on = this.collapsed ? this.collapsed.bed?.on : this.sleep?.on;
+    if (!on || on === 'ground' || this.inside === undefined) return restOf(on === 'ground' ? undefined : on, false);
+    const shelter = shelterIn(this.inside, game.worldMap.things, game.world.things);
+    return restOf(on, shelter === 'heated' || shelter === 'publicHouse');
+  }
+
   // Too weak to stand: what they were at is over, and they lie where they were, with all they have. A talk goes on, as they can still speak.
-  private collapse(game: Game, now: number) {
+  // `lay`: the sleep they were in until now; in a bed, they stay in it.
+  private collapse(game: Game, now: number, lay?: Sleep) {
+    const of: CollapseCause = collapseCause(this);
     if (this.sleep) this.wakeUp(game);
     stopPlayer(this);
     this.standUp(game);
@@ -585,16 +607,24 @@ export class Player {
     // Nor can they walk into a group that they were on their way to.
     for (const conversation of [...game.world.conversations.values()]) conversation.arrivalGone(game, now, this.id, 'withdrawn');
     this.collapsed = { since: now };
-    game.recordEvent({ kind: 'collapsed', playerId: this.id }, [this.id]);
+    const bed = lay?.thingId === undefined ? undefined : game.worldMap.things.find((t) => t.id === lay.thingId);
+    if (bed && lay!.on !== 'ground') {
+      this.collapsed.bed = { thingId: bed.id, on: lay!.on, from: lay!.from ?? { ...this.position } };
+      this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
+    }
+    game.recordEvent({ kind: 'collapsed', playerId: this.id, of }, [this.id]);
     this.tellOnlookers(game, 'collapsed');
   }
 
   private comeRound(game: Game, now: number) {
+    const bed = this.collapsed?.bed;
     delete this.collapsed;
+    if (bed) this.stepOffTo(game, bed.from);
     settleLifting(game);
     // As if they had just done something: they have the usual time to be played again.
     this.lastInput = Math.max(this.lastInput, now);
-    game.recordEvent({ kind: 'cameRound', playerId: this.id }, [this.id]);
+    const felt = this.feel('collapsed') ? this.tellsOf('collapsed') : {};
+    game.recordEvent({ kind: 'cameRound', playerId: this.id, ...felt }, [this.id]);
     this.tellOnlookers(game, 'cameRound');
   }
 
@@ -636,10 +666,21 @@ export class Player {
   // it did: only a player whose CLI knows about mood has feelings (input `startMood`), as with energy.
   // The word for their mood follows at the end of the step (settleMood).
   // `who`: the character it is about, for a kind that is held once for each (town-7lw.5).
-  feel(kind: TimedKind, { left, who }: { left?: number; who?: Who } = {}): boolean {
+  feel(kind: TimedKind, { left, who, with: shared }: Omit<Feeling, 'kind' | 'share'> = {}): boolean {
     if (!this.mood) return false;
-    this.begun.add(feelingKey(startFeeling(this.mood, kind, { left, who })));
+    this.begun.add(feelingKey(startFeeling(this.mood, kind, { left, who, ...(shared ? { with: shared } : {}) })));
     return true;
+  }
+
+  /** Someone looked after them while they could do nothing: it lifts them for a day, and names all who did in that time. */
+  lookedAfterBy(name: string) {
+    const held = this.mood?.feelings.find((f) => f.kind === 'rescued')?.with ?? [];
+    this.feel('rescued', { with: [...held.filter((n) => n !== name), name] });
+  }
+
+  /** They looked after someone who could do nothing: that lifts them once a day. */
+  lookedAfter(name: string) {
+    if (!this.mood?.feelings.some((f) => f.kind === 'helped')) this.feel('helped', { with: [name] });
   }
 
   // They shared a meal, in a conversation (Conversation.mealEaten) or at a table (tableMeals.ts): the lift starts, or starts afresh, one whoever
@@ -735,6 +776,7 @@ export class Player {
       since: now,
       ...(bed ? { thingId: bed.id, from: { ...this.position } } : {}),
       ...(opts.collapsed ? { collapsed: true } : {}),
+      ...(!opts.collapsed && this.energy && liesIn(this.energy, opts.on) ? { liesIn: true as const } : {}),
       ...spiritsOf(this, game.world.chapterNow),
     };
     if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
@@ -887,8 +929,10 @@ export class Player {
       return;
     }
     const berries = berriesOf(game.world.things, thingId);
-    const eaten = Math.min((dt * 100) / EAT_FILL_MS, 100 - hunger.value, berries);
-    hunger.value = Math.min(100, hunger.value + eaten);
+    const share = digests(this);
+    const eaten = Math.min((dt * 100) / EAT_FILL_MS, (100 - hunger.value) / share, berries);
+    hunger.value = Math.min(100, hunger.value + eaten * share);
+    if (this.body) this.body = nourished(this.body, carriedBy(BERRIES)!);
     hunger.level = nextLevel(storedLevel(hunger), hunger.value);
     const left = berries - eaten;
     setBerries(game.world.things, thingId, left);
@@ -912,8 +956,7 @@ export class Player {
     if (eating.breadLeft > 0) return;
     const from = eatOne(game.world, things, this, eating.food);
     if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
-    this.hunger = { ...this.hunger! };
-    fill(this.hunger, FOODS[eating.food ?? BREAD]?.fills ?? 0);
+    takeMeal(this, eating.food ?? BREAD);
     this.stopEating(game, 'full');
   }
 
@@ -940,15 +983,10 @@ export class Player {
       game.world.activeConversation(this.id)?.mealEaten(game, this.id);
     }
     if (thingId === undefined) {
-      const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
+      const { toldBy } = FOODS[food] ?? { toldBy: 'ateFood' };
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
-      const { feeling, toldBy } = FOODS[food] ?? { toldBy: 'ateFood' };
-      const told = { playerId: this.id, reason, state, ...(reason === 'full' && feeling ? this.feelFood(food, feeling) : {}) };
+      const told = { playerId: this.id, reason, ...(reason === 'full' ? this.mealDone(game, food) : { state: this.hungerWord }) };
       game.recordEvent(toldBy === 'ateFood' ? { kind: toldBy, food, ...told } : { kind: toldBy, ...told }, [this.id]);
-      if (reason !== 'full' || !this.human) return;
-      const who = { playerId: this.id, character: this.human, count: 1 };
-      if (toldBy === 'ateCookedFish') game.log({ kind: 'fishEaten', ...who });
-      else if (toldBy === 'ateFood') game.log({ kind: 'foodEaten', what: food, ...who });
       return;
     }
     game.recordEvent(
@@ -963,6 +1001,21 @@ export class Player {
       },
       [this.id],
     );
+  }
+
+  private get hungerWord() {
+    return HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
+  }
+
+  /** They have had a food, by themselves or fed by someone (feeding.ts): what the event that tells of it says, and the town's own log. */
+  mealDone(game: Game, food: string): { state: string } & ReturnType<Player['feelFood']> {
+    const { feeling, toldBy } = FOODS[food] ?? { toldBy: 'ateFood' };
+    if (this.human) {
+      const who = { playerId: this.id, character: this.human, count: 1 };
+      if (toldBy === 'ateCookedFish') game.log({ kind: 'fishEaten', ...who });
+      else if (toldBy === 'ateFood') game.log({ kind: 'foodEaten', what: food, ...who });
+    }
+    return { state: this.hungerWord, ...(feeling ? this.feelFood(food, feeling) : {}) };
   }
 
   // Working the soil: tilling a tile (town-ryd.2), or planting or harvesting those within reach
@@ -1627,6 +1680,8 @@ export class Player {
     const goodNow = goodTimeAway(game.world.chapterNow, { goodTime, chapter: was.chapter });
     const practiceNow = practiceAway(game.world.chapterNow, { practice, chapter: was.chapter }) ?? (byGoodDays(game.world.chapterNow) ? newPractice(timeOfDay(game.world.clock).day) : undefined);
     const fresh = newcomerStats(game.world.clock);
+    // Everyone comes into a chapter well nourished, whatever they went without in the one before.
+    if (body && !wasIn(game.world.chapterNow, was)) body = wellNourished(body);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;
     if (tokenIdentifier) {
@@ -2148,6 +2203,7 @@ export const playerInputs = {
       if (!kind) throw new Error(`No such condition: ${args.condition}. There are: ${CONDITION_KINDS.join(', ')}`);
       player.logUnwell(game);
       setCondition(player.body, kind, args.severity, kind === 'frostbite' ? (args.where ?? 'hands') : undefined);
+      if (args.severity > 0) goWithout(player.body, kind);
       return null;
     },
   }),
@@ -2228,7 +2284,7 @@ export const playerInputs = {
         throw new Error(`Can't sleep: ${why}`);
       }
       const on = spotIn(bed);
-      if (!maySleep(player.energy, on)) {
+      if (!maySleep(player.energy, on, player.body)) {
         throw new Error(`Not tired`);
       }
       player.fallAsleep(game, now, {

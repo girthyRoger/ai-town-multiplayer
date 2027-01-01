@@ -1,6 +1,7 @@
 import { buildingOf } from '../convex/aiTown/areas';
 import { BOARD, BOOKSHELF } from '../convex/aiTown/board';
 import { BUILDING_SITE, BUILDS, LEAN_TO, STRAW_BED, WORKBENCH } from '../convex/aiTown/builds';
+import { PICKLING_BARREL, SALTING_BARREL } from '../convex/aiTown/curing';
 import { STAND } from '../convex/aiTown/buyers';
 import { WINDMILL } from '../convex/aiTown/crafting';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
@@ -23,7 +24,7 @@ import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** The parts that panels are put together from, each of them one block that answers one question, or nothing where there is nothing to tell. */
-export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'food' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw' | 'home' | 'wares';
+export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'food' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'curing' | 'straw' | 'home' | 'wares';
 type Panel = {
   title: string;
   /** From the top down. Whose it is comes first, wherever it can be someone's. */
@@ -58,6 +59,9 @@ export const PANELS: Record<string, Panel> = {
   [COPPER_ROCK]: rock(COPPER_ROCK),
   [IRON_ROCK]: rock(IRON_ROCK),
   [WORKBENCH]: { title: 'Workbench', shows: ['owner', 'bench', 'holds', 'wear'] },
+  // Short titles: the whole name does not fit on a phone.
+  [SALTING_BARREL]: { title: 'Salting', shows: ['owner', 'curing'], rowsAbove: 1 },
+  [PICKLING_BARREL]: { title: 'Pickling', shows: ['owner', 'curing'], rowsAbove: 1 },
   [STRAW_BED]: { title: 'Straw bed', shows: ['owner', 'abandoned', 'sleeper', 'straw'] },
   [LEAN_TO]: { title: 'Lean-to', shows: ['owner', 'abandoned', 'sleeper', 'fee', 'straw'], rowsAbove: 2 },
   // The two of them show the same: what there is to buy is in the saddlebags.

@@ -11,8 +11,8 @@ import { TITLES_CONTRACT, USED_TO_CONTRACT } from '../contract';
 const GROUND: FeelingKind[] = ['sleptOnGround'];
 const SIMPLE: FeelingKind[] = ['sleptInBed', 'ateBread'];
 const FINE_FOOD: FeelingKind[] = ['atePumpkinPie', 'ateFishStew', 'ateBlueberryMuffin'];
-const FINEST: FeelingKind[] = ['sleptInBed', 'sleptByFire', ...FINE_FOOD];
-const GOOD: FeelingKind[] = ['sleptInBed', 'sleptByFire', 'ateFishStew', 'ateBread'];
+const FINEST: FeelingKind[] = ['sleptInBed', 'sleptByFire', 'comfortableHome', 'wellFed', ...FINE_FOOD];
+const GOOD: FeelingKind[] = ['sleptInBed', 'sleptByFire', 'plainHome', 'ateFishStew', 'ateBread'];
 
 /** Lives so for some town days, an hour at a time. Returns the word at the end of each day, and on which day each word began. */
 function live(mood: Mood, days: number, kinds: FeelingKind[]) {
@@ -65,7 +65,7 @@ describe('how it goes, day by day (criterion 21)', () => {
   test('one bad night in the finest life: content the next day, and happy again some five days later', () => {
     const mood = freshMood();
     live(mood, 40, FINEST);
-    expect(live(mood, 1, ['sleptOnGround', ...FINE_FOOD]).words).toEqual(['content']);
+    expect(live(mood, 1, ['sleptOnGround', 'wellFed', ...FINE_FOOD]).words).toEqual(['content']);
     const { from, seen } = live(mood, 20, FINEST);
     expect(from('happy')).toBeGreaterThanOrEqual(3);
     expect(from('happy')).toBeLessThanOrEqual(7);
@@ -99,7 +99,7 @@ describe('how it goes, day by day (criterion 21)', () => {
 describe('what moves it (criteria 1 to 7)', () => {
   test('food, sleep and home count towards it; company, a shared meal, draughts and treats move mood alone', () => {
     const alone = (Object.keys(FEELINGS) as FeelingKind[]).filter((kind) => !('living' in FEELINGS[kind]));
-    expect(alone).toEqual(['veryLonely', 'lonely', 'goodTalk', 'wonAtDraughts', 'lostAtDraughts', 'sharedMeal', 'ateRockCandy', 'ateLollipop', 'ateChocolate', 'ateCandyCane', 'sharedTea', 'gaveGift', 'gotGift']);
+    expect(alone).toEqual(['ill', 'veryIll', 'gravelyIll', 'collapsed', 'rescued', 'helped', 'veryLonely', 'lonely', 'goodTalk', 'wonAtDraughts', 'lostAtDraughts', 'sharedMeal', 'ateRockCandy', 'ateLollipop', 'ateChocolate', 'ateCandyCane', 'sharedTea', 'gaveGift', 'gotGift']);
     const mood = freshMood();
     live(mood, 20, ['goodTalk', 'wonAtDraughts', 'ateBread']);
     expect([moodWord(mood), mood.height > 15, mood.standard > 1, mood.standard < 10]).toEqual(['content', true, true, true]);

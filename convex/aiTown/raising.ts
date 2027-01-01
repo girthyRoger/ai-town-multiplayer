@@ -75,7 +75,7 @@ function raise(game: Game, id: string) {
 export function sleepUnderRoof({ world }: Pick<Game, 'world'>, leanTo: string) {
   const straw = strawOf(world.placed, leanTo);
   if (!straw?.area) return;
-  for (const { sleep } of world.players.values()) if (sleep?.thingId === straw.id) Object.assign(sleep, { thingId: straw.area, on: LEAN_TO });
+  for (const { sleep, collapsed } of world.players.values()) for (const lies of [sleep, collapsed?.bed]) if (lies?.thingId === straw.id) Object.assign(lies, { thingId: straw.area, on: LEAN_TO });
 }
 
 /** Nobody sleeps on straw that is worn out any more: nothing is left of it. Whose it was, or the lean-to it lay in, is told. */

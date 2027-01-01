@@ -3023,8 +3023,8 @@ describe('the board (town-3fb.6)', () => {
         'The town will need: 140 food, 200 firewood, a warm bed for each of 6. The firewood is for a fire by each bed at night, and one fire for all by day.',
         'The town has, as of earlier today: 23 food, 12 firewood, 0 warm beds.',
         'A warm bed: a house (30 planks, 5 nails), a bed (6 planks), a fire.',
-        'From sowing to ripe, while watered: wheat 7 days, potatoes 4 days, pumpkins 10 days.',
-        'Food counts meals, and wheat, flour, potatoes, pumpkins and fish as one meal each.',
+        'From sowing to ripe, while watered: wheat 7 days, potatoes 4 days, pumpkins 10 days, beans 7 days, cabbages 6 days.',
+        'Food counts meals, and wheat, flour, potatoes, pumpkins, cabbages and fish as one meal each.',
       ],
       day: 45,
       stock: { food: 23, wood: 12, warmBeds: 0 },
@@ -3108,7 +3108,7 @@ describe('the board (town-3fb.6)', () => {
         'The cold can kill, and so can hunger. Whoever dies in the winter is gone until the next chapter.',
         'The town has, as of this morning: 0 food, 0 firewood, 0 warm beds.',
         '2 people need, for the days left with today: 50 food, 90 firewood, a warm bed each.',
-        'Food counts meals, and wheat, flour, potatoes, pumpkins and fish as one meal each.',
+        'Food counts meals, and wheat, flour, potatoes, pumpkins, cabbages and fish as one meal each.',
       ],
       day: 45,
       stock: { food: 0, wood: 0, warmBeds: 0 },
@@ -4605,9 +4605,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'answerTerms', 'bake', 'buy', 'buyTreat', 'buyWare', 'cancelPost', 'changeTerms', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'giveGift', 'grab', 'gut', 'harvest', 'layDown', 'lift', 'make', 'mill', 'mine', 'pick', 'place', 'placeSite', 'plant', 'postJob', 'pourTea', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'takePost', 'takeUp', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'woodwork', 'work']);
-    // These need a newer CLI: see foods, furniture, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions, jobs, jobPosts and terms.test.ts in api/, and merchant.test.ts; of `lift` and `layDown`, 'the body'.
-    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'woodwork', 'place', 'takeUp', 'allow', 'disallow', 'doJob', 'postJob', 'cancelPost', 'takePost', 'changeTerms', 'answerTerms', 'buyTreat', 'pourTea', 'giveGift', 'lift', 'layDown']).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'answerTerms', 'bake', 'buy', 'buyTreat', 'buyWare', 'cancelPost', 'changeTerms', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'feed', 'fetch', 'fill', 'fish', 'forge', 'giveGift', 'grab', 'gut', 'harvest', 'layDown', 'lift', 'make', 'mill', 'mine', 'pick', 'place', 'placeSite', 'plant', 'postJob', 'pourTea', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'takePost', 'takeUp', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'woodwork', 'work']);
+    // These need a newer CLI: see foods, furniture, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions, jobs, jobPosts and terms.test.ts in api/, and merchant.test.ts; of `lift`, `layDown` and `feed`, 'the body'.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'woodwork', 'place', 'takeUp', 'allow', 'disallow', 'doJob', 'postJob', 'cancelPost', 'takePost', 'changeTerms', 'answerTerms', 'buyTreat', 'pourTea', 'giveGift', 'lift', 'layDown', 'feed']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {

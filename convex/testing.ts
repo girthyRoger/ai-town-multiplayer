@@ -498,7 +498,8 @@ export const setEnergy = internalMutation({
 
 // Development only: give a CLI player a condition (aiTown/body.ts), at a severity from 0 (none) to 100: `npx convex run testing:setCondition
 // '{"name":"Sam","kind":"hypothermia","severity":60}'`; of frostbite, `where` too, `hands` or `feet`. Minor from 0, moderate from 30, severe from 60, extreme
-// from 85, and at 100 hypothermia and starvation kill. It goes on from there as the cold and their hunger have it.
+// from 85, and at 100 hypothermia, starvation, wasting and scurvy kill. It goes on from there as the cold and their hunger have it. Exhaustion, wasting, scurvy
+// and a bad stomach are only there in a chapter with nutrition (aiTown/nutrients.ts), and go on rising from there until they eat what they lack.
 export const setCondition = internalMutation({
   args: { name: v.string(), kind: v.string(), severity: v.number(), where: v.optional(v.union(v.literal('hands'), v.literal('feet'))) },
   handler: async (ctx, args) => {

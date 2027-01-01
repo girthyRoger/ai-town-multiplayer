@@ -17,7 +17,7 @@ import type { Route, RouteStop } from './routes';
 import { kindName } from './telling';
 import { DOOR, ThingInView, ThingState } from './things';
 import { tileProps, topTile } from './tileClasses';
-import { handsReach } from './trades';
+import { canReach } from './lifting';
 import { isFelled, isTree } from './trees';
 import { PlaceInView, PlayerInView, nearestCell } from './vision';
 import type { Place, SerializedWorldMap } from './worldMap';
@@ -39,7 +39,7 @@ function withoutAway<T extends { distance: number; direction: unknown }>({ dista
 }
 
 export function playerByCells(p: PlayerInView, me: Actor, them: Actor | undefined) {
-  return { ...withoutAway(p), where: cellText(p.position), ...(them && handsReach(me, them) ? { inReach: true } : {}) };
+  return { ...withoutAway(p), where: cellText(p.position), ...(them && canReach(me, them) ? { inReach: true } : {}) };
 }
 
 /** A thing, with all its cells; a field of one's own by what grows where in it. `name`: what it is called, where that is not its kind, which is already the one that the CLI knows. */

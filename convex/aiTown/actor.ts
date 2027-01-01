@@ -4,7 +4,7 @@ import type { Commitment } from './commitment';
 import type { Crafting } from './crafting';
 import type { Farming, Tilling } from './farming';
 import type { Practice } from './practice';
-import type { MaybeOut } from './rest';
+import type { Collapsed, MaybeOut } from './rest';
 import type { Carrying } from './stacks';
 import type { Eating } from './things';
 
@@ -52,4 +52,6 @@ export type Actor = {
   commitment?: Commitment;
   /** Asleep: in which bed, if in one. */
   sleep?: { thingId?: string };
+  /** Too weak to stand; and in which bed, if someone laid them in one. */
+  collapsed?: Collapsed;
 } & MaybeOut;

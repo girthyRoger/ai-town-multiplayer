@@ -1,3 +1,4 @@
+import { bedOf } from '../../convex/aiTown/rest.ts';
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { useSteadyQuery } from '../hooks/useSteadyQuery.ts';
@@ -10,7 +11,8 @@ import { BUYERS, boughtToday, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
 import { homeWordOf } from '../../convex/aiTown/comfort.ts';
 import { isBed } from '../../convex/aiTown/furniture.ts';
-import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
+import { CURES, curedIn, readyIn } from '../../convex/aiTown/curing.ts';
+import { CONTAINERS, heldIn, inSalt } from '../../convex/aiTown/containers.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
 import { boardJobText, boardPostText } from '../../convex/aiTown/jobWords.ts';
 import { Field, cellsText, doneBy } from '../../convex/aiTown/fields.ts';
@@ -21,7 +23,7 @@ import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS, isByNight } from '../../convex/aiTown/rents.ts';
 import type { Order, Ware } from '../../convex/aiTown/shelves.ts';
 import { CROPS, Planted, growingOver, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
-import { STACK_KINDS, WOOD, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
+import { SALT, STACK_KINDS, WOOD, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
 import { isShelter, strawOf } from '../../convex/aiTown/shelter.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
 import { HOUSE_WOOD, isRunDown, woodWanted } from '../../convex/aiTown/publicHouse.ts';
@@ -59,6 +61,7 @@ const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   counter: Counter,
   rock: Rock,
   bench: Bench,
+  curing: Curing,
   straw: Straw,
   home: Home,
   wares: Wares,
@@ -107,6 +110,35 @@ function Holds({ game, thing }: Props) {
   );
 }
 
+/** What is in a barrel where salt keeps food (town-0jt.7): what is ready, what is in salt, and until when, and what waits. */
+function Curing({ game, thing }: Props) {
+  const { things } = game.world;
+  const makes = curedIn(thing.kind);
+  if (!makes) return null;
+  const { of } = CURES[makes];
+  const curing = things.get(thing.id)?.curing ?? [];
+  const count = inSalt(things, thing.id);
+  const waiting = [of, SALT].map((kind) => ({ kind, count: heldIn(things, thing.id, kind) }));
+  return (
+    <>
+      <Inset label="Ready">
+        <GoodsRow goods={[{ kind: makes, count: heldIn(things, thing.id, makes) }]} none="None yet." />
+      </Inset>
+      {count > 0 && (
+        <Inset label="In salt">
+          <GoodsRow goods={[{ kind: of, count }]} none="" />
+          <p>{`All ready in ${readyIn(curing[curing.length - 1].left)}.`}</p>
+        </Inset>
+      )}
+      {waiting.some((g) => g.count > 0) && (
+        <Inset label="Waiting">
+          <GoodsRow goods={waiting} none="" />
+        </Inset>
+      )}
+    </>
+  );
+}
+
 /** What is set out on a table, for anyone. */
 function FoodSetOut({ game, thing }: Props) {
   return (
@@ -150,13 +182,14 @@ function Fee({ thing: { id, kind }, game }: Props) {
   );
 }
 
-/** Who sleeps in a bed (town-mzt.2): of its owner, who is named above, only that they do (town-p59.17). */
+/** Who lies in a bed, asleep or collapsed (town-mzt.2): of its owner, who is named above, only that they do (town-p59.17). */
 function Sleeper({ thing: { id }, game }: Props) {
-  const sleeper = [...game.world.players.values()].find((p) => p.sleep?.thingId === id);
+  const sleeper = [...game.world.players.values()].find((p) => bedOf(p) === id);
   if (!sleeper) return null;
-  if (sleeper.human && sleeper.human === ownerOf(game.world.placed, id)?.character) return <Inset>Asleep in it</Inset>;
+  const how = sleeper.sleep ? 'Asleep in it' : 'Collapsed, lying in it';
+  if (sleeper.human && sleeper.human === ownerOf(game.world.placed, id)?.character) return <Inset>{how}</Inset>;
   return (
-    <Inset label="Asleep in it">
+    <Inset label={how}>
       <Whose name={nameOf(game, sleeper.id)} look={game.playerDescriptions.get(sleeper.id)?.character} />
     </Inset>
   );
